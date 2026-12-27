@@ -331,7 +331,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 
 **Komunikat nieudanego startu (UX-47).** Komunikat „Nie udało się połączyć z grą” stoi w pasku do następnego startu gry. Ma pierwszeństwo przed „Działa: <gra>”.
 
-- **Drugie zdanie.** Gdy komputer podaje inną grę niż ta, której start się nie udał, pod komunikatem stoi „Na tym komputerze działa <gra>.” To ta sama gra, z której powstaje chip „W grze”. Długa nazwa gry kończy się wielokropkiem, a reszta zdania jest cała. Gdy MediaStation nie zna nazwy tej gry, drugiego zdania nie ma.
+- **Drugie zdanie.** Gdy komputer podaje inną grę niż ta, której start się nie udał, pod komunikatem stoi „Na tym komputerze działa <gra>.” To gra z ostatniej odpowiedzi komputera. Gdy stan gry jest nieznany albo komputer jest sprawdzany, drugiego zdania nie ma, także gdy chip „W grze” pokazuje grę, którą rozłączyła ta MediaStation. Długa nazwa gry kończy się wielokropkiem, a reszta zdania jest cała. Gdy MediaStation nie zna nazwy tej gry, drugiego zdania nie ma.
 - **Przyciski.** Pasek ma tylko [Spróbuj ponownie] z fokusem i [Otwórz Moonlight]. Do działającej gry użytkownik wraca przez OK na jej okładce.
 - **Pytanie o inną grę to nie start.** Po „Anuluj” komunikat dalej stoi w pasku.
 - **Drugie zdanie znika**, gdy komputer przestaje podawać inną grę, np. 60 s po odmowie Vibepollo. Komunikat, przyciski i fokus zostają, a siatka się nie przesuwa. Drugie zdanie wraca, gdy komputer znowu poda inną grę, np. po następnej odmowie.
@@ -418,10 +418,22 @@ Decyzja UX-3: **odinstalowanie pyta o dane i domyślnie je zostawia.** Ilustracj
 - Z zaznaczonym polem znikają też konfiguracja, zapamiętane komputery i gry oraz profile przeglądarki z zalogowaniem.
 - Moonlight i jego lista komputerów nie zmieniają się nigdy. WebView2 Runtime też zostaje, bo używają go inne programy.
 - Bez zaznaczenia ostatnia strona podaje folder, w którym zostały dane. Ponowna instalacja znajduje je i pokazuje od razu ekran główny, bez kreatora.
-- Gdy pliku nie da się usunąć, ostatnia strona podaje jego folder.
+- Gdy pliku nie da się usunąć, ostatnia strona podaje jego folder. O kopii klucza Moonlight mówi bez folderu (UX-48, niżej).
 - Odinstalowanie dotyczy tylko bieżącego konta Windows. Zamyka działającą MediaStation, jej okna Edge i okno Moonlight. Programów Windows nie zamyka.
 
 Powód: zalogowania i ustawienia trudno odtworzyć, a ich usunięcia nie da się cofnąć. Kto chce je usunąć, ma jedno jasne pole.
+
+**Coś zostało na komputerze (UX-48).** Gdy MediaStation pyta komputer o działającą grę, tworzy na chwilę kopię klucza Moonlight (AD-29). Po awarii ta kopia może zostać. Odinstalowanie usuwa ją zawsze, także bez zaznaczonego pola. Gdy Windows nie pozwala usunąć pliku albo tej kopii (kod 23, AD-32), ostatnia strona ma takie teksty:
+
+| Co zostało | PL | EN |
+|---|---|---|
+| Tytuł, w każdym przypadku | MediaStation jest odinstalowana | MediaStation is uninstalled |
+| Plik | Nie udało się usunąć wszystkich plików MediaStation. Te, które zostały, są w folderze <folder>. Możesz je usunąć po ponownym uruchomieniu komputera. | Could not remove all MediaStation files. The files that stayed are in the folder <folder>. You can delete them after you restart the computer. |
+| Kopia klucza Moonlight | Nie udało się usunąć kopii klucza, którym Moonlight łączy się z Twoimi komputerami. Kopia została na Twoim koncie Windows. Nie musisz z nią nic robić. Gdy oddajesz albo sprzedajesz komputer, usuń z niego to konto. | Could not remove a copy of the key that Moonlight uses to connect to your computers. The copy is still in your Windows account. You do not need to do anything about it. If you give away or sell the computer, remove this account from it. |
+| Plik i kopia klucza | Oba akapity, najpierw o plikach | Both paragraphs, the files first |
+
+- Strona nie podaje folderu kopii klucza, bo leżą w nim klucze innych programów (AD-29).
+- Bez zaznaczonego pola akapity z tabeli stoją pod zdaniem o folderze z danymi. Nie zastępują go.
 
 ## Voice and Tone
 
@@ -430,6 +442,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 - Komunikat mówi, co się stało i co zrobić. Nie podaje kodów, nazw plików ani nazw procesów. Wyjątek: ekran błędu konfiguracji.
 - Nazw własnych nie odmieniamy: „Działa: Nocny Rajd”, „na komputerze SALON-PC”, „gry i aplikacje: 12”. Ten zapis działa w obu językach.
 - Każdy tekst ma wersję polską i angielską. Brak jednej z nich to błąd budowania, a nie pusty napis.
+- Ekran błędu konfiguracji pokazuje najwyżej 4 błędy, żeby przyciski zmieściły się pod listą. Resztę liczy linia „…i jeszcze 2 błędy”. Ta linia i powody błędów są na razie tylko po polsku. Tłumaczy je epic-wersja-angielska.
 - Tekst z MVP albo z tego pliku, którego nie ma w tabeli, dostaje angielski odpowiednik w bilecie, który go buduje. Gdy tekst jest tylko w makiecie, obowiązuje makieta.
 
 | Miejsce | PL | EN |
@@ -484,6 +497,7 @@ Ton z MVP zostaje: ciepło, na ty, krótko. MediaStation mówi o sobie w pierwsz
 | Powitanie kreatora | Cześć. Tu MediaStation. Cztery krótkie kroki i masz ekran główny. | Hi. This is MediaStation. Four short steps and your home screen is ready. |
 | Koniec kreatora | Gotowe. Możesz zaczynać. | All set. You can start. |
 | Błąd konfiguracji | Coś nie gra w konfiguracji · Przywróć poprzednie ustawienia · Zacznij od nowa · Spróbuj jeszcze raz | Something is off in the configuration · Restore the previous settings · Start over · Try again |
+| Błąd konfiguracji, wskazówka z folderem konfiguracji | Popraw pliki w <folder> i uruchom MediaStation ponownie. | Fix the files in <folder> and start MediaStation again. |
 | Restart po błędzie konfiguracji | Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj. | I am restarting. You will see the desktop for a moment. Do not press anything. |
 | Kanał | Stabilne · Testowe | Stable · Test |
 | Kanał testowy | Wersje testowe wychodzą wcześniej i mogą mieć błędy. Powrót do stabilnych nie cofa wersji. | Test versions come out earlier and can have errors. Going back to stable keeps the version you have. |
@@ -591,7 +605,7 @@ Gra, którą uruchomiła i rozłączyła ta MediaStation, traci chip, gdy komput
 
 ### Ekran błędu konfiguracji
 
-Ekran ma tekst z MVP i dwa przyciski. Fokus stoi na pierwszym. Zepsuty plik zostaje obok z inną nazwą.
+Ekran ma tekst z MVP i dwa przyciski. Wskazówkę i granicę 4 błędów podaje [Voice and Tone](#voice-and-tone). Fokus stoi na pierwszym przycisku. Zepsuty plik zostaje obok z inną nazwą.
 
 Wybory użytkownika są w `preferences.json`. Pliki techniczne to `apps.json`, `input.json` i `settings.json`. Dobra kopia to kopia, którą MediaStation umie przeczytać i przyjąć przy starcie (AD-24).
 
@@ -812,7 +826,7 @@ Kolejność cięcia, gdy epika musi zmaleć: klik jako OK (H-6), skok po literac
 
 ## Decyzje
 
-UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26 i UX-47 z 2026-12-27, przed biletem 3.6. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
+UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-24–UX-31 z 2026-12-25, po epice ustawień, UX-32–UX-40 z 2026-12-25, przed biletem 2.6 i biletami epiki Moonlight, UX-41–UX-45 z 2026-12-26, przed biletami 4.1, 4.3 i 4.4, a UX-46 z 2026-12-26 i UX-47 z 2026-12-27, przed biletem 3.6. UX-48 jest z 2026-12-27, przed biletem 6.4. `(user, Dn)`: decyzja użytkownika ze [specu](../initiative-shell-moonlight-settings.md); szczegóły ekranu, które ją wykonują, są `(auto)`. `(auto)`: decyzja Sally.
 
 | ID | Status | Decyzja | Powód |
 |---|---|---|---|
@@ -863,6 +877,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-45 | (auto), 2026-12-26 | Pierwszy przycisk na ekranie błędu konfiguracji to „Przywróć poprzednie ustawienia”. „Zacznij od nowa” zastępuje go tylko w dwóch przypadkach z AD-24. Teksty obu przycisków zostają w PL i EN, bez zdania o wartości wbudowanej | Plik techniczny bez kopii powstał zwykle po ostatnim dobrym starcie. Wartość wbudowana jest wtedy poprzednim ustawieniem, więc tekst jest prawdą. Wyjątek jest rzadki: MediaStation nie zapisała kopii. Wtedy wraca wartość domyślna, a treść pliku zostaje obok (ryzyko przyjęte w AD-24). „Zacznij od nowa” jest prawdą, bo odkłada wszystko |
 | UX-46 | (auto), 2026-12-26 | Gdy obraz jest w tle, a gry na komputerze już nie ma, pasek mówi „Obraz z tego komputera jest w tle” i ma [Wróć do obrazu] i [Rozłącz], bez [Zakończ grę]. Pasek ma wtedy ikonę komputera z `host-tile` zamiast pada. OK na tej grze uruchamia ją od nowa. UX przyjmuje oba nowe teksty z AD-30 bez zmian, w PL i EN | Tekst mówi tylko o obrazie w MediaStation, więc jest prawdą także wtedy, gdy na komputerze działa inna gra. Pad sugeruje, że gra działa. „Obraz” to słowo, którym ten plik opisuje już „Rozłącz”. Kto wybiera grę, chce grać, a do obrazu wraca z ekranu komputera |
 | UX-47 | (auto), 2026-12-27; tekst i pierwszeństwo: Initiative Lead | Komunikat nieudanego startu ma pierwszeństwo przed paskiem „Działa: <gra>” do następnego startu gry, z fokusem na [Spróbuj ponownie]. Gdy komputer podaje inną grę niż ta, której start się nie udał, pasek ma drugie zdanie „Na tym komputerze działa <gra>.”. Przypięta gra w stanie Failed ma je pod nazwą. Gdy komputer przestaje podawać inną grę, znika tylko drugie zdanie ([zasady](#uruchomienie-powrót-i-koniec-gry)) | Sam komunikat nie mówi, dlaczego gra nie ruszyła. Bez pierwszeństwa użytkownik widzi działającą grę i nie wie, że jego gra nie ruszyła. Zdanie jest prawdą tylko wtedy, gdy komputer podaje tamtą grę, więc potem znika. Komunikat zostaje, bo start dalej się nie udał |
+| UX-48 | (auto), 2026-12-27 | Gdy odinstalowanie nie usunie kopii klucza Moonlight, ostatnia strona mówi o niej bez folderu. Mówi, że nie trzeba nic robić, a przy oddaniu komputera radzi usunąć konto Windows. Gdy został też plik, strona ma oba akapity ([teksty](#odinstalowanie)) | W folderze kopii leżą klucze innych programów (AD-29). Moonlight zwykle ma na tym koncie ten sam klucz, więc kopia prawie nie zwiększa ryzyka. Usunięcie konta usuwa oba klucze. Jeden akapit przy dwóch błędach ukrywa to, co zostało |
 
 ## Deferred
 
