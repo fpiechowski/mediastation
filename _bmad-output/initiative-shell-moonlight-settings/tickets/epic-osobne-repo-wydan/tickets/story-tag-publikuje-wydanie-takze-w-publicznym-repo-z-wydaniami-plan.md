@@ -184,6 +184,12 @@ Poprawki po przeglądzie (ten sam dzień, ALDER):
 | `tools/package.ps1 -Version 0.0.0-test.51` i reguła paczki na zip | 0 | 425 wpisów, 0 zakazanych; z `MediaStation.pdb` jeden problem; log `5.1-dev-package-2.log`; folder usunięty |
 | `git grep` z `## Verification` | 0 | brak `--generate-notes`; `gh release create` tylko w skrypcie i w opisie w `docs/release.md` |
 
+Bramka (`tools/run-gates.ps1 -Ref ticket-5.1`, `NO_COLOR=1`, ALDER):
+
+- Bieg 1 na `38dd2995`: `FAIL dotnet-test`, jeden test `MoonlightCatalogTests.A_silent_computer_is_no_answer…` (13,3 s przy limicie 5 s); pozostałe kroki `PASS`. Wpis `DW-NEW-5.1-3`.
+- Bieg 2 na `d127380d` (ten sam kod): ten sam test czerwony (6,1 s). Zatrzymany po tym kroku, bo czerwień po raz drugi liczy się jako wada tego kodu.
+- Przypadki `PublishReleaseScriptTests` biegły obok tego testu. Klasa ma teraz kolekcję z `DisableParallelization = true`, jak `CompatLayerCollection`.
+
 Live (not-applicable: live checks off): oba live items z `## Verification` nie biegły.
 
 ## Plan Change Log

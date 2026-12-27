@@ -6,12 +6,23 @@ using MediaStation.Core.Config;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
+/// Each case of <see cref="PublishReleaseScriptTests"/> starts pwsh and git. Beside the other tests, that load can make a test
+/// with a time limit fail, so the class runs alone.
+/// </summary>
+[CollectionDefinition(PublishScriptCollection.Name, DisableParallelization = true)]
+public sealed class PublishScriptCollection
+{
+    public const string Name = "PublishScript";
+}
+
+/// <summary>
 /// Ticket 5.1 (AD-33, E05-REQ-01 to 06): runs the <c>run</c> of the publish step of the real <c>release.yml</c>, which calls the real
 /// <c>tools/publish-release.ps1</c> (a copy in a temporary folder), with <c>pwsh</c>. A stub <c>gh.ps1</c> first on PATH records each call
 /// with its token and body, and answers from the scenario; a call that the scenario does not know fails it. Nothing reaches GitHub. Each run
 /// also checks the tokens: only a call for the releases repository has RELEASES_TOKEN, no call sees the variable RELEASES_TOKEN, and neither
 /// token is in the output, in an argument or in a request body. The names of the repositories are placeholders, not product values.
 /// </summary>
+[Collection(PublishScriptCollection.Name)]
 public class PublishReleaseScriptTests
 {
     private const string Code = "octo-org/media-app";
