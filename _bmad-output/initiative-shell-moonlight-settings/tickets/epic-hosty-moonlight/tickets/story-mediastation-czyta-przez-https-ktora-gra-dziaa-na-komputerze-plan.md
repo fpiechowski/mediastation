@@ -3,7 +3,7 @@ title: 'MediaStation czyta przez HTTPS, która gra działa na komputerze'
 type: feature
 ticket: '3'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '7295f631ae8767b635b8f3ab3324700aab880f3a'
 route: full
 route_source: pinned
@@ -272,10 +272,87 @@ Live (not-applicable: live checks off):
 - `deferred-work.md` scalił się sam: wpisy `master` bez zmian, doszło 9 linii `DW-NEW-3.3-1`.
 - Przed commitem: 0 plików `U`, `git diff --check` bez uwag, 0 znaczników konfliktu.
 
+### Zapis etapu dev 2026-12-27
+
+Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). Pełne wyjścia w `%TEMP%\mediastation-briefs\`. Commit to stan drzewa w czasie biegu. Od decyzji o arch-13 bieg idzie bez `NO_COLOR`.
+
+| Komenda | Kod wyjścia | Commit | Wynik |
+|---|---|---|---|
+| `dotnet test --project tests/MediaStation.App.Tests` (3 klasy HTTPS), `3.3-dev-test-1.log` | 0 | drzewo `1733cef7` | 89/89 |
+| `dotnet build MediaStation.slnx`, `3.3-dev-build-1.log` | 0 | drzewo `1733cef7` | 0 błędów |
+| `dotnet test --filter "Category!=Desktop"`, `3.3-dev-test-2.log` | 0 | drzewo `1733cef7` | 7776/7776 |
+| `dotnet build MediaStation.slnx`, `3.3-dev-build-2.log` | 0 | `aa152c71` | 0 błędów |
+| `dotnet test --filter "Category!=Desktop"`, `3.3-dev-test-3.log` | 2 | `aa152c71` | 3 czerwone z 7785 |
+| `dotnet build MediaStation.slnx`, `3.3-dev-build-3.log` | 0 | `95193ed1` | 0 błędów |
+| `dotnet test --project tests/MediaStation.App.Tests` (3 klasy HTTPS), `3.3-dev-test-5.log` | 0 | `95193ed1` | 98/98 |
+| `dotnet test --filter "Category!=Desktop"`, `3.3-dev-test-4.log` | 2 | `95193ed1` | 2 czerwone z 7785 |
+| `dotnet test --project tests/MediaStation.Core.Tests` (`MoonlightCatalogTests`, `MoonlightPrivacyTests`), `3.3-dev-test-6.log` | 0 | `95193ed1` | 36/36 |
+| `dotnet build MediaStation.slnx`, `3.3-dev-build-4.log` | 0 | `394978d9` | 0 błędów |
+| `dotnet test` (App: 3 klasy HTTPS; Core: `ServerInfoReply`, `MoonlightCatalog`, `Privacy`, `CompositionRoot`), `3.3-dev-test-7.log` | 0 | `394978d9` | 98/98 i 93/93 |
+| `dotnet build MediaStation.slnx`, `3.3-dev-build-5.log` | 0 | drzewo `be39ef5c` | 0 błędów, 10 ostrzeżeń |
+| `dotnet test --filter "Category!=Desktop"`, `3.3-dev-test-8.log` | 0 | drzewo `be39ef5c` | 7787/7787 |
+| `certutil -user -key -csp "Microsoft Software Key Storage Provider"`, przed testami i po nich | 0 linii `MediaStation` | `7295f631`, `be39ef5c` | brak kontenera |
+| `git diff --stat f029a5da -- src/MediaStation.Core/Orchestrator src/MediaStation.Core/Contracts src/MediaStation.Core/Ports web src/MediaStation.App/TeardownSequence.cs` | 0 | `394978d9` | pusty |
+
+Czerwone testy w biegach `dotnet test`:
+- `aa152c71`: `MoonlightHttpsCatalogTests.A_computer_with_a_host_name_answers_over_https` (oba zestawy; błąd testu z tego biletu, naprawiony w `95193ed1`) i `MoonlightCatalogTests.A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round` (`vibepollo`; `DW-NEW-3.3-1`).
+- `95193ed1`: `MoonlightPrivacyTests.No_name_address_or_title_reaches_the_log_or_a_text` i ten sam `A_silent_computer…` (`sunshine`); oba `DW-NEW-3.3-1`.
+
+Pełny build ma ostrzeżenia tylko spoza plików tego biletu, bez `CA1416` z plików biletu.
+
+Ręczne sprawdzenie: w dodanych testach i fixture'ach są tylko zmyślone klucze, `127.0.0.x` i zmyślone uuid; w `CompositionRoot.cs` są tylko dopisane linie i zmienione wywołanie katalogu.
+
+Bramki (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref 3.3`; czas obejmuje czekanie na mutex):
+
+| Bramka, log | Commit | Kod wyjścia | Ostatnia linia | Czas | Czerwony krok |
+|---|---|---|---|---|---|
+| 1 (`NO_COLOR=1`), `3.3-dev-gate-1.log` | `2cd7192d` | 1 | `GATE FAIL` | 2438 s | `dotnet-test` 146,2 s: `A_silent_computer…` (`sunshine`) |
+| 2, `3.3-dev-gate-2.log` | `394978d9` | 1 | `GATE FAIL` | 4973 s | `dotnet-test` 141,9 s: `No_name_address_or_title…` |
+| 3, `3.3-dev-gate-3.log` | `e1417f4b` | brak (zatrzymana) | `PASS npm-test 17.7 s` | ok. 2977 s | `dotnet-test` 152,3 s: 4 testy |
+| 4, `3.3-dev-gate-4.log` | `be39ef5c` | 0 | `GATE PASS` | 4628 s | brak (24 kroki `PASS`, `dotnet-test` 151,9 s) |
+
+Czerwone testy bramki 3: `No_name_address_or_title…`, `MoonlightCatalogTests.A_zero_means_no_game_only_after_the_computer_once_gave_a_game_also_after_a_restart` (`vibepollo`), `MoonlightAppModeLoopTests.A_client_that_ends_with_another_code_leaves_the_tile_in_failed` i `ProgramRunTests.A_program_of_the_list_becomes_a_tile_that_starts_it_and_then_its_next_program`. Etap dev zatrzymał bramkę 3 po czerwonym `dotnet-test`, żeby zwolnić mutex i naprawić przyczynę. Decyzja Ticket Leada, żeby jej nie przerywać, czekała wtedy w kolejce, a etap dev przeczytał ją po zatrzymaniu.
+
+Po poprawce test prywatności trwa 2,1 s (przedtem 7,7–20 s), a testów Core dłuższych niż 10 s jest 8 zamiast 23.
+
+Żywe punkty: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: tylko plan (`3.3 full. Halt after planning.`), 2026-12-26, maszyna ALDER. Bez zmian w kodzie.
-- Nie uruchomiono testów repo, builda ani bramki. Zachowanie TLS i CNG sprawdziła próba poza repo, na zmyślonych danych; po niej w magazynie kluczy nie ma kontenera `MediaStation.*`.
-- Do decyzji poza biletem: ryzyko 1 (`Design Notes`), czyli zero po HTTPS z Vibepollo, gdy grę uruchomił inny klient.
+**Co powstało** (maszyna ALDER, 2026-12-27): katalog Moonlight po odpowiedzi HTTP sparowanego komputera pyta go przez HTTPS kluczem klienta Moonlight. Klucz stoi w jednym nazwanym kontenerze tylko na czas połączenia. Po każdym błędzie zostaje wartość z HTTP, a wpis `moonlightGameSource` mówi, którą drogą przyszła wartość i dlaczego. Zero po HTTPS z Vibepollo to `noneOwn`, a z Sunshine to `none` (arch-13). Ten build nie ma czytnika magazynu (bilet 3.10), więc produkt nie otwiera jeszcze żadnego połączenia HTTPS i nie tworzy kontenera.
+
+**Zmienione pliki:**
+- `src/MediaStation.App/Hosts/Catalog/`: `MoonlightCatalog.cs` (termin 5 s, klucze z ostatniego dobrego odczytu, zapas, wpis w logu), nowe `IMoonlightHttps.cs`, `MoonlightHttps.cs`, `MoonlightClientKey.cs`, `TransientClientKey.cs` przeniesiony z testów, `IMoonlightStoreReader.cs` (pola klucza i certyfikatu).
+- `src/MediaStation.App/CompositionRoot.cs`: sprzątanie kontenera przy starcie i nowe argumenty katalogu.
+- `src/MediaStation.Core/Moonlight/`: `RunningGame.cs` (`noneOwn`), `ServerInfoReply.cs` (`HttpsPort`, `HidesOtherGames`).
+- Testy: nowe `MoonlightHttpsCatalogTests.cs` i `MoonlightClientKeyTests.cs`, serwer i klient TLS w testach App, poprawki testów Core, `ThreadPoolMinThreads` w projekcie testów Core, sześć zmyślonych fixture'ów HTTPS i ich README.
+- Dokumenty: dopiski `[zbudowane, ticket 3.3, …]` w AD-29, zakres i `Verify` w tekście biletu, wpis `DW-NEW-3.3-1`.
+
+**Przegląd** (`thorough`, cztery soczewki, 31 znalezisk: high 0, medium 3, low 19, false 9):
+- Poprawione: 17 znalezisk (medium 3, low 14) w 9 grupach: test zawieszonego odczytu magazynu; klucz publiczny daje `keyRejected`; koniec właściciela klucza ponawia usunięcie; komentarz reguły zera; znaczniki w AD-29; test nazwy hosta; koniec atrapy hosta; test wpisu logu na komputer; test końca katalogu.
+- Odłożone znaleziska przeglądu: brak. Dwie pozycje `deferred` pochodzą z pracy dev: `DW-NEW-3.3-1` (medium, naprawione w tym bilecie) i limit 2 s dla komputera znanego tylko po nazwie hosta (low).
+- Odrzucone:
+  - BH3 (false): czekania na HTTPS wymagają wiersz E03-REQ-12 i INV-4.
+  - BH6 (false): build nie ma czytnika, więc nie tworzy kontenera; DW-611 zapisuje sprzątanie przy odinstalowaniu.
+  - BH8 (low): intencja ogranicza wpis do `appId`, `source` i `reason`.
+  - BH10 (low): granice czasu testów nie mogą dać fałszywej porażki, a naprawa to przebudowa testu.
+  - IA1 (false): Shell rysuje chip od 3.2 i ma testy; intencja wyklucza zmiany Shella.
+  - IA2 (low): kolejność startu projekt sprawdza tekstem `CompositionRoot.cs`; uruchomienie go to start aplikacji.
+  - IA3 (false): `TeardownSequence` się nie zmienił i zwalnia katalog.
+  - IA4 (false): intencja żąda zmyślonych fixture'ów.
+  - IA5 (false): prawdziwy czytnik należy do 3.10.
+  - IA6 (low): testy spike'a sprawdzają transport TLS; ocenę odpowiedzi sprawdzają testy katalogu na obu zestawach.
+  - IA7 (low): AD-29 ma jeden kontener; inna droga wymaga drugiego.
+  - IA9 (false): wywołania `CngKey` zgłaszają `CryptographicException`, a nazwa kontenera jest stała.
+  - IA11 (false): brak kontenera sprawdza `certutil` przed testami i po nich.
+  - IA12 (false): `null` dla niezgodnej pary wymaga kodu `keyRejected`.
+- Dalszy przegląd (`followup_review_recommended`): false. Poprawki przeglądu: medium 3 (jedna grupa, sam test), low 14. Żadne ryzyko nie nazywa niesprawdzonego zachowania. Zmiana `noneOwn` przyszła po przeglądzie (decyzja Epic Leada) i soczewki jej nie czytały; ma testy.
+
+**Weryfikacja:** pełny `dotnet test --filter "Category!=Desktop"` 7787/7787, bramka 4 na `be39ef5c`: `GATE PASS`, kod 0, 4628 s. Bramki 1 i 2 były czerwone na testach z limitem czasu (`DW-NEW-3.3-1`), a bramkę 3 zatrzymał etap dev. Pełny zapis: `## Verification`, „Zapis etapu dev 2026-12-27”.
+
+**Ryzyka, które zostają:**
+- Prawdziwy klucz, Windows na UM760 i prawdziwe hosty sprawdzi dopiero akceptacja epiki, po bilecie 3.10.
+- Testy z limitem czasu zależą od obciążenia maszyny. `ThreadPoolMinThreads` usuwa głód puli (`DW-NEW-3.3-1`), ale nie pełne obciążenie procesora.
+- Zmiana `noneOwn` nie przeszła przez soczewki przeglądu.
