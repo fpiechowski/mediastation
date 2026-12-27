@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.IO;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -36,15 +37,33 @@ internal sealed class FakeMoonlightHost : IDisposable
 
     public bool Silent { get; set; }
 
+    /// <summary>While this is set and not complete, a request gets no answer; its completion releases the answer.</summary>
+    public TaskCompletionSource? Hold { get; set; }
+
     /// <summary>The reply of a fixture set, for the computer with <paramref name="uuid"/>.</summary>
     public static byte[] Fixture(string set, string reply, string uuid = "00000000-0000-4000-8000-000000000001") =>
         Encoding.UTF8.GetBytes(File
-            .ReadAllText(Path.Combine(EffectiveInputMapTests.RepoRoot(), "tests", "fixtures", "moonlight", set, $"serverinfo-{reply}.xml"))
+            .ReadAllText(Path.Combine(RepoRoot(), "tests", "fixtures", "moonlight", set, $"serverinfo-{reply}.xml"))
             .Replace("00000000-0000-4000-8000-000000000001", uuid, StringComparison.Ordinal));
+
+    // Its own search, so that the App tests can link this file alone.
+    private static string RepoRoot()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "MediaStation.slnx")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("MediaStation.slnx not found.");
+    }
 
     public void Dispose()
     {
         _disposed = true;
+        Hold?.TrySetResult(); // A test that fails before its release leaves no waiting answer.
         _listener.Stop();
         foreach (var client in _clients)
         {
@@ -91,6 +110,11 @@ internal sealed class FakeMoonlightHost : IDisposable
             if (Silent)
             {
                 return;
+            }
+
+            if (Hold is { } hold)
+            {
+                await hold.Task;
             }
 
             var location = Location is null ? "" : $"Location: {Location}\r\n";

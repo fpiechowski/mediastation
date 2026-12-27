@@ -35,7 +35,7 @@ public sealed class MoonlightPrivacyTests : IDisposable
         var stored = new StoredComputer(Uuid, Name, [new(Address, computer.Port)], true, [new MoonlightGame(7, Title)]);
         var memory = Path.Combine(_data, "catalog.json");
         var reader = new Reader(() => StoreRead.Ok([stored]));
-        using var catalog = new MoonlightCatalog(reader, memory, CatalogMemory.Empty, _posted.Add, _log);
+        using var catalog = new MoonlightCatalog(reader, memory, CatalogMemory.Empty, _posted.Add, _log, new FakeMoonlightHttps());
         var orchestrator = new CoreOrchestrator(
             new LoadedConfig(new AppsConfig([]), new InputConfig([], []), new Settings()), new FakeTimeProvider(OrchestratorTestSupport.T0), moonlightCatalog: true);
 
