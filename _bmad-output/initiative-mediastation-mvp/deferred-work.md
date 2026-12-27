@@ -6686,3 +6686,21 @@ severity: medium
 reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL dotnet-test 154.9 s`: `set: "sunshine"`, `Assert.InRange() Failure`, `Actual: 00:00:13.3006831` przy zakresie 1,5–5 s. Pozostałe kroki `PASS`. Bilet 5.1 nie zmienia kodu Moonlight ani aplikacji. Przyczynę opisuje wpis `DW-NEW-3.3-1` z gałęzi biletu 3.3: pod obciążeniem pula wątków procesu testów nie nadąża. To ta sama wada, więc Lead może połączyć te dwa wpisy. Druga bramka na tym samym kodzie (`d127380d`) też była czerwona na tym teście: `Actual: 00:00:06.1090256`. W tym czasie biegły przypadki `PublishReleaseScriptTests` z biletu 5.1, które uruchamiają `pwsh` i `git`. Bilet 5.1 dał tej klasie kolekcję bez równoległości, więc jej obciążenie nie nakłada się już na ten test. Sam test nadal mierzy czas na prawdziwym zegarze. Trzecia bramka (`a53563ca`) też była czerwona na tym teście (`Actual: 00:00:11.6237131`), choć przypadki `PublishReleaseScriptTests` biegły już osobno, po nim. Bilet 5.1 przeniósł z gałęzi 3.3 ustawienie `ThreadPoolMinThreads` 100 (`be39ef5c`, decyzja Initiative Leada, 2026-12-27 (auto)). Czwarta bramka (`b6eeada6`) była zielona.
 owner: backlog
 status: open
+
+### DW-NEW-5.1-4: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml` (krok „Publish the release”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
+owner: backlog
+status: open
+
+### DW-NEW-5.1-5: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: low
+reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła teraz tylko zmienione pliki, ale bez przerw i bez ponowień. Wydanie z więcej niż 80 zmienionymi plikami w `docs/user/` może więc stanąć po szkicach. Dziś folderu `docs/user/` nie ma. Naprawa: przerwa jednej sekundy między zapisami.
+owner: backlog
+status: open
