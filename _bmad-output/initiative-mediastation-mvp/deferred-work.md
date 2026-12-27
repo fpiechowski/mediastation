@@ -6719,6 +6719,52 @@ reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `so
 owner: backlog
 status: done 2026-12-27
 
+### DW-626: stabilna poprawka starszej linii cofa publiczną dokumentację
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (kopia `docs/user/`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
+owner: backlog
+status: open
+
+### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium (unverified)
+reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: null` dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie sprawdziliśmy. Gdy API odmówi, skrypt staje po szkicach i żadne wydanie nie jest widoczne. Rozstrzyga to jedno żądanie na repo testowym. Naprawa: skrypt buduje całe poddrzewo `docs/user` bez `base_tree` i podmienia je w drzewie głównym.
+owner: backlog
+status: open
+
+### DW-628: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
+origin: etap dev 5.1, bramka, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: medium
+reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL dotnet-test 154.9 s`: `set: "sunshine"`, `Assert.InRange() Failure`, `Actual: 00:00:13.3006831` przy zakresie 1,5–5 s. Pozostałe kroki `PASS`. Bilet 5.1 nie zmienia kodu Moonlight ani aplikacji. Przyczynę opisuje wpis `DW-624` (z biletu 3.3): pod obciążeniem pula wątków procesu testów nie nadąża. To ta sama wada, więc Lead może połączyć te dwa wpisy. Druga bramka na tym samym kodzie (`d127380d`) też była czerwona na tym teście: `Actual: 00:00:06.1090256`. W tym czasie biegły przypadki `PublishReleaseScriptTests` z biletu 5.1, które uruchamiają `pwsh` i `git`. Bilet 5.1 dał tej klasie kolekcję bez równoległości, więc jej obciążenie nie nakłada się już na ten test. Sam test nadal mierzy czas na prawdziwym zegarze. Trzecia bramka (`a53563ca`) też była czerwona na tym teście (`Actual: 00:00:11.6237131`), choć przypadki `PublishReleaseScriptTests` biegły już osobno, po nim. Bilet 5.1 przeniósł z gałęzi 3.3 ustawienie `ThreadPoolMinThreads` 100 (`be39ef5c`, decyzja Initiative Leada, 2026-12-27 (auto)). Czwarta bramka (`b6eeada6`) była zielona.
+owner: backlog
+status: done 2026-12-27
+Update 2026-12-27 (auto), Epic Lead epic-osobne-repo-wydan, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): duplikat DW-624. Poprawka (`ThreadPoolMinThreads` 100) jest w `master`; bramka scalenia 5.1 przeszła.
+
+### DW-629: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml` (krok „Publish the release”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
+owner: backlog
+status: open
+
+### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: low
+reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła teraz tylko zmienione pliki, ale bez przerw i bez ponowień. Wydanie z więcej niż 80 zmienionymi plikami w `docs/user/` może więc stanąć po szkicach. Dziś folderu `docs/user/` nie ma. Naprawa: przerwa jednej sekundy między zapisami.
+owner: backlog
+status: open
+
 ### DW-NEW-4.4-1: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
 origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/MediaStation.App/Config/ProbationReader.cs` i `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (`OnConfigRecovery`)
