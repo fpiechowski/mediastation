@@ -21,7 +21,7 @@ Before the first Sofia, Ticket Lead or gap session, read `{core}/references/tick
 - `<merge subject>`: `Merge ticket/<ref>: <ticket title>`;
 - `<ticket trailer>`: `backlog/<ref>` (`backlog/backlog-32`). The backlog belongs to no initiative and has no epic, so `backlog` takes the place of both `<initiative>/<epic>`, and the trailer has two parts, not three. `phase.py --scope backlog` finds the delivered tickets by this trailer (by the subject only in an older merge with no trailer);
 - the decision record: a backlog ticket has no entry, so a decision goes into its leaf file under `## Notes` (add the heading when it is missing);
-- your state file: `{workflow.briefs_folder}/backlog-state.md`; your route key: `backlog-lead`;
+- your state file: `{workflow.state_folder}/backlog-state.md`; your route key: `backlog-lead`;
 - above your scope: the architecture (except as "A ticket that needs an architecture change first" says), the UX, every spec, and the tickets of every epic.
 
 Tags of your sessions: `wf-build` for Sofia, Winston and the Ticket Leads, `wf-acceptance` for the acceptance sessions.

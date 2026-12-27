@@ -3,9 +3,14 @@
 # ///
 """Say which Leads run, from their state files.
 
-  uv run lead_state.py --folder <workflow.briefs_folder> [--all] [file ...]
+  uv run lead_state.py [--state-folder <workflow.state_folder>] [--folder <workflow.briefs_folder>]
+                       [--all] [file ...]
 
-Reads every `*-state.md` in the folder (or only the files named). A state file may
+Reads every `*-state.md` in the state folder (default `.leads`; a relative path starts at
+the root of the main checkout of the repository that holds this script) and in `--folder`,
+where a Lead that started before 2026-12-27 still has its file until it moves it. A name
+that is in both counts once, from the state folder. With files named, reads only those.
+A state file may
 start with a header (references/sessions.md, "The reporting contract"): after an
 optional `# ` title line and blank lines, `key: value` lines up to the next blank
 line or `##` heading, among them
@@ -33,7 +38,7 @@ The kind of Lead comes from the file name: `program-state.md`, `process-state.md
 Prints JSON `{"now", "running": [...], "maybe_running": [...], "leads": [...]}`:
 `running` the files with the verdict `running`, `maybe_running` the `unknown` files
 with the hint `running`; `leads` holds those two kinds, or every file with `--all`.
-Exit 0; 1 when the folder does not exist or `--now` does not parse. A file that cannot be read is an entry
+Exit 0; 1 when neither folder exists or `--now` does not parse. A file that cannot be read is an entry
 with `error`, never a crash.
 """
 
@@ -43,6 +48,7 @@ import argparse
 import json
 import os
 import re
+import subprocess
 import sys
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -53,6 +59,23 @@ DATETIME = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{1,2}):(\d{2}))?")
 CLOCK = re.compile(r"(?<![\d:])~?(\d{1,2}):(\d{2})(?![\d:])")
 HOURS = re.compile(r"\+\s*(\d+(?:\.\d+)?)\s*h\b|(?<![\d:.])(\d+(?:\.\d+)?)\s*h\b", re.IGNORECASE)
 WATCHDOG = re.compile(r"^\s*(?:-\s*)?(?:next[ _])?watchdog\b[^:]*:\s*(.*)$", re.IGNORECASE)
+
+
+def main_checkout() -> Path:
+    """The root of the main checkout of this script's repository, also from a worktree."""
+    here = Path(__file__).resolve().parent
+    p = subprocess.run(["git", "-C", str(here), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, encoding="utf-8")
+    if p.returncode != 0:
+        raise SystemExit(f"error: not in a git repository: {here}")
+    return Path(p.stdout.strip()).parent
+
+
+def state_folder(value: str) -> Path:
+    if not value.strip() or "{" in value:  # an unresolved `{workflow.state_folder}`
+        raise SystemExit(f"error: not a state folder: {value!r}")
+    p = Path(os.path.expandvars(value))
+    return p if p.is_absolute() else main_checkout() / p
 
 
 def kind_of(name: str) -> tuple[str, str]:
@@ -154,8 +177,13 @@ def read(path: Path, now: datetime) -> dict:
     return entry
 
 
-def scan(folder: Path, files: list[Path], now: datetime, show_all: bool) -> dict:
-    paths = files or sorted(folder.glob("*-state.md"))
+def scan(folder: Path | None, files: list[Path], now: datetime, show_all: bool,
+         state: Path | None = None) -> dict:
+    by_name: dict[str, Path] = {}
+    for d in (folder, state):  # the state folder last: its file wins
+        if d:
+            by_name |= {p.name.lower(): p for p in d.glob("*-state.md")}
+    paths = files or [by_name[n] for n in sorted(by_name)]
     entries = [read(p, now) for p in paths]
     running = [e["file"] for e in entries if e["verdict"] == "running"]
     maybe = [e["file"] for e in entries if e["verdict"] == "unknown" and e.get("hint") == "running"]
@@ -165,14 +193,17 @@ def scan(folder: Path, files: list[Path], now: datetime, show_all: bool) -> dict
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--folder", required=True, help="the brief folder; %%VAR%% expands")
+    ap.add_argument("--state-folder", default=".leads",
+                    help="relative to the main checkout; %%VAR%% expands (default .leads)")
+    ap.add_argument("--folder", help="the brief folder, for state files not moved yet; %%VAR%% expands")
     ap.add_argument("--all", action="store_true", help="list every state file, not only the running ones")
     ap.add_argument("--now", help="the time to compare with, YYYY-MM-DD HH:MM (default: now, local)")
-    ap.add_argument("files", nargs="*", type=Path, help="state files to read (default: all in the folder)")
+    ap.add_argument("files", nargs="*", type=Path, help="state files to read (default: all in both folders)")
     a = ap.parse_args(argv)
-    folder = Path(os.path.expandvars(a.folder))
-    if not a.files and not folder.is_dir():
-        print(f"error: no folder {folder}", file=sys.stderr)
+    state = state_folder(a.state_folder)
+    folder = Path(os.path.expandvars(a.folder)) if a.folder else None
+    if not a.files and not state.is_dir() and not (folder and folder.is_dir()):
+        print(f"error: no folder {state}" + (f" and no folder {folder}" if folder else ""), file=sys.stderr)
         return 1
     if a.now:
         now = parse_datetime(a.now) if DATETIME.fullmatch(a.now.strip()) else None
@@ -181,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     if now is None:
         print(f"error: --now is not YYYY-MM-DD HH:MM: {a.now}", file=sys.stderr)
         return 1
-    print(json.dumps(scan(folder, a.files, now, a.all), ensure_ascii=False, indent=1))
+    print(json.dumps(scan(folder, a.files, now, a.all, state), ensure_ascii=False, indent=1))
     return 0
 
 
