@@ -1,17 +1,14 @@
 using System.IO;
-using System.Net.Http;
-using System.Net.Security;
-using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
+using MediaStation.App.Hosts.Catalog;
 using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
 
 /// <summary>
-/// The client side of the spike of ticket 3.1. <see cref="CreateClient"/> is the HTTP client that the Notes of the ticket give to ticket 3.3.
-/// When <see cref="FolderVariable"/> is set, the exe of this test project is also a client process that the test can kill while its request waits
-/// (the same startup hook as <see cref="SupervisorStandIn"/>). Without the variable it does nothing. The test sets the variable only in the
-/// environment of the process that it starts.
+/// A client process that the test can kill while its question over HTTPS waits: when <see cref="FolderVariable"/> is set, the exe of this test project
+/// asks with the code of the product (the same startup hook as <see cref="SupervisorStandIn"/>). Without the variable it does nothing. The test sets the
+/// variable only in the environment of the process that it starts.
 /// </summary>
 internal static class TlsClientStandIn
 {
@@ -39,64 +36,20 @@ internal static class TlsClientStandIn
         }
     }
 
-    /// <summary>A chain build that reads nothing from the network.</summary>
-    public static X509ChainPolicy OfflineChainPolicy() => new()
-    {
-        DisableCertificateDownloads = true,
-        RevocationMode = X509RevocationMode.NoCheck,
-    };
-
-    /// <summary>
-    /// A client with no proxy, no redirect and no kept connection. It accepts only a server certificate that is equal, byte for byte, to
-    /// <paramref name="serverCertificate"/>. With a null <paramref name="clientCertificate"/> it sends none.
-    /// </summary>
-    public static HttpClient CreateClient(X509Certificate2? clientCertificate, X509Certificate2 serverCertificate, SslProtocols protocols)
-    {
-        var expected = serverCertificate.RawData;
-        var ssl = new SslClientAuthenticationOptions
-        {
-            EnabledSslProtocols = protocols,
-            CertificateChainPolicy = OfflineChainPolicy(),
-            RemoteCertificateValidationCallback = (_, presented, _, _) => presented is not null && presented.GetRawCertData().AsSpan().SequenceEqual(expected),
-        };
-        if (clientCertificate is not null)
-        {
-            ssl.LocalCertificateSelectionCallback = (_, _, _, _, _) => clientCertificate;
-        }
-
-        var handler = new SocketsHttpHandler
-        {
-            UseProxy = false,
-            AllowAutoRedirect = false,
-            PooledConnectionLifetime = TimeSpan.Zero,
-            SslOptions = ssl,
-        };
-        return new HttpClient(handler) { Timeout = TestWait.HangGuard };
-    }
-
     private static async Task<int> RunAsync(string folder)
     {
         var target = await File.ReadAllLinesAsync(Path.Combine(folder, TargetFile));
-        using var key = TransientClientKey.Create(
-            await File.ReadAllTextAsync(Path.Combine(folder, ClientCertificateFile)),
-            await File.ReadAllTextAsync(Path.Combine(folder, ClientKeyFile)),
-            target[1]);
-        if (key is null)
-        {
-            return 2;
-        }
-
+        var url = new Uri(target[0]);
         using var serverCertificate = X509CertificateLoader.LoadCertificateFromFile(Path.Combine(folder, ServerCertificateFile));
-        using var client = CreateClient(key.Certificate, serverCertificate, SslProtocols.None);
-        client.Timeout = Guard;
-        try
-        {
-            await client.GetStringAsync(target[0]);
-            return 0;
-        }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException)
-        {
-            return 1; // The server is gone or silent. The end of this method deletes the container.
-        }
+        var client = new StoredClient(
+            await File.ReadAllTextAsync(Path.Combine(folder, ClientCertificateFile)),
+            await File.ReadAllTextAsync(Path.Combine(folder, ClientKeyFile)));
+
+        // The end of this method deletes the container, when the process gets so far.
+        using var https = new MoonlightHttps(new MoonlightClientKey(target[1], new RecordingLog()));
+        using var limit = new CancellationTokenSource(Guard);
+        var question = new MoonlightHttpsQuestion(url.Host, url.Port, "test", serverCertificate.ExportCertificatePem(), client);
+        var answer = await https.AskAsync(question, limit.Token);
+        return answer.Failure is null ? 0 : 1;
     }
 }

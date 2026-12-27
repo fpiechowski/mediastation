@@ -6,6 +6,7 @@ using System.Net.Sockets;
 using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
+using MediaStation.App.Hosts.Catalog;
 using MediaStation.Core.Tests;
 
 namespace MediaStation.App.Tests;
@@ -21,16 +22,16 @@ public sealed class TlsSpikeCollection
 }
 
 /// <summary>
-/// Spike of ticket 3.1 (E03-REQ-12, INV-8): .NET reads <c>/serverinfo</c> over HTTPS with a client key that stays in a named CNG container only for
-/// the time of the connection. All keys, certificates and servers are made at run time on <c>127.0.0.1</c>. Each test has its own container names
-/// and deletes each container that it makes.
+/// Spike of ticket 3.1 (E03-REQ-12, INV-8), on the code of the product since ticket 3.3: .NET reads <c>/serverinfo</c> over HTTPS with a client key that
+/// stays in a named CNG container only for the time of the connection. All keys, certificates and servers are made at run time on <c>127.0.0.1</c>. Each
+/// test has its own container names and deletes each container that it makes.
 /// </summary>
 [Collection(TlsSpikeCollection.Name)]
 public class MoonlightHttpsSpikeTests
 {
-    private const string ClientSubject = "CN=NVIDIA GameStream Client";
+    internal const string ClientSubject = "CN=NVIDIA GameStream Client";
 
-    private const string ServerSubject = "CN=Sunshine Gamestream Host";
+    internal const string ServerSubject = "CN=Sunshine Gamestream Host";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -45,7 +46,7 @@ public class MoonlightHttpsSpikeTests
         using var server = NewKey(NewPair(ServerSubject), NewContainerName());
         using var key = NewKey(NewPair(ClientSubject, keySize), NewContainerName());
         await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate, protocol);
-        using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, protocol);
+        using var client = Client(key.Certificate, server.Certificate, protocol);
 
         var body = await client.GetStringAsync(host.ServerInfo, Ct);
 
@@ -68,7 +69,7 @@ public class MoonlightHttpsSpikeTests
         using (var key = NewKey(NewPair(ClientSubject), name))
         {
             await using var host = new LoopbackTlsServer(other.Certificate, key.Certificate, protocol);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, paired.Certificate, protocol);
+            using var client = Client(key.Certificate, paired.Certificate, protocol);
 
             var error = await Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync(host.ServerInfo, Ct));
 
@@ -91,7 +92,7 @@ public class MoonlightHttpsSpikeTests
         using var server = NewKey(NewPair(ServerSubject), NewContainerName());
         using var expected = X509Certificate2.CreateFromPem(NewPair(ClientSubject).Certificate);
         await using var host = new LoopbackTlsServer(server.Certificate, expected, protocol);
-        using var client = TlsClientStandIn.CreateClient(null, server.Certificate, protocol);
+        using var client = Client(null, server.Certificate, protocol);
 
         await Assert.ThrowsAsync<HttpRequestException>(() => client.GetStringAsync(host.ServerInfo, Ct));
 
@@ -110,7 +111,7 @@ public class MoonlightHttpsSpikeTests
         using (var key = NewKey(NewPair(ClientSubject), name))
         {
             await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
             Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
             Assert.True(CngKey.Exists(name));
             thumbprint = key.Certificate.Thumbprint;
@@ -148,7 +149,7 @@ public class MoonlightHttpsSpikeTests
 
     // INV-8 c
     [Fact]
-    public async Task A_killed_process_leaves_the_container_and_the_sweep_by_name_removes_it()
+    public async Task A_killed_process_leaves_the_container_and_the_sweep_at_the_start_removes_it()
     {
         var exe = Path.Combine(AppContext.BaseDirectory, "MediaStation.App.Tests.exe");
         Assert.True(File.Exists(exe), "The exe of the test project is missing: " + exe);
@@ -193,14 +194,17 @@ public class MoonlightHttpsSpikeTests
                 Assert.True(CngKey.Exists(name)); // What a crash leaves.
             }
 
-            TransientClientKey.Sweep(name);
+            var log = new RecordingLog();
+            using var owner = new MoonlightClientKey(name, log);
+            owner.SweepAtStart();
             Assert.False(CngKey.Exists(name));
             Assert.True(CngKey.Exists(neighbour)); // The sweep deletes the exact name only.
-            TransientClientKey.Sweep(name); // Nothing to delete: no error.
+            owner.SweepAtStart(); // Nothing to delete: no error and no entry.
+            Assert.Empty(log.Entries);
 
             using var key = NewKey(pair, name);
             await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
             Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
         }
         finally
@@ -234,7 +238,7 @@ public class MoonlightHttpsSpikeTests
         using var server = NewKey(NewPair(ServerSubject), NewContainerName());
         using var key = NewKey(NewPair(ClientSubject), NewContainerName());
         await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
-        using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+        using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
 
         var bodies = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => client.GetStringAsync(host.ServerInfo, Ct)));
 
@@ -256,7 +260,7 @@ public class MoonlightHttpsSpikeTests
         using var server = NewKey(NewPair(ServerSubject), NewContainerName());
         using var key = NewKey((pair.Certificate, keyPem), NewContainerName());
         await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
-        using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+        using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
 
         Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
     }
@@ -284,14 +288,14 @@ public class MoonlightHttpsSpikeTests
         }
     }
 
-    /// <summary>The recipe for ticket 3.3: a mismatched pair fails, and no container with the private key stays.</summary>
+    /// <summary>The recipe for ticket 3.3: a mismatched pair is rejected, and no container with the private key stays.</summary>
     [Fact]
-    public void A_key_that_does_not_fit_the_certificate_throws_and_leaves_no_container()
+    public void A_key_that_does_not_fit_the_certificate_gives_null_and_no_container()
     {
         var name = NewContainerName();
         try
         {
-            Assert.ThrowsAny<ArgumentException>(() => TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
+            Assert.Null(TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
             Assert.False(CngKey.Exists(name));
         }
         finally
@@ -307,7 +311,7 @@ public class MoonlightHttpsSpikeTests
         using var key = NewKey(NewPair(ClientSubject), name);
         var before = PublicBlob(name);
 
-        Assert.ThrowsAny<ArgumentException>(() => TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
+        Assert.Null(TransientClientKey.Create(NewPair(ClientSubject).Certificate, NewPair(ClientSubject).Key, name));
 
         Assert.Equal(before, PublicBlob(name));
     }
@@ -356,7 +360,7 @@ public class MoonlightHttpsSpikeTests
         using (var key = NewKey(pair, name))
         {
             await using var silent = new LoopbackTlsServer(server.Certificate, key.Certificate, answers: false);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
             using var cancel = CancellationTokenSource.CreateLinkedTokenSource(Ct);
             var request = client.GetStringAsync(silent.ServerInfo, cancel.Token);
             await TestWait.UntilAsync(
@@ -372,7 +376,7 @@ public class MoonlightHttpsSpikeTests
         Assert.False(CngKey.Exists(name));
         using var again = NewKey(pair, name);
         await using var host = new LoopbackTlsServer(server.Certificate, again.Certificate);
-        using var next = TlsClientStandIn.CreateClient(again.Certificate, server.Certificate, SslProtocols.None);
+        using var next = Client(again.Certificate, server.Certificate, SslProtocols.None);
         Assert.Equal(LoopbackTlsServer.Body, await next.GetStringAsync(host.ServerInfo, Ct));
     }
 
@@ -405,7 +409,7 @@ public class MoonlightHttpsSpikeTests
         {
             using var key = NewKey(NewPair(ClientSubject), name);
             await using var host = new LoopbackTlsServer(server.Certificate, key.Certificate);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, SslProtocols.None);
+            using var client = Client(key.Certificate, server.Certificate, SslProtocols.None);
 
             Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
         }
@@ -433,14 +437,14 @@ public class MoonlightHttpsSpikeTests
         for (var round = 1; round <= 3; round++)
         {
             using var key = NewKey(pair, name);
-            using var client = TlsClientStandIn.CreateClient(key.Certificate, server.Certificate, protocol);
+            using var client = Client(key.Certificate, server.Certificate, protocol);
             Assert.Equal(LoopbackTlsServer.Body, await client.GetStringAsync(host.ServerInfo, Ct));
         }
 
         Assert.False(CngKey.Exists(name));
     }
 
-    private static string NewContainerName() => $"MediaStation.Test.{Guid.NewGuid():N}";
+    internal static string NewContainerName() => $"MediaStation.Test.{Guid.NewGuid():N}";
 
     private static byte[] PublicBlob(string name)
     {
@@ -448,14 +452,14 @@ public class MoonlightHttpsSpikeTests
         return container.Export(CngKeyBlobFormat.GenericPublicBlob);
     }
 
-    private static string ContainerFile(string name)
+    internal static string ContainerFile(string name)
     {
         using var container = CngKey.Open(name);
         return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Microsoft", "Crypto", "Keys", container.UniqueName!);
     }
 
     /// <summary>A self-signed certificate and its RSA key as PEM text.</summary>
-    private static (string Certificate, string Key) NewPair(string subject, int keySize = 2048)
+    internal static (string Certificate, string Key) NewPair(string subject, int keySize = 2048)
     {
         using var rsa = RSA.Create(keySize);
         var request = new CertificateRequest(subject, rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
@@ -463,7 +467,15 @@ public class MoonlightHttpsSpikeTests
         return (certificate.ExportCertificatePem(), rsa.ExportPkcs8PrivateKeyPem());
     }
 
-    private static TransientClientKey NewKey((string Certificate, string Key) pair, string name) =>
+    // The client of the product, with a limit so that a test that fails does not hang.
+    private static HttpClient Client(X509Certificate2? clientCertificate, X509Certificate2 serverCertificate, SslProtocols protocols)
+    {
+        var client = MoonlightHttps.CreateClient(clientCertificate, serverCertificate.RawData, protocols);
+        client.Timeout = TestWait.HangGuard;
+        return client;
+    }
+
+    internal static TransientClientKey NewKey((string Certificate, string Key) pair, string name) =>
         TransientClientKey.Create(pair.Certificate, pair.Key, name) ?? throw new InvalidOperationException("The test pair has no RSA key.");
 
     private static Task ConnectionEndedAsync(LoopbackTlsServer host) => TestWait.UntilAsync(

@@ -1,13 +1,14 @@
+using System;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 
-namespace MediaStation.App.Tests;
+namespace MediaStation.App.Hosts.Catalog;
 
 /// <summary>
-/// Prototype of the spike of ticket 3.1. Ticket 3.3 moves it to <c>src/</c>. SChannel does not accept a client key that is only in memory (see the Notes
-/// of ticket 3.1). Therefore the private key of <see cref="Certificate"/> is in a named CNG container of the user until <see cref="Dispose"/> deletes the
-/// container. After a crash the container stays on disk, and <see cref="Sweep"/> deletes it by name. One container name has one owner: the delete is by
-/// name, so an old instance would delete the key of a new one. A name must start with <see cref="NamePrefix"/>, so no call can touch a key of another
+/// One client key of Moonlight in a named CNG container of the user (AD-29). SChannel does not accept a client key that is only in memory (see the Notes
+/// of ticket 3.1). Therefore the private key of <see cref="Certificate"/> is in the container until <see cref="Dispose"/> deletes it. After a crash the
+/// container stays on disk, and <see cref="Sweep"/> deletes it by name. One container name has one owner (<see cref="MoonlightClientKey"/>): the delete is
+/// by name, so an old instance would delete the key of a new one. A name must start with <see cref="NamePrefix"/>, so no call can touch a key of another
 /// program.
 /// </summary>
 internal sealed class TransientClientKey : IDisposable
@@ -33,32 +34,48 @@ internal sealed class TransientClientKey : IDisposable
 
     /// <summary>
     /// Puts the RSA key of <paramref name="keyPem"/> in the container <paramref name="name"/> and joins it to the certificate of
-    /// <paramref name="certPem"/>. A container that has this name already is replaced. Returns <c>null</c>, and makes no container, when
-    /// <paramref name="keyPem"/> holds no RSA private key. Throws <see cref="ArgumentException"/>, and does not touch the container, when the key does not
-    /// fit the certificate.
+    /// <paramref name="certPem"/>. A container that has this name already is replaced. The pair is rejected, with <c>null</c> and no change of a
+    /// container, when <paramref name="certPem"/> holds no certificate, <paramref name="keyPem"/> holds no RSA private key or the two do not fit.
+    /// Throws <see cref="CryptographicException"/> when Windows cannot export or store the key.
     /// </summary>
     public static TransientClientKey? Create(string certPem, string keyPem, string name)
     {
         CheckName(name);
-        var exported = PrivateBlob(keyPem);
-        if (exported is not var (blob, publicKey))
+
+        // ImportFromPem also takes a public key, and only the export of its private part would fail then, as an error of the key store.
+        if (!keyPem.Contains("PRIVATE KEY", StringComparison.Ordinal))
         {
             return null;
         }
 
+        using var rsa = new RSACng();
+        X509Certificate2 publicCertificate;
         try
         {
-            using var publicCertificate = X509Certificate2.CreateFromPem(certPem);
-            if (!publicCertificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(publicKey))
+            rsa.ImportFromPem(keyPem);
+            publicCertificate = X509Certificate2.CreateFromPem(certPem);
+        }
+        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
+        {
+            return null; // Not an RSA private key, or not a certificate.
+        }
+
+        using (publicCertificate)
+        {
+            if (!publicCertificate.PublicKey.ExportSubjectPublicKeyInfo().AsSpan().SequenceEqual(rsa.ExportSubjectPublicKeyInfo()))
             {
-                throw new ArgumentException("The key does not fit the certificate.", nameof(keyPem));
+                return null; // The key does not fit the certificate.
             }
 
-            return Store(publicCertificate, blob, name);
-        }
-        finally
-        {
-            CryptographicOperations.ZeroMemory(blob); // CngProperty has its own copy, and the PEM text stays too: this only makes the copies fewer.
+            var blob = rsa.Key.Export(PrivateBlobFormat);
+            try
+            {
+                return Store(publicCertificate, blob, name);
+            }
+            finally
+            {
+                CryptographicOperations.ZeroMemory(blob); // CngProperty has its own copy, and the PEM text stays too: this only makes the copies fewer.
+            }
         }
     }
 
@@ -134,21 +151,6 @@ internal sealed class TransientClientKey : IDisposable
             }
 
             throw;
-        }
-    }
-
-    /// <summary>The private key as a CNG blob, and its public key to compare with the certificate.</summary>
-    private static (byte[] Blob, byte[] PublicKey)? PrivateBlob(string keyPem)
-    {
-        try
-        {
-            using var rsa = new RSACng();
-            rsa.ImportFromPem(keyPem);
-            return (rsa.Key.Export(PrivateBlobFormat), rsa.ExportSubjectPublicKeyInfo());
-        }
-        catch (Exception ex) when (ex is ArgumentException or CryptographicException)
-        {
-            return null; // Not an RSA private key.
         }
     }
 }

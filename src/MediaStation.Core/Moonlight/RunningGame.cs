@@ -11,6 +11,9 @@ public enum RunningGameKind
 
     /// <summary>The game of <see cref="RunningGame.GameId"/> runs.</summary>
     Game,
+
+    /// <summary>The computer gives no game that this device started; the game of another device can run (AD-29, Vibepollo).</summary>
+    NoneOwn,
 }
 
 /// <summary>The running game of one computer; <see cref="GameId"/> is set only for <see cref="RunningGameKind.Game"/>.</summary>
@@ -19,6 +22,8 @@ public sealed record RunningGame(RunningGameKind Kind, int? GameId)
     public static RunningGame Unknown { get; } = new(RunningGameKind.Unknown, null);
 
     public static RunningGame None { get; } = new(RunningGameKind.None, null);
+
+    public static RunningGame NoneOwn { get; } = new(RunningGameKind.NoneOwn, null);
 
     public static RunningGame Of(int gameId) => new(RunningGameKind.Game, gameId);
 
@@ -32,4 +37,12 @@ public sealed record RunningGame(RunningGameKind Kind, int? GameId)
         0 when sawRunningGame => None,
         _ => Unknown,
     };
+
+    /// <summary>
+    /// The rule over HTTPS (AD-29): a number above 0 is the game. A zero means "no game", but not from a server that gives a game only to the device that
+    /// started it (<paramref name="hidesOtherGames"/>): there it means <see cref="NoneOwn"/>. An answer without a number is no answer over HTTPS and
+    /// does not come here.
+    /// </summary>
+    public static RunningGame FromHttpsServerInfo(int currentGame, bool hidesOtherGames) =>
+        currentGame > 0 ? Of(currentGame) : hidesOtherGames ? NoneOwn : None;
 }

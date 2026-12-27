@@ -36,6 +36,15 @@
   <ItemGroup>
     <Compile Include="..\MediaStation.Core.Tests\RecordingLog.cs" Link="RecordingLog.cs" />
     <Compile Include="..\MediaStation.Core.Tests\TestWait.cs" Link="TestWait.cs" />
+    <Compile Include="..\MediaStation.Core.Tests\FakeMoonlightHost.cs" Link="FakeMoonlightHost.cs" />
+    <!-- Ticket 3.3: the Moonlight catalog with its question over HTTPS and the key containers of Windows. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightHttps.cs" Link="App\IMoonlightHttps.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightHttps.cs" Link="App\MoonlightHttps.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightClientKey.cs" Link="App\MoonlightClientKey.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\TransientClientKey.cs" Link="App\TransientClientKey.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\DisplayStateNotification.cs" Link="App\DisplayStateNotification.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerNotifications.cs" Link="App\PowerNotifications.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\PowerSignalReporter.cs" Link="App\PowerSignalReporter.cs" />

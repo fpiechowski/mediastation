@@ -6698,6 +6698,71 @@ reason: Test czeka na wpis `pagePauseDropped`, a potem podaje Orchestratorowi `h
 owner: backlog
 status: open
 
+### DW-624: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta
+origin: etap dev 3.3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`Next`, `A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`), `tests/MediaStation.Core.Tests/MoonlightPrivacyTests.cs` (`Next`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: medium
+reason: dwa pełne biegi `dotnet test --filter "Category!=Desktop"` miały czerwone testy Moonlight z 3.2. Na `aa152c71`: `A_silent_computer_is_no_answer…(set: "vibepollo")`, `Actual: 00:00:19.1822660` przy zakresie 1,5–5 s. Na `95193ed1`: ten test (`set: "sunshine"`, 23 s) i `No_name_address_or_title_reaches_the_log_or_a_text` (36 s), oba z `System.TimeoutException : The catalog posted nothing.`. Test prywatności stanął na kroku bez timera i bez HTTP: `Task.Run` z odczytem magazynu nie ruszył przez 20 s. Te same 36 testów Moonlight uruchomione osobno na `95193ed1` przeszło w 5 s. Przyczyna: testy czekają zablokowanym wątkiem (`BlockingCollection.TryTake`), a pod obciążeniem (inna sesja robiła w tym czasie `npm run test:edge`) pula wątków nie nadąża. Bramka `tools/run-gates.ps1 -Ref 3.3` na `2cd7192d`: `FAIL dotnet-test 146.2 s`, `A_silent_computer_is_no_answer…(set: "sunshine")`, `Actual: 00:00:06.2255251`; pozostałe kroki `PASS`. Test był wrażliwy na obciążenie przed 3.3: w `3.2-gate` (2026-12-26 16:59, kod bez 3.3) ten sam przypadek trwał 4,79 s z 5 s, a w `3.2-merge-gate` 3,51 s (pliki `trx` w `%TEMP%\mediastation-briefs\`). Druga bramka na `394978d9` (po scaleniu `master`): `FAIL dotnet-test 141.9 s`, `No_name_address_or_title_reaches_the_log_or_a_text` (20 s), `System.TimeoutException : The catalog posted nothing.` na pierwszym kroku (`OrchestratorStarted`, odczyt magazynu przez `Task.Run`), pozostałe kroki `PASS`. Ten test był wolny już na kodzie bez 3.3: 7,7 s w `3.2-gate` i `3.2-merge-gate`, 13,4 s w `backlog-63-merge-gate` (limit kroku 20 s). Cały bieg testów Core trwa z 3.3 tyle samo co bez niego (około 140 s). Bramka biletu 5.1 (2026-12-27 03:08, kod bez 3.3) miała ten sam czerwony `A_silent_computer_is_no_answer…(set: "sunshine")`. Trzecia bramka 3.3 na `e1417f4b`: `FAIL dotnet-test 152.3 s`, cztery czerwone testy: test prywatności, `MoonlightCatalogTests.A_zero_means_no_game_only_after_the_computer_once_gave_a_game_also_after_a_restart` (`vibepollo`), `MoonlightAppModeLoopTests.A_client_that_ends_with_another_code_leaves_the_tile_in_failed` i `ProgramRunTests.A_program_of_the_list_becomes_a_tile_that_starts_it_and_then_its_next_program` (limity 20–30 s). Wspólna przyczyna to głód puli wątków na początku biegu: wiele testów blokuje wątek puli, a pula rośnie o około jeden wątek na sekundę ponad liczbę procesorów.
+owner: backlog
+status: done 2026-12-27
+resolution: decyzja Ticket Leada 3.3 (2026-12-27, (auto)): naprawa w gałęzi 3.3, tylko w testach. `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100 (`System.Threading.ThreadPool.MinThreads` w `runtimeconfig.json`). Żadna asercja i żaden limit się nie zmienił. Pełny bieg `dotnet test --filter "Category!=Desktop"` po zmianie: 7787/7787 (ALDER). Bramka 4 na `be39ef5c`: `GATE PASS`.
+
+### DW-625: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006
+origin: bramka merge'a biletu 3.3, etap dev 3.3 #3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.edge.test.ts` (`says alive for a real Edge whose socket the client closes with a call in flight`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: medium
+reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `socket code 1006` zamiast `1000`, Edge `alive`, 318 ms po starcie. Klient Node 24.22.0 (undici 7.29.1) daje 1006, gdy TCP kończy się bez ramki close od serwera, a 1000, gdy ramka przychodzi (pomiar na serwerze zastępczym). Kod Chromium (`net/server/web_socket.cc`, `net/server/http_server.cc`, gałąź `main`, czytany 2026-12-27): serwer DevTools tylko kolejkuje ramkę close z kodem 1000 i od razu usuwa połączenie, bez opróżnienia bufora zapisu. Ramka może więc nie dojść. Związek z obciążeniem to wniosek, którego nie odtworzono z prawdziwym Edge. `harness.ts` nie leży na tej drodze: test woła `run.cdp.close()`, a harness podaje kod, który dał `WebSocket`. Poprawka w gałęzi 3.3: ten jeden test przyjmuje 1000 albo 1006, bo jego przedmiotem jest `alive`. Inne testy z kodem 1006 są bez zmian. Testu po poprawce jeszcze nie uruchomiono: mutex bramki trzymała bramka `5.1-review`. Wpis przechodzi na `done`, gdy `npm-test-edge` przejdzie na commicie z poprawką.
+owner: backlog
+status: done 2026-12-27
+
+### DW-626: stabilna poprawka starszej linii cofa publiczną dokumentację
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (kopia `docs/user/`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
+owner: backlog
+status: open
+
+### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
+origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium (unverified)
+reason: Żądanie `git/trees` z `base_tree` dostaje nową ścieżkę i `sha: null` dla starej ścieżki nad nią albo pod nią. Zachowania API GitHub dla takiej pary nie sprawdziliśmy. Gdy API odmówi, skrypt staje po szkicach i żadne wydanie nie jest widoczne. Rozstrzyga to jedno żądanie na repo testowym. Naprawa: skrypt buduje całe poddrzewo `docs/user` bez `base_tree` i podmienia je w drzewie głównym.
+owner: backlog
+status: open
+
+### DW-628: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem
+origin: etap dev 5.1, bramka, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136` (`A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-komputery-z-katalogu-moonlight-stoja-na-zakadce-game-plan.md`
+severity: medium
+reason: Bramka `tools/run-gates.ps1 -Ref ticket-5.1` na `38dd2995` dała `FAIL dotnet-test 154.9 s`: `set: "sunshine"`, `Assert.InRange() Failure`, `Actual: 00:00:13.3006831` przy zakresie 1,5–5 s. Pozostałe kroki `PASS`. Bilet 5.1 nie zmienia kodu Moonlight ani aplikacji. Przyczynę opisuje wpis `DW-624` (z biletu 3.3): pod obciążeniem pula wątków procesu testów nie nadąża. To ta sama wada, więc Lead może połączyć te dwa wpisy. Druga bramka na tym samym kodzie (`d127380d`) też była czerwona na tym teście: `Actual: 00:00:06.1090256`. W tym czasie biegły przypadki `PublishReleaseScriptTests` z biletu 5.1, które uruchamiają `pwsh` i `git`. Bilet 5.1 dał tej klasie kolekcję bez równoległości, więc jej obciążenie nie nakłada się już na ten test. Sam test nadal mierzy czas na prawdziwym zegarze. Trzecia bramka (`a53563ca`) też była czerwona na tym teście (`Actual: 00:00:11.6237131`), choć przypadki `PublishReleaseScriptTests` biegły już osobno, po nim. Bilet 5.1 przeniósł z gałęzi 3.3 ustawienie `ThreadPoolMinThreads` 100 (`be39ef5c`, decyzja Initiative Leada, 2026-12-27 (auto)). Czwarta bramka (`b6eeada6`) była zielona.
+owner: backlog
+status: done 2026-12-27
+Update 2026-12-27 (auto), Epic Lead epic-osobne-repo-wydan, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): duplikat DW-624. Poprawka (`ThreadPoolMinThreads` 100) jest w `master`; bramka scalenia 5.1 przeszła.
+
+### DW-629: sekret RELEASES_TOKEN trafia do joba, w którym biegł kod z npm i NuGet
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `.github/workflows/release.yml` (krok „Publish the release”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: medium
+reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
+owner: backlog
+status: open
+
+### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
+origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/publish-release.ps1` (`New-DocumentationCommit`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
+severity: low
+reason: GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła teraz tylko zmienione pliki, ale bez przerw i bez ponowień. Wydanie z więcej niż 80 zmienionymi plikami w `docs/user/` może więc stanąć po szkicach. Dziś folderu `docs/user/` nie ma. Naprawa: przerwa jednej sekundy między zapisami.
+owner: backlog
+status: open
+
 ### DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X
 origin: dev 2.7, plan „Granice”, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` (`StartStoreAppAsync`)

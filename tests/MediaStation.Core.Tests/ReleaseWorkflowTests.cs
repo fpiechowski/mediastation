@@ -8,9 +8,10 @@ namespace MediaStation.Core.Tests;
 /// Ticket 11.10 (AD-13) and ticket 2.9 (AD-20): the shape of <c>.github/workflows/release.yml</c>, the workflow that publishes a
 /// GitHub Release on a tag. The gate on every push and pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
 /// gate (<c>tools/run-gates.ps1</c>) and has no list of tests of its own. The workflow cannot run in a test (a tag publishes a GitHub
-/// Release), so these tests parse it and keep the parts that the Updater and the release rely on: the trigger, the order of the steps
-/// and the two assets. <c>actionlint</c> checks the syntax; this class checks the intent. The rules of the gate step and of the
-/// order are functions on the workflow text that return a list of problems: the same function checks the real file (zero problems)
+/// Release), so these tests parse it and keep the parts that the Updater and the release rely on: the trigger, the steps and their
+/// order, and the publish step (ticket 5.1, AD-33: it only calls <c>tools/publish-release.ps1</c>, which
+/// <see cref="PublishReleaseScriptTests"/> runs). <c>actionlint</c> checks the syntax; this class checks the intent. The rules of the gate
+/// step, of the order and of the publish step are functions on the workflow text that return a list of problems: the same function checks the real file (zero problems)
 /// and a broken copy in memory (at least one problem), so a rule that checks nothing fails the matrix tests.
 /// </summary>
 public class ReleaseWorkflowTests
@@ -23,8 +24,37 @@ public class ReleaseWorkflowTests
     private const string GateStep =
         "      - name: Run the gate\n        run: |\n          ./tools/run-gates.ps1 -Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n";
 
-    // Ticket backlog-33: the one line of the publish step that sets the flags by the version, as it stands in release.yml.
-    private const string LatestLine = "if ($env:VERSION.Contains('-')) { $flags += '--prerelease' } else { $flags += '--latest' }";
+    // Ticket 5.1 (AD-33): the call of the publish step, as it stands in release.yml.
+    private const string PublishCall = "./tools/publish-release.ps1 -Version $env:VERSION -CodeRepo $env:GITHUB_REPOSITORY -AssetsDir artifacts";
+
+    // The whole env of the publish step: the only place of release.yml that reads a secret or a variable of the repository.
+    private static readonly (string Name, string Value)[] PublishEnv =
+    [
+        ("GH_TOKEN", "${{ github.token }}"),
+        ("RELEASES_REPO", "${{ vars.RELEASES_REPO }}"),
+        ("RELEASES_TOKEN", "${{ secrets.RELEASES_TOKEN }}"),
+        ("VERSION", "${{ steps.version.outputs.version }}"),
+    ];
+
+    // The allow-list of release.yml (AD-20): the keys of the file and of its job, and the only steps with their only keys.
+    private static readonly string[] AllowedWorkflowKeys = ["name", "on", "permissions", "jobs"];
+
+    private static readonly string[] AllowedJobKeys = ["runs-on", "timeout-minutes", "defaults", "steps"];
+
+    private static readonly Dictionary<string, string[]> AllowedSteps = new(StringComparer.Ordinal)
+    {
+        ["Check out"] = ["name", "uses", "with"],
+        ["Read the version from the tag"] = ["name", "id", "env", "run"],
+        ["Check that the tag is on master or a release branch"] = ["name", "run"],
+        ["Set up .NET"] = ["name", "uses", "with"],
+        ["Set up Node"] = ["name", "uses", "with"],
+        ["Show the Edge version"] = ["name", "run"],
+        ["Run the gate"] = ["name", "run"],
+        ["Upload the gate logs"] = ["name", "if", "uses", "with"],
+        ["Package"] = ["name", "env", "run"],
+        ["Check the package"] = ["name", "env", "run"],
+        ["Publish the release"] = ["name", "env", "run"],
+    };
 
     // The step of the tag branch check as it stands in release.yml (with the comment above it): the anchor of the broken copies.
     private static readonly string OriginStep = string.Join(
@@ -82,7 +112,7 @@ public class ReleaseWorkflowTests
         ["Gate"] = GateProblems,
         ["Order"] = (workflow, _) => OrderProblems(workflow),
         ["Origin"] = (workflow, _) => OriginProblems(workflow),
-        ["Latest"] = (workflow, _) => LatestProblems(workflow),
+        ["Publish"] = (workflow, _) => PublishProblems(workflow),
     };
 
     [Fact]
@@ -148,23 +178,7 @@ public class ReleaseWorkflowTests
     public void The_edge_step_is_the_step_of_ci_yml_after_setup_Node_and_before_the_gate() => AssertClean("Edge");
 
     [Fact]
-    public void A_stable_release_is_latest_and_a_prerelease_is_not() => AssertClean("Latest");
-
-    [Fact]
-    public void The_publish_step_has_both_assets_and_a_prerelease_switch()
-    {
-        var steps = Steps();
-        var publish = Run(steps[^1]);
-
-        Assert.Contains("gh release create", publish, StringComparison.Ordinal);
-        Assert.Contains(".zip\"", publish, StringComparison.Ordinal);
-        Assert.Contains(".zip.sha256\"", publish, StringComparison.Ordinal);
-        Assert.Contains("--prerelease", publish, StringComparison.Ordinal);
-
-        // The switch is added only for a version with a suffix, so a stable tag is never a prerelease and a test tag never reaches releases/latest.
-        Assert.Matches(@"if \(\$env:VERSION\.Contains\('-'\)\) \{ \$flags \+= '--prerelease' \}", publish);
-        Assert.Contains("--verify-tag", publish, StringComparison.Ordinal);
-    }
+    public void The_publish_step_only_calls_the_publish_script_and_only_it_reads_the_secret_and_the_variable() => AssertClean("Publish");
 
     [Fact]
     public void The_gate_runs_the_tests_and_the_desktop_tests_stay_out() => AssertClean("Gate");
@@ -173,7 +187,7 @@ public class ReleaseWorkflowTests
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
-        Assert.Equal(["Artifact", "Edge", "Gate", "Latest", "Order", "Origin"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Artifact", "Edge", "Gate", "Order", "Origin", "Publish"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     [Theory]
@@ -212,9 +226,15 @@ public class ReleaseWorkflowTests
     [InlineData("origin-continue-on-error")]
     [InlineData("checkout-shallow")]
     [InlineData("checkout-depth-1")]
-    [InlineData("stable-no-latest")]
-    [InlineData("latest-on-suffix")]
-    [InlineData("latest-false")]
+    [InlineData("publish-extra-switch")]
+    [InlineData("publish-no-exit-code")]
+    [InlineData("publish-continue-on-error")]
+    [InlineData("publish-extra-env")]
+    [InlineData("secret-in-other-step")]
+    [InlineData("secret-in-job-env")]
+    [InlineData("constant-releases-repo")]
+    [InlineData("own-release-create")]
+    [InlineData("extra-step")]
     [InlineData("edge-missing")]
     [InlineData("edge-differs")]
     [InlineData("edge-after-gate")]
@@ -360,7 +380,7 @@ public class ReleaseWorkflowTests
                 "pwsh",
                 RunnerArguments(scriptPath),
                 notARepo ? directory : repo,
-                new Dictionary<string, string>
+                new Dictionary<string, string?>
                 {
                     ["GITHUB_REF"] = gitRef,
                     ["GIT_CEILING_DIRECTORIES"] = Path.GetDirectoryName(directory)!,
@@ -379,69 +399,6 @@ public class ReleaseWorkflowTests
                 var plain = Regex.Replace(Regex.Replace(output, @"\x1b\[[0-9;?]*[A-Za-z]", string.Empty), @"\s+", string.Empty);
                 Assert.True(plain.Contains(Regex.Replace(expectedText, @"\s+", string.Empty), StringComparison.Ordinal), $"scenario {scenario}: the message must hold '{expectedText}'; the output was: {output}");
             }
-        }
-        finally
-        {
-            DeleteDirectory(directory);
-        }
-    }
-
-    /// <summary>
-    /// Ticket backlog-33: the text rule for the flags does not prove that they reach <c>gh</c>. This test runs the real publish step with a stub
-    /// <c>gh</c> in front of the real one on PATH, and reads the arguments that the stub received: a version without a suffix gets
-    /// <c>--latest</c> and no <c>--prerelease</c>, a version with a suffix the other way round.
-    /// </summary>
-    [Theory]
-    [InlineData("1.2.3", "--latest", "--prerelease")]
-    [InlineData("1.2.3-rc.1", "--prerelease", "--latest")]
-    public void The_publish_step_passes_the_flags_for_the_version_to_gh(string version, string present, string absent)
-    {
-        var publishes = StepsOf(WorkflowText()).Where(step => RunOf(step).Contains("gh release", StringComparison.Ordinal)).ToArray();
-        Assert.True(publishes.Length == 1, $"release.yml must hold exactly one step with `gh release`, found {publishes.Length}");
-
-        var directory = Path.Combine(Path.GetTempPath(), "mediastation-publish-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        try
-        {
-            var argumentsFile = Path.Combine(directory, "gh-arguments.txt");
-            // The stub writes each argument on its own line (without its quotes), so the test sees the boundaries of the arguments.
-            File.WriteAllText(
-                Path.Combine(directory, "gh.cmd"),
-                "@echo off\r\n:next\r\nif \"%~1\"==\"\" exit /b 0\r\n>>\"%GH_ARGUMENTS_FILE%\" echo(%~1\r\nshift\r\ngoto next\r\n");
-            var scriptPath = WriteStepScript(directory, RunOf(publishes[0]));
-
-            var (exitCode, standardOutput, standardError) = RunProcess(
-                "pwsh",
-                RunnerArguments(scriptPath),
-                directory,
-                new Dictionary<string, string>
-                {
-                    ["PATH"] = directory + Path.PathSeparator + Environment.GetEnvironmentVariable("PATH"),
-                    ["GH_ARGUMENTS_FILE"] = argumentsFile,
-                    ["VERSION"] = version,
-                    ["GITHUB_REF_NAME"] = "v" + version,
-
-                    // If the real gh ran in place of the stub, it must not reach a real repository with a real token.
-                    ["GH_HOST"] = "stub.invalid",
-                    ["GH_REPO"] = "stub.invalid/none/none",
-                    ["GH_TOKEN"] = "not-a-token",
-                    ["GITHUB_TOKEN"] = "not-a-token",
-                    ["GH_ENTERPRISE_TOKEN"] = "not-a-token",
-                });
-            var output = standardOutput + standardError;
-
-            Assert.True(exitCode == 0, $"version {version}: the publish step exited {exitCode}: {output}");
-            Assert.True(File.Exists(argumentsFile), $"version {version}: the stub gh was not called: {output}");
-            var arguments = File.ReadAllLines(argumentsFile);
-            string[] expected =
-            [
-                "release", "create", "v" + version, $"artifacts/MediaStation-{version}-win-x64.zip", $"artifacts/MediaStation-{version}-win-x64.zip.sha256",
-                "--verify-tag", "--title", $"MediaStation {version}", "--generate-notes", present,
-            ];
-            Assert.True(
-                expected.SequenceEqual(arguments),
-                $"version {version}: gh must receive [{string.Join(" | ", expected)}]; it received: [{string.Join(" | ", arguments)}]");
-            Assert.DoesNotContain(absent, arguments);
         }
         finally
         {
@@ -488,7 +445,7 @@ public class ReleaseWorkflowTests
                 "pwsh",
                 RunnerArguments(scriptPath),
                 directory,
-                new Dictionary<string, string>
+                new Dictionary<string, string?>
                 {
                     ["ProgramFiles"] = programFiles,
 
@@ -516,7 +473,7 @@ public class ReleaseWorkflowTests
     }
 
     // GitHub puts a line before the script and one after it, and runs the file as `pwsh -command ". '{0}'"`; the tests do the same.
-    private static string WriteStepScript(string directory, string run)
+    internal static string WriteStepScript(string directory, string run)
     {
         var path = Path.Combine(directory, "step.ps1");
         File.WriteAllText(path, "$ErrorActionPreference = 'stop'\n" + run + "\nif ((Test-Path -LiteralPath variable:\\LASTEXITCODE)) { exit $LASTEXITCODE }\n");
@@ -524,7 +481,7 @@ public class ReleaseWorkflowTests
     }
 
     // A single quote in the temp path (for example in the name of a user profile) is doubled, as PowerShell needs inside '...'.
-    private static string[] RunnerArguments(string scriptPath) =>
+    internal static string[] RunnerArguments(string scriptPath) =>
         ["-NoProfile", "-NonInteractive", "-Command", $". '{scriptPath.Replace("'", "''", StringComparison.Ordinal)}'"];
 
     private static void UpdateRef(string repo, string branch, string sha) => Git(repo, "update-ref", "refs/remotes/origin/" + branch, sha);
@@ -541,7 +498,7 @@ public class ReleaseWorkflowTests
         return Git(repo, "rev-parse", "HEAD").Trim();
     }
 
-    private static string Git(string repo, params string[] arguments)
+    internal static string Git(string repo, params string[] arguments)
     {
         // No hooks of the user's config run on the commits of the test (the folder `no-hooks` does not exist).
         string[] identity =
@@ -549,7 +506,7 @@ public class ReleaseWorkflowTests
             "-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false", "-c", "tag.gpgsign=false",
             "-c", "core.hooksPath=no-hooks",
         ];
-        var (exitCode, standardOutput, standardError) = RunProcess("git", [.. identity, .. arguments], repo, new Dictionary<string, string>());
+        var (exitCode, standardOutput, standardError) = RunProcess("git", [.. identity, .. arguments], repo, new Dictionary<string, string?>());
         Assert.True(exitCode == 0, $"git {string.Join(' ', arguments)} exited {exitCode}: {standardOutput}{standardError}");
 
         // Only the standard output is the value (a SHA, for example); a warning on the standard error is not part of it.
@@ -561,7 +518,7 @@ public class ReleaseWorkflowTests
     private static readonly string[] GitLocationVariables =
         ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_NAMESPACE"];
 
-    private static (int ExitCode, string StandardOutput, string StandardError) RunProcess(string file, string[] arguments, string workingDirectory, Dictionary<string, string> environment)
+    internal static (int ExitCode, string StandardOutput, string StandardError) RunProcess(string file, string[] arguments, string workingDirectory, Dictionary<string, string?> environment)
     {
         var info = new System.Diagnostics.ProcessStartInfo(file)
         {
@@ -581,9 +538,17 @@ public class ReleaseWorkflowTests
             info.Environment.Remove(name);
         }
 
+        // A null value takes the variable out of the environment of the child.
         foreach (var (name, value) in environment)
         {
-            info.Environment[name] = value;
+            if (value is null)
+            {
+                info.Environment.Remove(name);
+            }
+            else
+            {
+                info.Environment[name] = value;
+            }
         }
 
         System.Diagnostics.Process process;
@@ -593,7 +558,7 @@ public class ReleaseWorkflowTests
         }
         catch (System.ComponentModel.Win32Exception ex)
         {
-            throw new Xunit.Sdk.XunitException($"{file} is needed to run the tag branch check, and it did not start: {ex.Message}");
+            throw new Xunit.Sdk.XunitException($"{file} is needed by this test, and it did not start: {ex.Message}");
         }
 
         using (process)
@@ -612,7 +577,7 @@ public class ReleaseWorkflowTests
         }
     }
 
-    private static void DeleteDirectory(string directory)
+    internal static void DeleteDirectory(string directory)
     {
         if (!Directory.Exists(directory))
         {
@@ -648,9 +613,15 @@ public class ReleaseWorkflowTests
         "origin-continue-on-error" => (Replace(workflow, "      - name: Check that the tag is on master or a release branch\n", "      - name: Check that the tag is on master or a release branch\n        continue-on-error: true\n"), script),
         "checkout-shallow" => (Replace(workflow, "        uses: actions/checkout@v7\n        with:\n          fetch-depth: 0\n", "        uses: actions/checkout@v7\n"), script),
         "checkout-depth-1" => (Replace(workflow, "        with:\n          fetch-depth: 0\n", "        with:\n          fetch-depth: 1\n"), script),
-        "stable-no-latest" => (Replace(workflow, " else { $flags += '--latest' }", string.Empty), script),
-        "latest-on-suffix" => (Replace(workflow, "'--generate-notes')", "'--generate-notes', '--latest')"), script),
-        "latest-false" => (Replace(workflow, "$flags += '--latest' }", "$flags += '--latest=false' }"), script),
+        "publish-extra-switch" => (Replace(workflow, "-AssetsDir artifacts\n", "-AssetsDir artifacts -Verbose\n"), script),
+        "publish-no-exit-code" => (Replace(workflow, "-AssetsDir artifacts\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n", "-AssetsDir artifacts\n"), script),
+        "publish-continue-on-error" => (Replace(workflow, "      - name: Publish the release\n", "      - name: Publish the release\n        continue-on-error: true\n"), script),
+        "publish-extra-env" => (Replace(workflow, "          GH_TOKEN: ${{ github.token }}\n", "          GH_TOKEN: ${{ github.token }}\n          GH_DEBUG: api\n"), script),
+        "secret-in-other-step" => (Replace(workflow, "      - name: Package\n        env:\n", "      - name: Package\n        env:\n          RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}\n"), script),
+        "secret-in-job-env" => (Replace(workflow, "    runs-on: windows-latest\n", "    runs-on: windows-latest\n    env:\n      RELEASES_TOKEN: ${{ secrets.RELEASES_TOKEN }}\n"), script),
+        "constant-releases-repo" => (Replace(workflow, "${{ vars.RELEASES_REPO }}", "some-owner/some-releases"), script),
+        "own-release-create" => (Replace(workflow, "          ./tools/check-release-package.ps1 -SelfTest\n", "          gh release create v1.0.0\n          ./tools/check-release-package.ps1 -SelfTest\n"), script),
+        "extra-step" => (Replace(workflow, "      - name: Package\n", "      - name: Tell someone\n        run: Write-Host done\n\n      - name: Package\n"), script),
         "edge-missing" => (Replace(workflow, EdgeStep, string.Empty), script),
         "edge-differs" => (Replace(workflow, "            exit 1\n          }\n          Write-Host \"Edge version:", "            exit 0\n          }\n          Write-Host \"Edge version:"), script),
         "edge-after-gate" => (Replace(Replace(workflow, EdgeStep, string.Empty), "      - name: Package\n", EdgeStep + "      - name: Package\n"), script),
@@ -708,9 +679,15 @@ public class ReleaseWorkflowTests
         "origin-continue-on-error" => [("Origin", "continue-on-error")],
         "checkout-shallow" => [("Origin", "fetch-depth: 0")],
         "checkout-depth-1" => [("Origin", "fetch-depth: 0")],
-        "stable-no-latest" => [("Latest", "--latest")],
-        "latest-on-suffix" => [("Latest", "--latest")],
-        "latest-false" => [("Latest", "--latest")],
+        "publish-extra-switch" => [("Publish", "the run of the publish step")],
+        "publish-no-exit-code" => [("Publish", "the run of the publish step")],
+        "publish-continue-on-error" => [("Publish", "continue-on-error"), ("Order", "continue-on-error")],
+        "publish-extra-env" => [("Publish", "the env of the publish step")],
+        "secret-in-other-step" => [("Publish", "only the env of the publish step")],
+        "secret-in-job-env" => [("Publish", "`env` at the level of the job"), ("Order", "the job has the key 'env'")],
+        "constant-releases-repo" => [("Publish", "the env of the publish step")],
+        "own-release-create" => [("Publish", "calls `gh`")],
+        "extra-step" => [("Order", "'Tell someone' is not in the list")],
         "edge-missing" => [("Edge", "exactly one step must read msedge.exe")],
         "edge-differs" => [("Edge", "differs from the Edge step of ci.yml")],
         "edge-after-gate" => [("Edge", "after setup Node and before the gate")],
@@ -805,7 +782,9 @@ public class ReleaseWorkflowTests
         var gate = Find(step => Runs(step, "run-gates.ps1"));
         var package = Find(step => Runs(step, "tools/package.ps1"));
         var check = Find(step => Runs(step, "tools/check-release-package.ps1"));
-        var publishes = Enumerable.Range(0, steps.Length).Where(i => Runs(steps[i], "gh release")).ToArray();
+        var publishes = Enumerable.Range(0, steps.Length).Where(i => Runs(steps[i], "publish-release.ps1")).ToArray();
+
+        problems.AddRange(AllowListProblems(workflowText));
 
         if (new[] { checkout, version, origin, dotnet, node, gate, package, check }.Any(i => i < 0) || publishes.Length != 1)
         {
@@ -973,46 +952,115 @@ public class ReleaseWorkflowTests
         return problems;
     }
 
-    // Ticket backlog-33: a version without a suffix is the latest release (`--latest`); a version with a suffix is only a prerelease.
-    private static List<string> LatestProblems(string workflowText)
+    // Ticket 5.1 (AD-20): a step or a key outside the allow-list could publish, leak or skip something unseen.
+    private static List<string> AllowListProblems(string workflowText)
     {
         var problems = new List<string>();
-        var publishes = StepsOf(workflowText).Where(step => RunOf(step).Contains("gh release", StringComparison.Ordinal)).ToArray();
-        if (publishes.Length != 1)
+        var root = Parse(workflowText);
+        foreach (var key in (root is null ? [] : Keys(root)).Where(k => !AllowedWorkflowKeys.Contains(k)))
         {
-            problems.Add($"exactly one step must run `gh release` to set --latest, found {publishes.Length}");
-            return problems;
+            problems.Add($"the workflow has the key '{key}'");
         }
 
-        var run = RunOf(publishes[0]);
-        if (!run.Split('\n').Any(line => line.Trim() == LatestLine))
+        foreach (var key in ((Child(root, "jobs") as YamlMappingNode)?.Children.Values.OfType<YamlMappingNode>().SelectMany(Keys) ?? []).Where(k => !AllowedJobKeys.Contains(k)))
         {
-            problems.Add($"the publish step needs the line `{LatestLine}`: a stable version gets --latest, a version with a suffix only --prerelease");
+            problems.Add($"the job has the key '{key}'");
         }
 
-        var count = Regex.Matches(run, "--latest").Count;
-        if (count != 1)
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var step in StepsOf(workflowText))
         {
-            problems.Add($"--latest must stand once in the publish step, in the branch for a stable version; found {count}");
-        }
+            var name = ScalarOf(Child(step, "name"));
+            if (!AllowedSteps.TryGetValue(name, out var allowed) || !seen.Add(name))
+            {
+                problems.Add($"the step '{name}' is not in the list of the steps of release.yml, or is there twice");
+                continue;
+            }
 
-        if (run.Contains("--latest=", StringComparison.Ordinal))
-        {
-            problems.Add("the publish step must not use --latest=<value>: a version with a suffix gets no --latest flag at all");
+            foreach (var key in Keys(step).Where(k => !allowed.Contains(k)))
+            {
+                problems.Add($"the step '{name}' has the key '{key}'");
+            }
         }
 
         return problems;
     }
 
+    // Ticket 5.1 (AD-33): the publish step calls the script and nothing else; the secret and the variable stay in its env.
+    private static List<string> PublishProblems(string workflowText)
+    {
+        var problems = new List<string>();
+        var root = Parse(workflowText);
+        var steps = StepsOf(workflowText);
+        var publishes = steps.Where(step => RunOf(step).Contains("publish-release.ps1", StringComparison.Ordinal)).ToArray();
+        if (root is null || publishes.Length != 1)
+        {
+            problems.Add($"exactly one step must run tools/publish-release.ps1, found {publishes.Length}");
+            return problems;
+        }
+
+        var publish = publishes[0];
+        var lines = RunOf(publish).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+        if (!lines.SequenceEqual([PublishCall, ExitCodeLine]))
+        {
+            problems.Add($"the run of the publish step must be exactly `{PublishCall}` and `{ExitCodeLine}`");
+        }
+
+        foreach (var key in Keys(publish).Where(k => k is not ("name" or "env" or "run")))
+        {
+            problems.Add($"the publish step has the key '{key}'; it may have only name, env and run");
+        }
+
+        var env = (Child(publish, "env") as YamlMappingNode)?.Children.Select(pair => (Name: ScalarOf(pair.Key), Value: ScalarOf(pair.Value))) ?? [];
+        if (!env.OrderBy(e => e.Name, StringComparer.Ordinal).SequenceEqual(PublishEnv))
+        {
+            problems.Add($"the env of the publish step must be exactly {string.Join(", ", PublishEnv.Select(e => $"{e.Name}: {e.Value}"))}");
+        }
+
+        // The env of the publish step holds one secret and one variable (checked above), so the whole file reads exactly these two.
+        var reads = Scalars(root).Sum(value => Regex.Matches(value, @"\b(secrets|vars)\b\s*[.\[)]", RegexOptions.IgnoreCase).Count);
+        if (reads != 2)
+        {
+            problems.Add($"only the env of the publish step may read `secrets` or `vars`: expected 2 reads in the file, found {reads}");
+        }
+
+        if (Child(root, "env") is not null)
+        {
+            problems.Add("the file has an `env` at the level of the workflow");
+        }
+
+        var jobs = (Child(root, "jobs") as YamlMappingNode)?.Children.Values.OfType<YamlMappingNode>() ?? [];
+        if (jobs.Any(job => Child(job, "env") is not null))
+        {
+            problems.Add("the file has an `env` at the level of the job");
+        }
+
+        foreach (var step in steps.Where(step => !ReferenceEquals(step, publish)))
+        {
+            if (Regex.IsMatch(RunOf(step), @"(?<![\w.-])gh(\.exe)?(?![\w.-])", RegexOptions.IgnoreCase))
+            {
+                problems.Add($"the step '{ScalarOf(Child(step, "name"))}' calls `gh`: only tools/publish-release.ps1 publishes");
+            }
+        }
+
+        return problems;
+    }
+
+    private static IEnumerable<string> Scalars(YamlNode node) => node switch
+    {
+        YamlScalarNode scalar => [scalar.Value ?? string.Empty],
+        YamlSequenceNode sequence => sequence.Children.SelectMany(Scalars),
+        YamlMappingNode map => map.Children.SelectMany(pair => Scalars(pair.Key).Concat(Scalars(pair.Value))),
+        _ => [],
+    };
+
     [Fact]
-    public void No_script_holds_an_expression_and_no_secret_is_read()
+    public void No_script_holds_an_expression()
     {
         foreach (var step in Steps())
         {
             Assert.DoesNotContain("${{", Run(step), StringComparison.Ordinal);
         }
-
-        Assert.DoesNotContain("secrets.", File.ReadAllText(WorkflowPath()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1044,15 +1092,19 @@ public class ReleaseWorkflowTests
         Assert.Contains(Steps().Select(Run), run => run.Contains("./tools/package.ps1", StringComparison.Ordinal));
     }
 
-    /// <summary>Matrix rows "Release already exists" and "wrong tag": a repeated tag fails instead of overwriting.</summary>
+    /// <summary>
+    /// Ticket 5.1: the publish script overwrites nothing (no upload to a release, no delete), takes no generated description and changes no
+    /// setting or visibility of a repository (INV-9). <see cref="PublishReleaseScriptTests"/> checks the calls of each run path.
+    /// </summary>
     [Fact]
-    public void The_publish_never_overwrites_an_existing_release()
+    public void The_publish_script_has_no_call_that_overwrites_deletes_or_changes_a_repository()
     {
-        var publish = Run(Steps()[^1]);
+        var script = File.ReadAllText(Path.Combine(FindRepoRoot(), "tools", "publish-release.ps1"));
 
-        Assert.DoesNotContain("--clobber", publish, StringComparison.Ordinal);
-        Assert.DoesNotContain("gh release upload", publish, StringComparison.Ordinal);
-        Assert.DoesNotContain("gh release edit", publish, StringComparison.Ordinal);
+        foreach (var text in new[] { "--clobber", "'upload'", "'delete'", "'DELETE'", "--generate-notes", "--visibility", "'repo'" })
+        {
+            Assert.DoesNotContain(text, script, StringComparison.Ordinal);
+        }
     }
 
     /// <summary>
@@ -1074,6 +1126,10 @@ public class ReleaseWorkflowTests
         // Entry names are cut at the length of $prefix, so the paths must come from the same string (8.3 short TEMP path, found by the check of 11.10).
         Assert.Contains("[System.IO.Directory]::EnumerateFiles($publishDir", script, StringComparison.Ordinal);
         Assert.DoesNotContain("Get-ChildItem -LiteralPath $publishDir", script, StringComparison.Ordinal);
+
+        // Ticket 5.1 (AD-33): the debug symbols and the source maps leave the publish folder before the zip is made.
+        var removal = script.IndexOf(@"-match '\.(pdb|map)\z') { [System.IO.File]::Delete($path) }", StringComparison.Ordinal);
+        Assert.True(removal >= 0 && removal < script.IndexOf("ZipFile]::Open(", StringComparison.Ordinal), "package.ps1 must delete .pdb and .map before it makes the zip");
 
         // The zip is renamed first and the sum last, and each Stop-Package comes before the zip is made.
         var stopVersion = script.IndexOf("$productVersion -cne $Version", StringComparison.Ordinal);
@@ -1176,7 +1232,7 @@ public class ReleaseWorkflowTests
     }
 
     // The rules read text that may be no workflow at all, so these helpers give an empty result in place of an exception.
-    private static YamlMappingNode[] StepsOf(string text)
+    internal static YamlMappingNode[] StepsOf(string text)
     {
         var jobs = Child(Parse(text), "jobs") as YamlMappingNode;
         var job = jobs?.Children.Values.OfType<YamlMappingNode>().FirstOrDefault();
@@ -1204,7 +1260,7 @@ public class ReleaseWorkflowTests
 
     private static string ScalarOf(YamlNode? node) => (node as YamlScalarNode)?.Value ?? string.Empty;
 
-    private static string RunOf(YamlMappingNode step) => ScalarOf(Child(step, "run"));
+    internal static string RunOf(YamlMappingNode step) => ScalarOf(Child(step, "run"));
 
     private static YamlMappingNode LoadWorkflow()
     {
@@ -1215,7 +1271,7 @@ public class ReleaseWorkflowTests
     }
 
     // The checkout may hold CRLF line ends; the anchors of the broken copies hold LF.
-    private static string WorkflowText() => File.ReadAllText(WorkflowPath()).Replace("\r\n", "\n", StringComparison.Ordinal);
+    internal static string WorkflowText() => File.ReadAllText(WorkflowPath()).Replace("\r\n", "\n", StringComparison.Ordinal);
 
     private static string CiWorkflowText()
     {
@@ -1252,7 +1308,7 @@ public class ReleaseWorkflowTests
 
     private static string Scalar(YamlNode node) => ((YamlScalarNode)node).Value ?? string.Empty;
 
-    private static string FindRepoRoot()
+    internal static string FindRepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
         {
