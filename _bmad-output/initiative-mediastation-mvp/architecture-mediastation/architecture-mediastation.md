@@ -1998,12 +1998,23 @@ flowchart LR
 
     | Dane | Źródło | Gdy zawiedzie |
     | --- | --- | --- |
-    | komputery: nazwa, uuid, adresy, znak pary | `HKCU\Software\Moonlight Game Streaming Project\Moonlight`, tablica `hosts` [ZAŁOŻENIE: nieudokumentowany magazyn QSettings; bilet sondy] | komputery z ostatniego odczytu |
-    | gry: nazwa, id, ukrycie, okładka | `Moonlight.exe list <host> --csv`, termin 30 s [ZAŁOŻENIE: pyta hosta na żywo od 6.2.0; bilet sondy] | gry z magazynu, potem z ostatniego odczytu |
+    | komputery: nazwa, uuid, adresy, znak pary | `HKCU\Software\Moonlight Game Streaming Project\Moonlight`, tablica `hosts` [sprawdzone na UM760, 2026-12-27; punkt „Fakty z sondy”] | komputery z ostatniego odczytu |
+    | gry: nazwa, id, ukrycie, okładka | `Moonlight.exe list <host> --csv`, termin 30 s [format sprawdzony na UM760, 2026-12-27; punkt „Fakty z sondy”]. [ZAŁOŻENIE: od 6.2.0 pyta hosta na żywo (źródła); raport tego nie rozstrzyga, sprawdza odbiór na UM760] | gry z magazynu, potem z ostatniego odczytu |
     | włączony | `GET http://<adres>:47989/serverinfo`, termin 2 s | „Wyłączony” |
     | działająca gra | `GET https://<adres>:47984/serverinfo` z certyfikatem klienta Moonlight (punkt „Działająca gra”) | HTTP `currentgame`, a gdy nie rozstrzyga, wartość `unknown` |
 
     Port hosta pochodzi z magazynu Moonlight, a liczby w tabeli to wartości domyślne. Port HTTPS pochodzi z pola `HttpsPort` odpowiedzi HTTP z tego samego odczytu. Gdy tego pola nie ma albo jego wartość nie jest portem (1–65535), obowiązuje 47984 [2026-12-27 (auto), Winston].
+  - **Fakty z sondy** [2026-12-27 (auto), Winston]: sonda biegła na UM760 z Moonlight 6.2.0 (domyślna instalacja, bez `portable.dat`) i z jednym hostem Vibepollo. Wszystkie kroki mają `PASS`. Raport: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json`.
+
+    | Temat | Co potwierdza raport | Czego raport nie mówi |
+    | --- | --- | --- |
+    | Miejsce magazynu | `HKCU\Software\Moonlight Game Streaming Project\Moonlight`. Raport nie ma pola ze ścieżką, ale miejsce z niego wynika: sonda czyta tylko ten klucz (stała w skrypcie), znalazła w nim komputer, a klient przyjął uuid z tego klucza | gdzie leży magazyn wersji portable |
+    | Kształt magazynu | W korzeniu leżą `certificate` i `key` jako `String`. Komputer to `hosts\<n>`: `hostname`, `uuid` i adresy (`localaddress`, `manualaddress`, `remoteaddress`, `ipv6address`) jako `String`, ich porty jako `DWord`, `mac` jako `Binary`, a `srvcert` jako tekst `@ByteArray(...)`. Brak adresu to pusty tekst. `customname` ma wartość `false`, więc to znacznik, a nie nazwa. Gra to `hosts\<n>\apps\<m>`: `id` jako `DWord`, `name` i `hidden` jako `String`. Licznik tablicy `size` to `QWord` | Osobnego pola pary nie ma. [ZAŁOŻENIE: znakiem pary jest niepusty `srvcert`; bilet 3.10.] Raport nie mówi też, kiedy Moonlight zapisuje nowy komputer |
+    | `list <host> --csv` | Nazwa i uuid dają ten sam wynik: kod 0 w 0,2–0,3 s. Kolumny to `Name`, `ID`, `HDR Support`, `App Collection Game`, `Hidden`, `Direct Launch` i `Boxart URL`, a nagłówek ma spację po przecinku. `Boxart URL` to adres `file:` pliku w pamięci Moonlight w `%LOCALAPPDATA%`. Wyjście ma bajty spoza ASCII, które nie są UTF-8, więc sonda czyta je w stronie kodowej ANSI systemu | Żadna nazwa gry nie miała znaku spoza ASCII, cudzysłowu ani przecinka. [ZAŁOŻENIE: nazwy idą w tej samej stronie kodowej, a znak spoza niej klient może zgubić; odbiór na UM760.] Raport nie pokazuje też dosłownego adresu okładki: sonda zamienia `%20` na spację, a początek ścieżki na znacznik. Adapter przyjmuje więc spację w obu postaciach |
+    | `stream <host> <gra>` | Przyjmuje uuid. W pięciu startach okno streamu pojawiło się po 2,3–8,3 s, a klient skończył się kodem 0 | czy `quit` przyjmuje uuid |
+    | `serverinfo` po HTTP | Port 47989, `HttpsPort` 47984. Odpowiedź ma pole `currentgameuuid`. W czasie każdego z pięciu streamów i po nim `currentgame` to 0, a stan to `SUNSHINE_SERVER_FREE`. `PairStatus` to 0 mimo pary, więc nie jest znakiem pary | co podaje odpowiedź po HTTPS |
+    | Zgłoszenie #2039 | Błąd się nie powtórzył w pięciu startach | Pięć startów nie dowodzi, że błędu nie ma. Nieudany start to dalej `startFailed` (AD-30) |
+
   - **Pamięć:** ostatni dobry odczyt leży w `data\moonlight-catalog.json` (`schemaVersion`, zapis atomowy), a okładki w `data\images\`. Shell dostaje pamięć od razu, ze stanem `checking`. Okładka idzie do niego jako `ImageRef` z hostem `images` (AD-26, „Host obrazka”) [2026-12-25 (auto), Winston]. [zbudowane, ticket 3.2, 2026-12-26 (auto); pamięć komputerów i ich gier] [zbudowane, ticket 3.4, 2026-12-27 (auto); okładki i odczyt gier przy otwarciu ekranu, bez czytnika w produkcji (3.11)]
   - **Nieczytelny magazyn (INV-4):** kafelki zapamiętanych komputerów zostają, a kafelek całej aplikacji Moonlight staje się widoczny, także gdy użytkownik go ukrył. Log ma `warn moonlightStoreUnreadable {reason}`. Zakładka Game nigdy nie zostaje bez drogi do gry, gdy Moonlight jest zainstalowany. [zbudowane, ticket 3.2, 2026-12-26 (auto)]
   - **Kafelek komputera** ma `appId` `host-<uuid>`. Nie ma wpisu w `preferences.json`, dopóki użytkownik go nie ukryje ani nie przesunie. Komputer usunięty w Moonlight znika z ekranu, a jego wpis `tiles` zostaje na wypadek powrotu. [zbudowane, ticket 3.2, 2026-12-26 (auto)]
@@ -2035,9 +2046,9 @@ flowchart LR
       - `PowerSignalRouterTests`: 0 daje `false`, a 1 i 2 dają `true`; notyfikacja po rejestracji podaje stan i nie jest wybudzeniem;
       - `settingsNav.test.ts`: `moonlightSection` przy fokusie na liście sekcji i w panelu, inny widok na każdej podstronie; test Shella: jeden `viewChanged` po `ready`; `SettingsScreen.test.tsx`: wiersz ze stanem `checking` ma nazwę komputera i „Sprawdzam…”.
     - **Odrzucone:** timer w Shell, który co 20 s wysyła `refreshHosts` (drugi właściciel czasu wbrew AD-14, a Shell nie zna wygaszenia); odczyt we wszystkich sekcjach ustawień (ruch w sieci bez widocznych komputerów); osobny odstęp 30 s dla sekcji (stan byłby starszy niż 30 s o czas odpowiedzi); koniec odczytu na `SystemResumed` (przychodzi dopiero po wybudzeniu); „Sprawdzam…” przy każdej rundzie (wiersz miga co 20 s).
-  - **Tolerancja CSV:** kolumny po nazwie z nagłówka, nieznane pomijane. Wiersz, którego nie da się rozebrać, jest pominięty z wpisem i nie psuje listy. Kod wyjścia różny od 0, pusty wynik albo brak nagłówka zostawia poprzednią listę.
+  - **Tolerancja CSV:** kolumny po nazwie z nagłówka, bez spacji wokół nazwy, nieznane pomijane. Parser czyta bajty w stronie kodowej ANSI systemu [2026-12-27 (auto), Winston, z raportu sondy]. Wiersz, którego nie da się rozebrać, jest pominięty z wpisem i nie psuje listy. Kod wyjścia różny od 0, pusty wynik albo brak nagłówka zostawia poprzednią listę.
   - **Różnice hostów** (kod źródłowy Vibepollo i Sunshine na `master`, odczyt 2026-12-24; bez uruchomienia):
-    - Vibepollo na HTTP zawsze zwraca `currentgame` 0 i stan wolny, także w trakcie gry. Prawdziwą wartość daje tylko po HTTPS i tylko klientowi, który uruchomił grę. Sunshine daje ją każdemu, po HTTP i po HTTPS.
+    - Vibepollo na HTTP zawsze zwraca `currentgame` 0 i stan wolny, także w trakcie gry [sprawdzone na UM760, 2026-12-27, w pięciu streamach]. Prawdziwą wartość daje tylko po HTTPS i tylko klientowi, który uruchomił grę. Sunshine daje ją każdemu, po HTTP i po HTTPS.
     - **Cudza gra na Vibepollo** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-27 (auto), Winston: zero po HTTPS z Vibepollo to osobna wartość `noneOwn`. Znaczy ona: komputer nie podaje żadnej gry, którą uruchomiło to urządzenie. Gra innego urządzenia może wtedy działać. MediaStation nigdy nie mówi z `noneOwn`, że na komputerze nic nie działa.
       - **Reguła zera po HTTPS:** odpowiedź z polem `currentgameuuid` daje `noneOwn`, a odpowiedź bez tego pola daje `none`. Pole i zero pochodzą z tej samej odpowiedzi. Vibepollo daje to pole zawsze, także puste, a Sunshine go nie ma. Zero po HTTP ocenia dalej punkt „Działająca gra”. [zbudowane, ticket 3.3, 2026-12-27 (auto)]
       - **Co podaje host** (źródła Vibepollo 2.18.9, 2.24.22 i 2.24.41 oraz Sunshine z przypiętego commita, odczyt 2026-12-27, bez uruchomienia):
@@ -2064,7 +2075,7 @@ flowchart LR
         | `moonlightGameSource` | bez zmian, `source: https` | wpis mówi o drodze odczytu, a nie o wartości |
 
         Wartość zostaje w Core. Kontrakt snapshotu się nie zmienia, bo zna tylko działającą grę.
-      - [ZAŁOŻENIE: prawdziwe Vibepollo działa jak jego źródła, a MediaStation i Moonlight są dla niego jednym klientem, bo mają ten sam certyfikat. Start przy cudzej grze daje najpierw `startFailed`, a ponowienie w ciągu 60 s daje pytanie o inną grę. Sprawdza to odbiór na UM760.] Sonda pyta tylko po HTTP, więc pokaże najwyżej, czy odpowiedź ma pole `currentgameuuid`.
+      - [ZAŁOŻENIE: prawdziwe Vibepollo działa jak jego źródła, a MediaStation i Moonlight są dla niego jednym klientem, bo mają ten sam certyfikat. Start przy cudzej grze daje najpierw `startFailed`, a ponowienie w ciągu 60 s daje pytanie o inną grę. Sprawdza to odbiór na UM760.] Sonda pytała tylko po HTTP: ta odpowiedź ma pole `currentgameuuid` (UM760, 2026-12-27). Odpowiedzi po HTTPS raport nie ma, więc założenie zostaje.
       - **Odrzucone:** `none` (ta sama wartość znaczyłaby co innego na każdym hoście, a po odmowie `quit` MediaStation mówiłaby, że skończyła cudzą grę); `unknown` (chip własnej gry zostałby po jej końcu, a `gameEnded` nigdy by się nie włączył); rozpoznanie hosta po nazwie albo wersji (wystarcza jedno pole odpowiedzi).
     - Vibepollo ma uprawnienia per klient. Klient bez prawa listy dostaje jeden sztuczny wpis o id `114514`: adapter go odrzuca i daje stan `listDenied`. Klient bez prawa startu dostaje 403 przy starcie i przy zakończeniu gry. To przypadek „Nie udało się połączyć z grą”, a powód i naprawę podaje dokumentacja.
     - Nazwy gier mogą mieć niewidoczne znaki do sortowania. Shell pokazuje nazwę oczyszczoną, a `stream` dostaje surową.
@@ -2085,7 +2096,7 @@ flowchart LR
 
       | Pytanie | Magazyn Moonlight, także bez MediaStation | Kontener MediaStation |
       | --- | --- | --- |
-      | Miejsce | wartość `key` w `HKCU\Software\Moonlight Game Streaming Project\Moonlight` [ZAŁOŻENIE: domyślne miejsce QSettings; raport sondy] | plik w `%APPDATA%\Microsoft\Crypto\Keys` [zbudowane w teście, ticket 3.1] |
+      | Miejsce | wartość `key` w `HKCU\Software\Moonlight Game Streaming Project\Moonlight` [sprawdzone na UM760, 2026-12-27; punkt „Fakty z sondy”] | plik w `%APPDATA%\Microsoft\Crypto\Keys` [zbudowane w teście, ticket 3.1] |
       | Ochrona | bez szyfrowania: PEM bez hasła (źródła Moonlight 6.1.0 i `master`, odczyt 2026-12-26) | plik nie ma jawnych liczb klucza, a eksport jest wyłączony [zbudowane w teście, ticket 3.1]. [ZAŁOŻENIE: plik szyfruje DPAPI konta] |
       | Kto ma dostęp | każdy program na koncie użytkownika, SYSTEM i administrator [ZAŁOŻENIE: domyślne prawa `HKCU`] | prawa folderu mają tylko użytkownik, SYSTEM i administratorzy (odczyt na ALDER, 2026-12-26). [ZAŁOŻENIE: program na tym samym koncie może użyć klucza po nazwie kontenera] |
       | Jak długo | stale | od pierwszego do ostatniego połączenia: w teście ok. 10 ms, a jeden odczyt trwa najwyżej 5 s |
@@ -2119,21 +2130,22 @@ flowchart LR
       - **Potwierdzenie zgody** [decyzja użytkownika, 2026-12-27: „Tak”]: opis z pytania obiecywał więcej, niż klucz daje, więc użytkownik dostał poprawiony opis (`eaa15df5`) i podtrzymał zgodę. Wie, że Vibepollo po HTTPS pokazuje tylko grę uruchomioną z tego urządzenia. Wie też, że Vibepollo może zamknąć cudzą grę bez pytania, gdy jego ochrona jest wyłączona. Zakres zgody się nie zmienia.
     - **Odmowa użytkownika** może przyjść już tylko jako cofnięcie zgody. Zostawia drogę C i usuwa jeden bilet, 3.3. Tylko on czyta `certificate` i `key`, tworzy kontener i ma funkcję sprzątania.
       - Bilet 3.6 na niego nie czeka, a jego reguły się nie zmieniają, bo wiersze `unknown` są już w AD-30, a wartość `unknown` daje bilet 3.2.
-      - Bilety 3.10 i 3.11 zostają. Bez HTTPS nikt nie sprawdzi ostatniego wiersza tabeli „Co zmieniłoby regułę” (AD-30), więc reguła końca sesji zostaje.
+      - Bilety 3.10 i 3.11 zostają. Reguła końca sesji też zostaje: jej ocena nie potrzebuje HTTPS, bo próba z 2026-12-27 pasuje do pierwszego wiersza tabeli „Co zmieniłoby regułę” (AD-30) [2026-12-27 (auto), Winston].
       - Epika instalatora traci jedno kryterium (sprzątanie w `--unregister`), a nie bilet.
       - Cofnięcie zgody po wydaniu biletu 3.3 usuwa odczyt klucza, ale zostawia sprzątanie przy starcie i przy odinstalowaniu.
     - **Kolejność:** bilet 3.3 nie czeka już na odpowiedź użytkownika, a bilet sesji Moonlight (3.6) nie czeka na bilet 3.3 [2026-12-26 (auto), Initiative Lead]. Bez 3.3 sesja działa na `unknown`. Bilet 3.3 dodaje potem na Vibepollo pewny stan gier, które uruchomiło to urządzenie, i wartość `noneOwn` [2026-12-27 (auto), Winston]. Dwa zadania robi ten bilet, który idzie później [2026-12-26 (auto), Winston]:
       - sprzątanie w `--unregister` i jego test: 3.3 albo bilet epiki instalatora;
-      - porównanie nazw i typów `certificate` i `key` z raportem sondy: 3.3 albo 3.10.
+      - porównanie nazw i typów `certificate` i `key` z raportem sondy: 3.10, bo bilet 3.3 jest już zbudowany. W raporcie obie wartości leżą w korzeniu magazynu i mają typ `String` [2026-12-27 (auto), Winston].
     - **Odrzucone:** HTTPS tylko wtedy, gdy HTTP nie rozstrzyga [2026-12-26 (auto), Initiative Lead; powody: Winston]. Gdy użytkownik zamieni Sunshine na Vibepollo, a komputer zachowa uuid, zero po HTTP dalej znaczyłoby `none`, a bez HTTPS nic by tego nie poprawiło. Log potrzebowałby też trzeciego przypadku: HTTP bez próby HTTPS.
-  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma jego nazwę produktu [ZAŁOŻENIE: pole i wartość; bilet sondy]. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
+  - **Rozpoznanie Moonlight (H-18):** ścieżka wskazana przez użytkownika, potem `settings.json`, potem `HKLM` i `HKCU` „Aplikacje”, potem folder domyślny. Program jest Moonlight, gdy zasób wersji pliku ma w `ProductName` wartość `Moonlight` [sprawdzone na UM760, 2026-12-27]. Klient 6.2.0 ma w `FileVersion` i `ProductVersion` wartość `6.2.0.0`, więc jest aktualny. Wersja z tego zasobu poniżej 6.2.0 daje stan `outdated`: App nie woła `list`, więc ekran komputera zamiast siatki prosi o aktualizację. Kafelki komputerów, przypięte gry i kafelek całej aplikacji dalej działają. Instalator sprawdza te same klucze i tę samą wersję z wygenerowanych stałych (AD-32).
   - **Brak Moonlight:** gdy MediaStation nigdy go nie widziała (pusta pamięć katalogu), snapshot nie ma kafelków komputerów ani wbudowanego kafelka całej aplikacji. Gdy Moonlight był i zniknął, te kafelki i przypięte gry mają `Unavailable` z powodem `moonlightMissing`. Przypięta gra, której komputera nie ma już w Moonlight, ma powód `hostMissing`.
-  - **Argument hosta** dla `list`, `stream` i `quit` to uuid. [ZAŁOŻENIE: CLI przyjmuje uuid; bilet sondy. Gdy nie, idzie nazwa, a dwa komputery o tej samej nazwie dostają adres.]
+  - **Argument hosta** dla `list`, `stream` i `quit` to uuid. `list` i `stream` go przyjmują [sprawdzone na UM760, 2026-12-27]. [ZAŁOŻENIE: `quit` przyjmuje uuid tak samo; odbiór na UM760. Gdy nie, sam `quit` dostaje nazwę, a przy dwóch komputerach o tej samej nazwie adres.]
   - **Pierwszy bilet: sonda, którą uruchamia użytkownik.** Sesje agentów nie uruchamiają Moonlight (`live_run`), więc:
     1. [zbudowane, ticket 1.2, 2026-12-24 (auto)] Bilet buduje `tools/probe-moonlight.ps1`. Skrypt tylko czyta: nazwy i typy wartości magazynu, wynik `list <host> --csv`, `serverinfo` po HTTP, zasób wersji pliku. Raport zastępuje nazwy, adresy, uuid i certyfikaty znacznikami. Bez `-Manual` skrypt kończy się jak każdy żywy check (AD-21). Pięć startów gry robi sonda komendą `stream` (z argumentami produktu), a raport ma też okna `SDL_app`, czasy, kody wyjścia i odpowiedź użytkownika.
-    2. Użytkownik uruchamia skrypt raz na UM760 z włączonym hostem Vibepollo i w pięciu startach sondy rozłącza się albo kończy grę. Pięć startów sprawdza zgłoszenie #2039. Zajmuje to ok. 10 min.
-    3. Raport trafia do repo jako fixture, bez danych osobowych.
-  - **Praca zespołu przed wynikiem:** port, Orchestrator, ekrany, pamięć i stany budują się na sztucznym katalogu, zastępczym `Moonlight.exe` i fałszywym hoście na loopbacku. Od wyniku zależą tylko czytnik magazynu, parser CSV i argument hosta. Gdy magazyn okaże się inny, zmienia się tylko adapter. Gdy nie da się go czytać wcale, zostaje ręcznie dodany adres komputera w `preferences.json` i nowa decyzja w tym AD.
+    2. Użytkownik uruchamia skrypt raz na UM760 z włączonym hostem Vibepollo i w pięciu startach sondy rozłącza się albo kończy grę. Pięć startów sprawdza zgłoszenie #2039. Zajmuje to ok. 10 min. [zrobione, 2026-12-27]
+    3. Raport trafia do repo jako fixture, bez danych osobowych. [zrobione, 2026-12-27; punkt „Fakty z sondy”]
+  - **Praca zespołu przed wynikiem:** port, Orchestrator, ekrany, pamięć i stany budują się na sztucznym katalogu, zastępczym `Moonlight.exe` i fałszywym hoście na loopbacku. Od wyniku zależą tylko czytnik magazynu, parser CSV i argument hosta.
+    - **Po wyniku** [2026-12-27 (auto), Winston]: magazyn da się czytać, więc bilety 3.10 i 3.11 nie czekają już na raport. Odpada zapas z ręcznie dodanym adresem komputera w `preferences.json`. Gdy następna wersja Moonlight zmieni magazyn, działa punkt „Nieczytelny magazyn”, a zmienia się tylko adapter. Gdy magazynu nie będzie się dało czytać wcale, potrzebna jest nowa decyzja w tym AD.
   - **Obietnica dla Sunshine (D12)** ma trzy dowody:
     1. Fixture'y odpowiedzi `serverinfo` i listy gier zbudowane z przypiętego commita źródeł Sunshine i osobno Vibepollo. Każdy test katalogu biegnie na obu zestawach.
     2. Przy odbiorze epiki użytkownik może na godzinę postawić Sunshine na dowolnym drugim komputerze i przejść listę: lista, okładki, start, powrót, zakończenie. Sunshine i Vibepollo nie działają naraz na tych samych portach.
@@ -2216,16 +2228,22 @@ flowchart LR
         - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje. Przy `noneOwn` sukcesem jest tylko kod 0, bo host może odmówić, a gra innego urządzenia działa wtedy dalej [2026-12-27 (auto), Winston].
         - Core nie pomija `quit` z powodu `none`. Bez gry `quit` nie ma czego zakończyć, a przy fałszywym `none` sama utrata klienta zostawiłaby grę na komputerze.
         - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown` i `noneOwn`. Vibepollo odpowiada wtedy sukcesem (źródła), a kod klienta sprawdza odbiór na UM760.]
-      - **Skąd reguła:** fakt od użytkownika (2026-12-26, UM760, host Vibepollo): po zamknięciu aplikacji Steam Big Picture na komputerze stream trwał dalej. To jedna obserwacja, dla launchera. Zapis nie mówi, jaki stan gry podawał wtedy komputer.
-      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem, uruchomioną z UM760. Bilety 3.6 i 3.7 na nią nie czekają.
+      - **Skąd reguła:** dwa fakty od użytkownika, z UM760 i hosta Vibepollo:
+        - launcher (2026-12-26): po zamknięciu aplikacji Steam Big Picture na komputerze stream trwał dalej. To jedna obserwacja. Zapis nie mówi, jaki stan gry podawał wtedy komputer;
+        - konkretna gra (2026-12-27, starty 3 i 5 sondy): po zamknięciu gry z jej menu stream skończył się sam. Okno streamu zniknęło, a 0,2–0,3 s później klient skończył się kodem 0. Słowa użytkownika: „W Vibepollo dodałem aplikację […], która jest uruchamiana przez Command, a nie Detached command (Vibepollo potrafi śledzić proces i kończył stream po zamknięciu procesu gry)”.
+      - **Co zmieniłoby regułę:** próba użytkownika na UM760 z konkretną grą, a nie z launcherem, uruchomioną z UM760. Próba jest zrobiona. Pasuje pierwszy wiersz, więc reguła zostaje, a bilet 3.11 nie buduje zmiany [2026-12-27 (auto), Winston].
 
         | Po zamknięciu gry z jej menu | Skutek |
         | --- | --- |
-        | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje |
+        | obraz znika sam w ok. 10 s (kończy się proces albo znika okno streamu) | reguła zostaje [wynik próby, 2026-12-27] |
         | obraz zostaje, a komputer dalej podaje tę grę jako działającą | reguła zostaje, bo zamykanie po rundach `none` też by tu nie zadziałało |
-        | obraz zostaje, a komputer podaje po HTTPS `none` albo `noneOwn` | nowa decyzja w tym AD, a buduje ją bilet 3.11 albo, gdy 3.3 przyjdzie po nim, nowy bilet; liczyłby się tylko odczyt z HTTPS |
+        | obraz zostaje, a komputer podaje po HTTPS `none` albo `noneOwn` | nowa decyzja w tym AD i nowy bilet; liczyłby się tylko odczyt z HTTPS |
 
-        Sonda nie odróżni dwóch ostatnich wierszy: pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Potrzebna jest więc też odpowiedź użytkownika, czy okno Moonlight pokazuje wtedy grę jako działającą. [ZAŁOŻENIE: okno Moonlight oznacza działającą grę według odpowiedzi po HTTPS.] Zmiana należy do 3.11, a nie do 3.10, bo 3.11 idzie po 3.7 i 3.10. Ma więc sesję, `quit` i prawdziwe komputery, a pięć startów sondy ocenia już dziś. Ostatni wiersz da się ocenić dopiero po bilecie 3.3, a ten nie musi być przed 3.11 (AD-29, „Kolejność”). Gdy 3.3 jeszcze nie ma, reguła zostaje, 3.11 się nie zatrzymuje, a ocena tego wiersza wraca po 3.3 [2026-12-26 (auto), Winston].
+        Raport nie ma chwili, w której użytkownik zamknął grę, więc nie mierzy czasu „ok. 10 s”. Wynik stoi na słowach użytkownika i na końcu klienta z kodem 0. Dwóch ostatnich wierszy sonda nie odróżnia, bo pyta tylko po HTTP, a Vibepollo zawsze podaje tam 0 (AD-29). Przy pierwszym wierszu to nie ma znaczenia, więc ocena nie wraca po bilecie 3.3. Zastępuje to plan oceny z 2026-12-26 [2026-12-27 (auto), Winston].
+      - **Launcher i `Detached command`**; decyzja 2026-12-27 (auto), Winston: gdy host nie śledzi procesu gry, stream może trwać po jej końcu. MediaStation nie buduje na to nic więcej. Wystarcza wskazówka w dokumentacji użytkownika: dodaj grę w Vibepollo przez `Command`, a nie `Detached command`.
+        - **Powód:** obraz, który zostaje, to launcher albo pulpit komputera. Użytkownik może go dalej używać, na przykład do startu następnej gry. MediaStation nie odróżnia tego od obrazu, o którym użytkownik zapomniał.
+        - **Wyjście z pilota** jest przy każdym stanie komputera: Home, a potem „Rozłącz” (tabela „Co widać, gdy żywa sesja jest w tle”).
+        - [ZAŁOŻENIE: przy `Detached command` stream trwa dalej, tak jak przy launcherze; na UM760 nikt tego nie sprawdził.] Gdy jest inaczej, pasuje pierwszy wiersz tabeli, więc decyzja się nie zmienia.
       - **Dowód:** testy Orchestratora z fałszywymi portami:
         - sesja w tle i trzy rundy `none`: nie ma `StopApp`, a sesja trwa; potem koniec procesu daje wynik z odczytu po końcu;
         - gra na pierwszym planie przez 60 s sztucznego czasu: zero odczytów stanu;
@@ -2420,7 +2438,7 @@ flowchart LR
 - **Binds:** Updater, `release.yml`, `ci.yml`, `tools/package.ps1`, dokumentacja, repozytoria GitHub
 - **Prevents:** zainstalowana aplikacja, która pyta zamknięte repo i nie dostaje aktualizacji; kod albo historia w publicznym repo; wydanie widoczne przed plikami; token z prawem do kodu; zatrzymane wydania po wyczerpaniu minut CI
 - **Rule:**
-  - **Wybór:** repo z kodem zachowuje nazwę `fpiechowski/mediastation` i później staje się prywatne. Powstaje nowe publiczne repo, proponowana nazwa `fpiechowski/mediastation-releases`. Ma wydania, zgłoszenia, README i dokumentację w dwóch językach. Nie ma kodu.
+  - **Wybór:** repo z kodem zachowuje nazwę `fpiechowski/mediastation` i później staje się prywatne. Nowe publiczne repo to `fpiechowski/mediastation-releases`, gałąź `main` [utworzone 2026-12-27, commit `682853f2`]. Służy do wydań, zgłoszeń, README i dokumentacji w dwóch językach. Nie ma kodu.
   - **Wydanie pomostowe:** wersja N to pierwsza wersja, która pyta nowe repo. Wychodzi w obu repo. Starsze wersje znajdują ją w starym repo, a wersja N+1 dowodzi, że nowe źródło działa (INV-6, INV-9).
   - **Adres w aplikacji:** domyślne `update.repo` to nowe repo. Jawna stara wartość w `settings.json` znaczy to samo co nowa domyślna i daje `info updateRepoMigrated`. Powód: przykładowy config wpisywał ją jawnie. Każda inna jawna wartość działa bez zmian (INV-7). Token nigdy nie jest w aplikacji.
   - **Publikacja:** `release.yml` w repo z kodem buduje i publikuje do repo ze zmiennej `RELEASES_REPO` sekretem `RELEASES_TOKEN`. Gdy repo z kodem jest publiczne, publikuje też u siebie. Workflow odmawia publikacji, gdy domyślnego adresu w kodzie nie ma wśród repo, do których ten bieg publikuje. Dzięki temu żadna wersja nie pyta repo, które nie dostaje wydań. Wydanie powstaje jako szkic, dostaje pliki i dopiero wtedy staje się widoczne. Opis pochodzi z pliku w repo, bez `--generate-notes` i bez linków do kodu. [zbudowane, ticket 5.1, 2026-12-27 (auto)]
@@ -2443,7 +2461,7 @@ flowchart LR
     | Krok | Kto | Co | Gotowe, gdy |
     | --- | --- | --- | --- |
     | 1 | zespół | `release.yml` umie dwa repo i sprawdza adres domyślny; bez zmiennej i sekretu działa jak dziś [zbudowane, ticket 5.1, 2026-12-27 (auto)]; potem dwa joby z punktu „Publikacja” | testy workflowu zielone |
-    | 2 | użytkownik | tworzy publiczne repo z README i potwierdza jego nazwę | repo widać bez logowania |
+    | 2 | użytkownik | tworzy publiczne repo z README i potwierdza jego nazwę [zrobione 2026-12-27, Program Lead za zgodą użytkownika: `fpiechowski/mediastation-releases`; tokenu, sekretu i zmiennej z kroku 3 jeszcze nie ma] | repo widać bez logowania |
     | 3 | użytkownik | dopiero gdy `release.yml` z dwoma jobami jest na `master` (DW-629): tworzy fine-grained token tylko do tego repo (Contents: write) i wpisuje sekret oraz zmienną | są w ustawieniach repo z kodem |
     | 4 | zespół | aplikacja ma nowy adres domyślny i zamianę starej wartości | testy Updatera zielone |
     | 5 | użytkownik | taguje wersję N | wydanie z plikami jest w obu repo |
@@ -2703,7 +2721,7 @@ flowchart TB
 
 **Otwarte pytania z miejscem rozstrzygnięcia:**
 - **Założenia initiative-shell-moonlight-settings [2026-12-24 (auto), Winston]:** każde ma bilet, który je sprawdza, przed kodem zależnym od wyniku:
-  - magazyn Moonlight, kolumny CSV, uuid jako argument, kod wyjścia i zgłoszenie #2039: sonda, pierwszy bilet epiki Moonlight; uruchamia ją użytkownik (AD-29);
+  - magazyn Moonlight, kolumny CSV, uuid w `list` i `stream`, kod wyjścia i zgłoszenie #2039: sprawdzone sondą na UM760, 2026-12-27 (AD-29, „Fakty z sondy”). Do odbioru epiki Moonlight zostają: `quit` z uuid, nazwy gier ze znakami spoza ASCII, `list` na żywo i chwila zapisu komputera w magazynie [2026-12-27 (auto), Winston];
   - działająca gra na Vibepollo przez HTTPS: los klucza w SChannel rozstrzygnął spike [zbudowane w teście, ticket 3.1], a odpowiedź prawdziwego Vibepollo sprawdza odbiór epiki na UM760 (AD-29) [2026-12-26 (auto), Winston];
   - nowe okna strony przy `--kiosk` i okna programów ze Sklepu: sonda kafelków; uruchamia ją użytkownik, najlepiej razem z sondą Moonlight (AD-31);
   - kod wyjścia i pole wyboru w Inno: pierwszy bilet epiki instalatora (AD-32);
