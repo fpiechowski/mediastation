@@ -6698,7 +6698,7 @@ reason: Test czeka na wpis `pagePauseDropped`, a potem podaje Orchestratorowi `h
 owner: backlog
 status: open
 
-### DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta
+### DW-624: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta
 origin: etap dev 3.3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` (`Next`, `A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round`), `tests/MediaStation.Core.Tests/MoonlightPrivacyTests.cs` (`Next`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
@@ -6708,7 +6708,7 @@ owner: backlog
 status: done 2026-12-27
 resolution: decyzja Ticket Leada 3.3 (2026-12-27, (auto)): naprawa w gałęzi 3.3, tylko w testach. `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100 (`System.Threading.ThreadPool.MinThreads` w `runtimeconfig.json`). Żadna asercja i żaden limit się nie zmienił. Pełny bieg `dotnet test --filter "Category!=Desktop"` po zmianie: 7787/7787 (ALDER). Bramka 4 na `be39ef5c`: `GATE PASS`.
 
-### DW-NEW-3.3-2: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006
+### DW-625: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006
 origin: bramka merge'a biletu 3.3, etap dev 3.3 #3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/harness.edge.test.ts` (`says alive for a real Edge whose socket the client closes with a call in flight`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`

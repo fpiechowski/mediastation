@@ -21,14 +21,14 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-3.3-1: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta. Naprawione w 3.3 (status done).
+      DW-624: testy Moonlight w Core przekraczają limit, gdy pula wątków procesu testów jest zajęta. Naprawione w 3.3 (status done).
     evidence: |-
       Pełne biegi i trzy bramki na ALDER miały czerwone testy Core z limitem czasu; te same 36 testów osobno przeszło w 5 s. Po ThreadPoolMinThreads 100 pełny bieg: 7787/7787. Szczegóły w deferred-work.md.
     location: >-
       tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj
     severity: medium
   - summary: >-
-      DW-NEW-3.3-2: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006. Test przyjmuje teraz oba kody (status open do zielonego biegu).
+      DW-625: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006. Test przyjmuje teraz oba kody (status open do zielonego biegu).
     evidence: |-
       Bramka merge'a 3.3 na ALDER: `socket code 1006`, Edge `alive`. Serwer DevTools w Chromium nie gwarantuje ramki close. Szczegóły w deferred-work.md.
     location: >-
@@ -179,7 +179,7 @@ note 10: czytnik magazynu podaje PEM klienta w `StoreRead.Client` i PEM `srvcert
 
 - 2026-12-27 (auto), decyzja Epic Leada, arch-13 (`eaa15df5`, AD-29 „Cudza gra na Vibepollo”, AD-30): zero po HTTPS z Vibepollo to osobna wartość `noneOwn`, a z Sunshine dalej `none`. Zmienione: wiersz E03-REQ-12 b w macierzy (w `<intent-contract>`, na polecenie tej decyzji) i ryzyko 1. Kod: `RunningGame.cs`, `ServerInfoReply.cs` (`HidesOtherGames`), `IMoonlightHttps.cs`, `MoonlightHttps.cs`, `MoonlightCatalog.cs`; testy `ServerInfoReplyTests` i `MoonlightHttpsCatalogTests`; jedno zdanie w README fixture'ów; `Verify` i zakres w tekście biletu. Czego unikamy: MediaStation mówiłaby, że na komputerze z Vibepollo nic nie działa, gdy działa gra innego urządzenia. KEEP: droga HTTPS, kontener klucza, zapas, log i droga HTTP bez zmian.
 
-- 2026-12-27 (auto), decyzja Ticket Leada 3.3: bramka była trzy razy czerwona na testach Core z limitem czasu (`DW-NEW-3.3-1`), więc naprawa jest w tej gałęzi, tylko w testach. `MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100. Czego unikamy: czerwonej bramki z powodu głodu puli wątków. KEEP: asercje, limity i kod produkcyjny bez zmian.
+- 2026-12-27 (auto), decyzja Ticket Leada 3.3: bramka była trzy razy czerwona na testach Core z limitem czasu (`DW-624`), więc naprawa jest w tej gałęzi, tylko w testach. `MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100. Czego unikamy: czerwonej bramki z powodu głodu puli wątków. KEEP: asercje, limity i kod produkcyjny bez zmian.
 
 ## Review Triage Log
 
@@ -276,7 +276,7 @@ Live (not-applicable: live checks off):
 - Commit scalenia: `1fef7119` (`git merge --no-edit master`, `master` na `e2ab1eec`, z arch-13 `eaa15df5`).
 - Konflikt: tylko AD-29 w `architecture-mediastation.md`, linie „Działająca gra” i „Odczyt przez HTTPS”.
 - Rozwiązanie: „Działająca gra” z `master` z dopisanym `[zbudowane, ticket 3.3, 2026-12-26 (auto); droga HTTPS]`; „Odczyt przez HTTPS” z 3.3; przy „Reguła zera po HTTPS” dopisany `[zbudowane, ticket 3.3, 2026-12-27 (auto)]`. Po usunięciu znaczników 3.3 plik jest równy `master`.
-- `deferred-work.md` scalił się sam: wpisy `master` bez zmian, doszło 9 linii `DW-NEW-3.3-1`.
+- `deferred-work.md` scalił się sam: wpisy `master` bez zmian, doszło 9 linii `DW-624`.
 - Przed commitem: 0 plików `U`, `git diff --check` bez uwag, 0 znaczników konfliktu.
 
 ### Zapis etapu dev 2026-12-27
@@ -302,8 +302,8 @@ Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). 
 | `git diff --stat f029a5da -- src/MediaStation.Core/Orchestrator src/MediaStation.Core/Contracts src/MediaStation.Core/Ports web src/MediaStation.App/TeardownSequence.cs` | 0 | `394978d9` | pusty |
 
 Czerwone testy w biegach `dotnet test`:
-- `aa152c71`: `MoonlightHttpsCatalogTests.A_computer_with_a_host_name_answers_over_https` (oba zestawy; błąd testu z tego biletu, naprawiony w `95193ed1`) i `MoonlightCatalogTests.A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round` (`vibepollo`; `DW-NEW-3.3-1`).
-- `95193ed1`: `MoonlightPrivacyTests.No_name_address_or_title_reaches_the_log_or_a_text` i ten sam `A_silent_computer…` (`sunshine`); oba `DW-NEW-3.3-1`.
+- `aa152c71`: `MoonlightHttpsCatalogTests.A_computer_with_a_host_name_answers_over_https` (oba zestawy; błąd testu z tego biletu, naprawiony w `95193ed1`) i `MoonlightCatalogTests.A_silent_computer_is_no_answer_after_two_seconds_and_three_of_them_take_one_round` (`vibepollo`; `DW-624`).
+- `95193ed1`: `MoonlightPrivacyTests.No_name_address_or_title_reaches_the_log_or_a_text` i ten sam `A_silent_computer…` (`sunshine`); oba `DW-624`.
 
 Pełny build ma ostrzeżenia tylko spoza plików tego biletu, bez `CA1416` z plików biletu.
 
@@ -330,7 +330,7 @@ Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`).
 
 - Commit scalenia: `8a4246ca` (`git merge --no-edit master`, `master` na `fb44277f`, z biletem 2.8).
 - Konflikt: tylko `_bmad-output/initiative-mediastation-mvp/deferred-work.md`. Lista plików z konfliktem stoi w `%TEMP%\mediastation-briefs\3.3-dev-2-conflicts.txt`.
-- Rozwiązanie: zostały obie strony. Najpierw stoją wpisy `master` (`DW-620`–`DW-623`) bez zmian, po nich `DW-NEW-3.3-1`. Zamknięcie `DW-601` przyszło z `master`.
+- Rozwiązanie: zostały obie strony. Najpierw stoją wpisy `master` (`DW-620`–`DW-623`) bez zmian, po nich `DW-624`. Zamknięcie `DW-601` przyszło z `master`.
 - `architecture-mediastation.md`, `CompositionRoot.cs` i `MediaStation.Core.Tests.csproj` scaliły się same.
 - Przed commitem: 0 plików `U`, `git diff --check` bez uwag, 0 znaczników konfliktu.
 - Review (`bmad-review`): nie było, bo żaden plik z konfliktem nie leży poza `_bmad-output/`.
@@ -351,7 +351,7 @@ Komenda `git diff` z listy wyżej porównuje tu z `master`, a nie z `f029a5da`: 
 Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). Pełne wyjścia w `%TEMP%\mediastation-briefs\`.
 
 - Bramka merge'a na `7151046b` (`3.3-merge-gate.log`): `FAIL npm-test-edge` 346,7 s, 1 czerwony test z 174: `says alive for a real Edge whose socket the client closes with a call in flight`, `socket code 1006` zamiast `1000`, Edge `alive`.
-- Przyczyna: klient nie dostał ramki close od Edge. Node zgłasza wtedy 1006. Serwer DevTools w Chromium tylko kolejkuje tę ramkę i od razu usuwa połączenie. `harness.ts` nie leży na tej drodze. Związku z obciążeniem nie odtworzono z prawdziwym Edge (`DW-NEW-3.3-2`).
+- Przyczyna: klient nie dostał ramki close od Edge. Node zgłasza wtedy 1006. Serwer DevTools w Chromium tylko kolejkuje tę ramkę i od razu usuwa połączenie. `harness.ts` nie leży na tej drodze. Związku z obciążeniem nie odtworzono z prawdziwym Edge (`DW-625`).
 - Poprawka (decyzja Initiative Leada, 2026-12-27, (auto)): tylko ten test przyjmuje `1000` albo `1006`, bo jego przedmiotem jest `alive`.
 
 | Komenda | Kod wyjścia | Commit | Wynik |
@@ -373,11 +373,11 @@ Status: built
 - `src/MediaStation.App/CompositionRoot.cs`: sprzątanie kontenera przy starcie i nowe argumenty katalogu.
 - `src/MediaStation.Core/Moonlight/`: `RunningGame.cs` (`noneOwn`), `ServerInfoReply.cs` (`HttpsPort`, `HidesOtherGames`).
 - Testy: nowe `MoonlightHttpsCatalogTests.cs` i `MoonlightClientKeyTests.cs`, serwer i klient TLS w testach App, poprawki testów Core, `ThreadPoolMinThreads` w projekcie testów Core, sześć zmyślonych fixture'ów HTTPS i ich README.
-- Dokumenty: dopiski `[zbudowane, ticket 3.3, …]` w AD-29, zakres i `Verify` w tekście biletu, wpis `DW-NEW-3.3-1`.
+- Dokumenty: dopiski `[zbudowane, ticket 3.3, …]` w AD-29, zakres i `Verify` w tekście biletu, wpis `DW-624`.
 
 **Przegląd** (`thorough`, cztery soczewki, 31 znalezisk: high 0, medium 3, low 19, false 9):
 - Poprawione: 17 znalezisk (medium 3, low 14) w 9 grupach: test zawieszonego odczytu magazynu; klucz publiczny daje `keyRejected`; koniec właściciela klucza ponawia usunięcie; komentarz reguły zera; znaczniki w AD-29; test nazwy hosta; koniec atrapy hosta; test wpisu logu na komputer; test końca katalogu.
-- Odłożone znaleziska przeglądu: brak. Dwie pozycje `deferred` pochodzą z pracy dev: `DW-NEW-3.3-1` (medium, naprawione w tym bilecie) i limit 2 s dla komputera znanego tylko po nazwie hosta (low).
+- Odłożone znaleziska przeglądu: brak. Dwie pozycje `deferred` pochodzą z pracy dev: `DW-624` (medium, naprawione w tym bilecie) i limit 2 s dla komputera znanego tylko po nazwie hosta (low).
 - Odrzucone:
   - BH3 (false): czekania na HTTPS wymagają wiersz E03-REQ-12 i INV-4.
   - BH6 (false): build nie ma czytnika, więc nie tworzy kontenera; DW-611 zapisuje sprzątanie przy odinstalowaniu.
@@ -395,9 +395,9 @@ Status: built
   - IA12 (false): `null` dla niezgodnej pary wymaga kodu `keyRejected`.
 - Dalszy przegląd (`followup_review_recommended`): false. Poprawki przeglądu: medium 3 (jedna grupa, sam test), low 14. Żadne ryzyko nie nazywa niesprawdzonego zachowania. Zmiana `noneOwn` przyszła po przeglądzie (decyzja Epic Leada) i soczewki jej nie czytały; ma testy.
 
-**Weryfikacja:** pełny `dotnet test --filter "Category!=Desktop"` 7787/7787, bramka 4 na `be39ef5c`: `GATE PASS`, kod 0, 4628 s. Bramki 1 i 2 były czerwone na testach z limitem czasu (`DW-NEW-3.3-1`), a bramkę 3 zatrzymał etap dev. Pełny zapis: `## Verification`, „Zapis etapu dev 2026-12-27”.
+**Weryfikacja:** pełny `dotnet test --filter "Category!=Desktop"` 7787/7787, bramka 4 na `be39ef5c`: `GATE PASS`, kod 0, 4628 s. Bramki 1 i 2 były czerwone na testach z limitem czasu (`DW-624`), a bramkę 3 zatrzymał etap dev. Pełny zapis: `## Verification`, „Zapis etapu dev 2026-12-27”.
 
 **Ryzyka, które zostają:**
 - Prawdziwy klucz, Windows na UM760 i prawdziwe hosty sprawdzi dopiero akceptacja epiki, po bilecie 3.10.
-- Testy z limitem czasu zależą od obciążenia maszyny. `ThreadPoolMinThreads` usuwa głód puli (`DW-NEW-3.3-1`), ale nie pełne obciążenie procesora.
+- Testy z limitem czasu zależą od obciążenia maszyny. `ThreadPoolMinThreads` usuwa głód puli (`DW-624`), ale nie pełne obciążenie procesora.
 - Zmiana `noneOwn` nie przeszła przez soczewki przeglądu.
