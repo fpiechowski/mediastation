@@ -1,0 +1,174 @@
+---
+title: 'Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka'
+type: bugfix
+ticket: '13'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-mediastation-mvp/deferred-work.md
+  - web/page/runtime/text-focus.ts
+  - web/page/runtime/text-focus.test.ts
+  - web/page/website/main.ts
+  - web/page/edge/website.edge.test.ts
+  - web/page/drivers/netflix/text-focus.test.ts
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E02-REQ-07, INV-5, INV-8, BUG-01 do BUG-08, DW-600
+
+**Problem:** Pole tekstowe w otwartym shadow DOM strony nie otwiera klawiatury ekranowej, a przejście do niego ze zwykłego pola zamyka otwartą klawiaturę. Obserwator fokusu widzi element, który zawiera shadow root, a nie pole. Zmiana fokusu wewnątrz jednego shadow root nie dochodzi do `window` wcale.
+
+**Approach:** `watchTextFocus` rozpoznaje prawdziwe pole przez otwarte shadow rooty i słucha fokusu także w tych rootach, przez które fokus już przeszedł. Skrypt kafelka strony i PageRuntime korzystają z tego samego obserwatora.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-5 — Domownicy: aktualizacja zachowuje kafelki i logowanie do Netflixa bez zmian.
+- INV-8 — Reszta kontraktu MVP: linie Constraints specu MVP obowiązują dalej.
+- Zwykłe pola działają jak dotąd: te same komunikaty, w tej samej kolejności, także w Netfliksie (BUG-07). Istniejące testy zostają bez zmian i są zielone.
+- Skrypt nie czyta wartości pola. Host dostaje tylko `hello` i `textFocus{active}`.
+- Utrata aktywacji okna nie jest faktem (AD-7), także dla pola w shadow root.
+- Styl `input-active` to dalej tylko trzy własności inline, bez zmiany układu strony i bez nowego węzła.
+- Skrypt nie czyta DOM przy starcie.
+
+**Never:**
+- Zamknięty shadow DOM i pole w `iframe`: zachowanie zostaje jak dziś, z przyciskiem „Klawiatura”.
+- Nowy komunikat, `osk` do kafelka strony (AD-31), zmiana w C#, zmiana drivera Netflixa.
+- Łatka `attachShadow`, `MutationObserver` albo przegląd całego DOM w poszukiwaniu shadow rootów.
+- Żywy bieg, sonda, Edge z oknem, testy `Category=Desktop`.
+- Pliki ticketu 2.12 (hosty `native` i `moonlight`).
+
+## I/O & Edge-Case Matrix
+
+„Strona” to skrypt kafelka strony: każde nowe pole daje tam osobne `true`. „Obserwator” to `watchTextFocus` bez `eachField`: pole na pole to jeden fakt.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| BUG-01 | Wejście z pustej strony | fokus na pole w shadow root | strona: `[true]` | brak |
+| BUG-02 | Zwykłe pole → pole w shadow root i odwrotnie | fokus na jednym polu, potem na drugim | strona: `[true, true]`; obserwator: `[true]`; nigdy `false` | brak |
+| BUG-02 | Pole → inne pole w tym samym shadow root | fokus zmienia się w środku | strona: `[true, true]`; obserwator: `[true]` | brak |
+| BUG-03 | Zejście wewnątrz shadow root | pole → przycisk obok | `[true, false]` | brak |
+| BUG-03 | Zejście na zewnątrz | pole w shadow root → przycisk strony | `[true, false]` | brak |
+| BUG-03 | Zwykłe pole → przycisk w shadow root | `relatedTarget` to host | `[true, false]`, jedno `false` | brak |
+| BUG-04 | Powrót w środku | pole → przycisk → pole | `[true, false, true]` | brak |
+| BUG-04 | Pierwszy fokus na przycisku w shadow root | przycisk → pole obok | `[true]` | brak |
+| BUG-05 | Zagnieżdżony shadow root | wiersze wyżej dla pola w wewnętrznym root oraz przejścia między rootem zewnętrznym i wewnętrznym | te same wyniki | brak |
+| BUG-06 | Klawiatura otwarta | `osk{true}`, pole w shadow root (też zagnieżdżone) | pole ma `input-active`; zejście, przejście na inne pole i `osk{false}` przywracają jego styl inline co do wartości | brak |
+| INV-8 | Utrata aktywacji okna | `focusout` pola w shadow root, pole dalej ma fokus dokumentu | nic nie idzie; powrót też nic nie daje; późniejszy `blur()` daje `false` | brak |
+| INV-8 | Zamknięty shadow root | zwykłe pole → pole w zamkniętym root | obserwator: `[true, false]`, jak dziś | brak |
+
+</intent-contract>
+
+## Code Map
+
+- `web/page/runtime/text-focus.ts` -- cała poprawka obserwatora. CRLF, UTF-8 z polskimi komentarzami. `isTextInput`, `flush`, `lose`, `reconcile`, `style`, `unstyle` zostają. Dziś `target`, `relatedTarget` i `document.activeElement` (w `style`, `reconcile`, `focusout`, `isFieldActive`) wskazują host.
+- `web/page/website/main.ts:36-50` -- własny listener `focusin` z `last` daje osobny fakt dla każdego pola. Czyta `event.target` na `window`, więc nie zobaczy pola → pola wewnątrz jednego shadow root. Ta reguła przechodzi do obserwatora. CRLF.
+- `web/page/runtime/runtime.ts:111` -- drugi użytkownik obserwatora. Bez zmiany: nowy parametr ma wartość domyślną.
+- `web/page/runtime/text-focus.test.ts` -- testy jsdom obserwatora; `watch()`, `add()`, `expectInputActive`, `expectPlain`. Test startu (`nic nie czyta przy starcie…`) wymaga na `window` dokładnie `focusin`, `focusout`, `focus` w tej kolejności, w capture.
+- `web/page/runtime/runtime.test.ts:857` -- fałszywe zdarzenia bez `composedPath` i fałszywy `document` bez `shadowRoot`. Dlatego kod używa `composedPath?.()` i zwykłego `target` jako zapasu.
+- `web/page/runtime/bundle.dom.test.ts:190` -- prawdziwy bundle, `osk` z wyrażenia hosta; wzór dla BUG-06.
+- `web/page/website/bundle.test.ts` -- prawdziwy `website.js` w jsdom; `loadPage()`, `run()`, `textFocus()`.
+- `web/page/edge/website.edge.test.ts` -- L3 kafelka strony; `PAGES`, `focus`, `expectSaid`, `HELLO`, `FOCUS`, `BLUR`. Strona może użyć deklaratywnego `<template shadowrootmode="open">`.
+- `architecture-mediastation.md` -- AD-7 „Utrata aktywacji okna nie jest faktem” (ok. :365), AD-31 „Skrypt `page/website.js`” (ok. :2254), tabela „Deferred”, wiersz o `iframe` (ok. :2614). CRLF, bardzo długie linie.
+- `deferred-work.md:6482` -- DW-600, plik LF.
+- Tylko do odczytu: `web/page/drivers/netflix/**`, `src/**`, `web/page/edge/harness.ts`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `web/page/edge/website.edge.test.ts` -- dodaj stronę z polami, przyciskami i zagnieżdżonym otwartym shadow root oraz przypadki L3: wejście z pustej strony, przejście ze zwykłego pola i z powrotem, zmiana fokusu wewnątrz jednego root (pole, przycisk, pole), pole zagnieżdżone -- BUG-01 do BUG-05, BUG-08. Napisz najpierw testy i uruchom je bez poprawki.
+- [ ] `web/page/website/bundle.test.ts` -- dodaj tabelę przejść z macierzy dla „strony” w jsdom -- BUG-01 do BUG-05.
+- [ ] `web/page/runtime/text-focus.test.ts` -- dodaj przypadki obserwatora: jeden fakt dla pola na pole, zejście, powrót, zagnieżdżenie, styl `input-active` z zachowanym własnym stylem inline, utrata aktywacji i spóźniona utrata pola w shadow root, zamknięty shadow root, `isFieldActive` -- BUG-02 do BUG-06, INV-8.
+- [ ] `web/page/runtime/bundle.dom.test.ts` -- dodaj przypadek usługi bez drivera (`browserhost-sample`): `osk` z wyrażenia hosta nadaje i zdejmuje `input-active` polu w shadow root -- BUG-06 na najbardziej zewnętrznej powierzchni, którą host naprawdę ma.
+- [ ] Zapisz w `## Implementation Notes` nazwy czerwonych testów i komunikaty asercji sprzed poprawki -- BUG-08.
+- [ ] `web/page/runtime/text-focus.ts` -- popraw obserwator według „Design Notes” -- przyczyna wady.
+- [ ] `web/page/website/main.ts` -- usuń własny listener `focusin`, włącz `eachField`, przenieś sens komentarza do parametru -- pole → pole w jednym shadow root ma dać nowy fakt.
+- [ ] `architecture-mediastation.md` -- w AD-7 i AD-31 dopisz po jednym zdaniu o otwartym shadow DOM z dopiskiem `[zbudowane, ticket 2.13, <data> (auto)]`. W wierszu „Deferred” dopisz zamknięty shadow DOM i to, że przejście ze zwykłego pola do takiego pola albo do `iframe` zamyka klawiaturę -- granica zostaje zapisana po zamknięciu DW-600.
+- [ ] `deferred-work.md` -- DW-600: `status: done <data>` i linia `resolution:` z commitem, testami i odesłaniem do wiersza „Deferred” dla `iframe` i zamkniętego shadow DOM.
+
+**Acceptance Criteria:**
+- BUG-01: WHEN fokus staje na polu tekstowym w otwartym shadow root głównej ramki, skrypt strony shall wysłać `textFocus{active:true}` (L3 w headless Edge).
+- BUG-02: WHEN fokus przechodzi między zwykłym polem i polem w otwartym shadow root, skrypt strony shall nie wysłać `textFocus{active:false}` (L3).
+- BUG-03: WHEN fokus schodzi z pola w otwartym shadow root na element, który nie jest polem, skrypt strony shall wysłać `textFocus{active:false}`, także wewnątrz jednego shadow root (L3).
+- BUG-04: WHEN fokus wraca z takiego elementu na pole w tym samym shadow root, skrypt strony shall wysłać `textFocus{active:true}` (L3).
+- BUG-05: WHEN pole leży w otwartym shadow root wewnątrz innego otwartego shadow root, skrypt strony shall spełniać BUG-01 do BUG-04 (L3 i jsdom).
+- BUG-06: WHILE klawiatura jest otwarta, PageRuntime shall nadawać `input-active` polu w shadow root i przywracać jego styl po zejściu z pola albo po `osk{active:false}`.
+- BUG-07: WHEN strona ma driver Netflixa, PageRuntime shall obsługiwać zwykłe pola jak dotąd: `git diff` nie pokazuje zmian w `web/page/drivers/` ani w istniejących asercjach, a testy Netflixa są zielone.
+- BUG-08: WHEN biegnie zestaw testów, nowe testy shall padać asercją bez poprawki i przechodzić z poprawką. Wyjątek: wiersze macierzy, które opisują zachowanie „jak dziś” (zwykłe pole → przycisk w shadow root, zamknięty shadow root), są zielone w obu stanach.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+**Dowód przyczyny (ran on ALDER, 2026-12-27).** Etap planu uruchomił tymczasowe testy na `bc39de1c` w jsdom i w headless Edge na prawdziwym `website.js`. Bez poprawki 16 z 17 przejść padło, tak samo w obu środowiskach. Przykłady: `["a"]`: `expected [] to deeply equal [ true ]`; `["plain","a"]`: `expected [ true, false ] to deeply equal [ true, true ]`. Edge pokazał:
+- `a → btn` w jednym root: `window` nie dostaje żadnego zdarzenia.
+- `plain → a`: `focusout` ma `relatedTarget` = host, a `document.activeElement` to wtedy `body`. Pole docelowe jest znane dopiero w `focusin`.
+
+Próbna poprawka dała 17/17 w jsdom i w Edge, a wszystkie istniejące testy `page/runtime`, `page/website`, `website.edge.test.ts`, `text-focus.test.ts` i `focus-rerender.test.ts` Netflixa oraz `typecheck` były zielone. Kod i testy próbne są cofnięte. Diff próby leży pomocniczo w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.13-plan-prototype.diff`; ten plan wystarcza bez niego.
+
+**Obserwator:**
+1. Prawdziwy cel to `event.composedPath?.()[0] ?? event.target`. Aktywny element to `document.activeElement` schodzący przez `shadowRoot?.activeElement`. Zamknięty root ma `shadowRoot === null`, więc zachowanie zostaje jak dziś.
+2. `focusin` dodaje te same dwa listenery capture do każdego shadow root z `composedPath()`. Pierwsze wejście do root zawsze przechodzi przez zakres, w którym listener już stoi. `addEventListener` z tą samą funkcją niczego nie dubluje, więc nie ma rejestru rootów.
+3. To samo zdarzenie może przejść przez `window` i przez root. Obsługa musi więc być idempotentna.
+4. `focusout`, którego `relatedTarget` ma otwarty `shadowRoot`, nie rozstrzyga niczego. Ustawia `undecided`, a rozstrzyga następny `focusin`:
+
+```ts
+const decide = undecided;
+undecided = false;
+if (!isTextInput(target)) {
+  if (decide) reconcile(); // sends `false` only when the active element is no field
+  return;
+}
+```
+
+`reconcile` tylko przy `undecided`, bo zwykłe pola mają działać bez żadnej zmiany (BUG-07). Nie używaj mikrozadania: przy kliknięciu użytkownika biegnie przed `focusin` i dałoby fałszywe `false`.
+
+**`eachField`.** Czwarty parametr `watchTextFocus`, domyślnie `false`. Przy nowym celu (`target !== last`) i aktywnym polu obserwator zapomina wysłany fakt (`sent = false`), jak dziś robi `main.ts` przez `pageHidden()`. Reguła musi być w obserwatorze, bo tylko on słucha shadow rootów. Drugi zestaw listenerów w `main.ts` powtarzałby ten sam kod.
+
+**BUG-06 a kafelek strony.** Host nie wysyła `osk` do kafelka `website` (AD-31), a ticket zakazuje nowych komunikatów. Styl nadaje więc wspólny obserwator w PageRuntime, który dostaje `osk`. Kafelek strony dalej nie ma stylu `input-active`. To jedyne odczytanie zgodne z „Must not change”.
+
+**Przyjęte ryzyko.** Gdy skrypt strony w swoim `blur` przerwie przejście ze zwykłego pola do elementu z shadow root, `focusin` nie przyjdzie i `false` pójdzie dopiero przy następnej zmianie fokusu na element, który nie jest polem, albo przy powrocie aktywacji okna. Klawiatura zostaje wtedy otwarta, a użytkownik zamyka ją „Gotowe” albo Wstecz.
+
+**Nazwa planu.** Plik kończy się na `-plan.md`, a nie na `-result.md` z briefu: tak każe nadpisanie `bmad-build-auto` (2026-12-23 (auto)), a `tools/release-manifest.ps1` czyta tylko `*-plan.md`.
+
+## Verification
+
+Maszyna planu: ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Dev identyfikuje maszynę jeszcze raz. Etap planu nie uruchomił pełnego `npm test` ani `dotnet test`. W worktree są już `node_modules` i wygenerowane kontrakty (oba poza gitem).
+
+**Commands** (w `web/`, w tej kolejności; pełne wyjście testów w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.13-dev-test-<k>.log`):
+- Przed poprawką: `npx vitest run page/runtime/text-focus.test.ts page/runtime/bundle.dom.test.ts page/website/bundle.test.ts`, potem `npm run build:page` i `npx vitest run --config vitest.edge.config.ts page/edge/website.edge.test.ts` -- expected: nowe testy padają asercją, stare są zielone.
+- `npm ci`, `npm run contracts`, `npm run typecheck` -- expected: kod wyjścia 0.
+- `npm test` -- expected: wszystkie testy przechodzą, także `page/drivers/netflix/text-focus.test.ts`.
+- `npm run build:shell`, `npm run test:edge` -- expected: wszystkie testy przechodzą, także nowe przypadki L3.
+- `git diff --stat bc39de1c8f4b622cd9bf3cfb5b19b4adf13af0da -- web/page/drivers src` w katalogu głównym -- expected: brak zmian.
+- `dotnet test --filter "Category!=Desktop"` w katalogu głównym -- expected: wszystkie testy przechodzą.
+- `tools/run-gates.ps1 -Ref 2.13` w tle, z limitem co najmniej 90 min i bez `NO_COLOR` -- expected: `GATE PASS`.
+
+Live (not-applicable: live checks off):
+- Strona z polem w shadow DOM (np. `reddit.com`) jako kafelek na UM760, w Edge z oknem: ustaw fokus na polu szukania; klawiatura ma się otworzyć sama, a przejście z innego pola nie może jej zamknąć. `not-applicable`, powód `live checks off`; sprawdza to akceptacja epiki.
+- Pole wyszukiwania Netflixa na UM760 (`tools/check-osk-netflix.ps1`): klawiatura otwiera się i zamyka jak dotąd. `not-applicable`, powód `live checks off`; dowodem są testy `text-focus` Netflixa i L3 na fixture'ach.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu na ALDER (płyta `B760 Pro RS/D4`), 2026-12-27, baza `bc39de1c8f4b622cd9bf3cfb5b19b4adf13af0da`. Plan spełnia standard gotowości. Kod produktu się nie zmienił.
