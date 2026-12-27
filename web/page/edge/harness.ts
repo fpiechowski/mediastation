@@ -226,7 +226,8 @@ export const SITE_ORIGIN = 'https://site.l3.invalid';
 export const EXIT_AFTER_CLOSE_MS = 2_000;
 /**
  * How long a call of the channel of an opened window that ended with `cdp closed` waits for `Target.targetDestroyed` of that window
- * (backlog-66). Under the limit of `settle`; only a real error pays the whole wait. Not measured: it has room for a loaded runner.
+ * (backlog-66). Under the default limit of `settle` (`loadTimeoutMs`): with a smaller one, `settle` ends first. Only a real error pays
+ * the whole wait. The value is not measured: it has room for a loaded runner.
  */
 const GONE_AFTER_CLOSE_MS = 5_000;
 // The stages of a navigation before the commit (the others name the command of the answer to the document).

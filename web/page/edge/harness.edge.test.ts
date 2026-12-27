@@ -450,8 +450,6 @@ interface StandInPlan {
   silent?: string;
   /** How far `Page.navigate` goes: no event, the request of the document (with its answer or not), also the commit, or its own answer with no load. */
   navigation?: Reached;
-  /** `Fetch.fulfillRequest` is answered with an error. */
-  refuse?: boolean;
   /** A command that is answered with an error, on each channel. */
   errorOn?: string;
   /** `spawn` gives no pid and no port file, and the child emits `error`. */
@@ -544,7 +542,6 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
         if (plan.navigation !== undefined && plan.navigation !== 'nothing') this.receive({ method: 'Fetch.requestPaused', params: { requestId: 'document', resourceType: 'Document', request: { url: params.url } } });
         return;
       }
-      if (method === 'Fetch.fulfillRequest' && plan.refuse === true) return this.receive({ id, error: { message: 'refused by the stand-in' } });
       const results: Record<string, object> = {
         'Browser.getVersion': { product: `Edg/${STAND_IN_VERSION}` },
         'Page.addScriptToEvaluateOnNewDocument': { identifier: '1' },
@@ -637,7 +634,7 @@ const STOPS: Array<[string, StandInPlan, string]> = [
   ['before the answer to Fetch.fulfillRequest', { navigation: 'request', silent: 'Fetch.fulfillRequest' }, 'no answer to Fetch.fulfillRequest'],
   ['before the commit', { navigation: 'answered' }, 'no commit (Page.frameNavigated)'],
   ['after the commit', { navigation: 'committed' }, 'committed, no answer to Page.navigate'],
-  ['at an error answer to Fetch.fulfillRequest', { navigation: 'request', refuse: true }, 'the answer to Fetch.fulfillRequest was an error'],
+  ['at an error answer to Fetch.fulfillRequest', { navigation: 'request', errorOn: 'Fetch.fulfillRequest' }, 'the answer to Fetch.fulfillRequest was an error'],
 ];
 
 const lostNavigation = (stage: string): RegExp => new RegExp(`^cdp timeout: Page\\.navigate; ${STAND_IN_FACTS}, alive, ${AFTER}; navigation: ${literal(stage)}, ${AFTER}$`);
