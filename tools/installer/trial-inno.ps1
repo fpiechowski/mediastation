@@ -106,12 +106,8 @@ function Get-MachineState {
     foreach ($folder in [Environment]::GetFolderPath('DesktopDirectory'), (Join-Path $env:LOCALAPPDATA 'Programs')) {
         foreach ($entry in @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue)) { [void]$state.Add("folder $($entry.FullName)") }
     }
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        foreach ($row in @(& schtasks.exe /query /fo csv /nh 2>$null)) { [void]$state.Add("task $(($row -split '","')[0].Trim('"'))") }
-    }
-    finally { $ErrorActionPreference = $previous }
+    $tasks = Invoke-Child 'schtasks' (Join-Path $env:SystemRoot 'System32\schtasks.exe') @('/query', '/fo', 'csv', '/nh') ([System.IO.Path]::GetTempPath()) -Capture
+    foreach ($row in $tasks.Out -split '\r?\n') { [void]$state.Add("task $(($row -split '","')[0].Trim('"'))") }
     return , $state
 }
 
@@ -217,6 +213,8 @@ function Invoke-TrialCycle {
 
     $arguments = @(Get-SilentArgument $folder $Code)
     if ($tick) { $arguments += '/tick=1' }
+    # AD-32: the codes 0 and 23 do not stop an uninstall that would stop on a failed mode.
+    if ($Code -eq 0 -or $Code -eq 23) { $arguments += '/abortonfail=1' }
     $uninstall = Invoke-Uninstall $Trial $arguments -Removes
     if ($uninstall.Code -ne 0) { throw "unins000.exe ended with exit code $($uninstall.Code)" }
 
@@ -225,7 +223,8 @@ function Invoke-TrialCycle {
 
     $case = if ($tick) { "form-ticked-$Code" } else { "form-empty-$Code" }
     $line = Get-ResultLine $folder 'uninstall-form'
-    Write-Check $case ($line.StartsWith("uninstall-form default=0 read=$tick visible=0 ")) "expected default=0 read=$tick visible=0, got '$line'"
+    $expected = "uninstall-form default=0 read=$tick visible=0 silent=1"
+    Write-Check $case ($line -eq $expected) "expected '$expected', got '$line'"
 
     $done = Get-ResultLine $folder 'uninstall-done'
     Write-Check "key-removed-$Code" ($done -eq 'uninstall-done' -and -not (Test-Path -LiteralPath $key)) "done line '$done', key present: $(Test-Path -LiteralPath $key)"

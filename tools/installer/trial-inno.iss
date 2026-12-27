@@ -86,10 +86,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Code: Integer;
 begin
   if CurUninstallStep = usUninstall then begin
-    // AD-32: with /abortonfail=1 a failed mode stops the uninstall here, before Inno removes a file or the entry.
-    if (RunStub('uninstall') <> 0) and (ExpandConstant('{param:abortonfail|0}') = '1') then begin
+    // AD-32: with /abortonfail=1 a code other than 0 and 23 stops the uninstall here, before Inno removes a file or the entry.
+    Code := RunStub('uninstall');
+    if (Code <> 0) and (Code <> 23) and (ExpandConstant('{param:abortonfail|0}') = '1') then begin
       Note('uninstall-abort');
       Abort;
     end;

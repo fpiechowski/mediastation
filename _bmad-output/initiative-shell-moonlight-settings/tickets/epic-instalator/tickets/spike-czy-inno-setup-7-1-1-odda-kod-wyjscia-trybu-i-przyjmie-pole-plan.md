@@ -3,14 +3,14 @@ title: 'Czy Inno Setup 7.1.1 odda kod wyjścia trybu i przyjmie pole wyboru przy
 type: chore
 ticket: '1'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '173f02d3259130b86c521403f59e30dad882530a'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -92,9 +92,64 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev, 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`), bez podagenta implementacji.
+
+**Pliki:** `tools/installer/inno.json`, `get-inno.ps1`, `trial-stub.cs`, `trial-inno.iss`, `trial-inno.ps1`; `tests/MediaStation.Core.Tests/InnoPinScriptTests.cs`; `## Notes` biletu 6.1.
+
+**Decyzje i niespodzianki:**
+
+- Dodatkowa próba z `Abort` (2026-12-27 (auto), Initiative Lead przez Ticket Lead; źródło: Winston, AD-32, gałąź `arch-15`, ee739ae3): szósty cykl `trial-inno.ps1`, parametr `/abortonfail=1`. Wynik pozytywny: `unins000.exe` kod 1, katalog, `unins000.exe`, `unins000.dat` i wpis zostają, `usDone` nie biegnie, drugie odinstalowanie z kodem 0 usuwa wszystko.
+- `trial-inno.ps1` szuka procesów jednym zapytaniem WMI (`Win32_Process`). Pierwsza wersja czytała `Path` z `Get-Process` dwa razy: proces, który kończył się w tym czasie, dawał błąd `null` (`6.1-dev-trial-1.log`), a bieg trwał ponad 2 min. Teraz trwa ok. 20 s.
+- W PowerShell rzutowanie `[string]` z pustego potoku daje `$null`, a nie `''`. `Get-ResultLine` zwraca `"$line"` (`6.1-dev-trial-5.log`, `-6.log`).
+- `get-inno.ps1` usuwa też `-Destination`, który sam utworzył, gdy rozpakowanie się nie uda. SHA-256 liczy przez .NET, bo `Get-FileHash` może nie załadować się w PowerShell 5.1 uruchomionym spod PowerShell 7.
+- Test `InnoPinScriptTests` kompiluje przez `csc.exe` (.NET Framework) mały program jako paczkę. Kontrola dodatnia: przy dobrej sumie program biegnie, więc brak znacznika przy złej sumie dowodzi, że plik nie biegł. Kompilator Inno i sieć nie są potrzebne.
+- Sprawdzenie, że próba widzi błąd (jednorazowo, `%TEMP%\mediastation-briefs\6.1-dev-mutation.ps1` na kopii `tools/installer`, `6.1-dev-trial-mutation.log`): zaślepka daje 5 zamiast 21, pole bez zaznaczenia w cyklu 23, błąd po instalacji w cyklu 22. Wynik: `FAIL install-exit-21`, `FAIL uninstall-exit-21`, `FAIL cycle-22`, `FAIL form-ticked-23`, `PASS clean`, kod 1; potem brak kluczy i folderów próby.
+
+**Co zostało na maszynie:** nic po próbie i po kompilatorze (brak klucza `InnoTrial` w `HKCU`, folderów `mediastation-inno-*` i ich procesów). Porównanie całej maszyny w biegach próby: 0 różnic. W `%TEMP%\mediastation-briefs` zostały pliki robocze sesji: wzór `6.1-plan-probe\src`, logi `6.1-dev-*.log` i skrypty `6.1-dev-mutation.ps1`, `6.1-dev-mutex.ps1`.
+
+**Linie dla innych biletów (przy scaleniu, `tickets.py note` odmawia):**
+
+- note 2: wpis „Aplikacje” po aktualizacji: --register i App nie zmieniają UninstallString ani QuietUninstallString, które zapisał instalator (6.1).
+- note 4: pole wyboru stoi w oknie Inno; przepis i pułapka drugiego pytania są w Notes biletu 6.1. Kompilator daje tools/installer/get-inno.ps1.
+- note 5: próba ma krok uninstall-window (6.1); czeka na koniec _unins.tmp, a nie na unins000.exe, i czyta kod trybu z logu.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 30 findings — high 0, medium 2, low 22, false 6, maybe-false 0
+- findings:
+  - `[low]` `[patch]` Przepis 6.4 odbiega od AD-32 na `master` (9e131e7e: `Abort` przy kodzie innym niż 0 i 23, exe nie do uruchomienia, `--result-file`) — AD-32 potwierdza; punkt 6 przepisu poprawiony i dodane zdanie, że przy różnicy liczy się AD-32.
+  - `[low]` `[patch]` Przepis nie chroni przed oknem przy `/VERYSILENT` — punkt 4 mówi teraz „nie z `/VERYSILENT`”; okno błędu przed `Abort` opisuje AD-32, do którego przepis odsyła.
+  - `[low]` `[patch]` Próba przerywa przy każdym kodzie różnym od 0, a AD-32 idzie dalej przy 23 — warunek w `trial-inno.iss` pomija 23; cykle 0 i 23 dostają `/abortonfail=1`.
+  - `[low]` `[patch]` `silent=` z formularza nie jest sprawdzane — próba porównuje całą linię z `silent=1`.
+  - `[low]` `[reject]` Plan nie ma jeszcze wyniku próby — dotyczy planu, nie kodu; `## Auto Run Result` go dostaje.
+  - `[low]` `[reject]` Plan ma nieaktualne części (pięć biegów, puste zadania, stary `Auto Run Result`) — dotyczy planu, nie kodu; Finalize je uzupełnia.
+  - `[low]` `[reject]` Nic nie usuwa `[ZAŁOŻENIA Inno]` z AD-32 — intencja zabrania zmian architektury; idzie pod `Open` handoffu.
+  - `[low]` `[patch]` Limit rozpakowania zabija tylko proces Setup, nie jego dziecko — `get-inno.ps1` zabija drzewo (`taskkill /T /F`) i czeka; test z pakietem, który wisi z dzieckiem.
+  - `[low]` `[reject]` Nieudane rozpakowanie zostawia pliki w istniejącym pustym folderze — nagłówek skryptu obiecuje usunąć tylko folder, który sam utworzył, a kolejny bieg nazywa folder; poprawka to nowa gałąź.
+  - `[low]` `[reject]` `-Destination` w repo nie jest odrzucany — trzeba by go tam podać celowo; próba używa `%TEMP%`; poprawka to nowa straż.
+  - `[low]` `[reject]` Pobieranie bez limitu całkowitego w PowerShell 7.4+ i różne budżety czasu — próba ma limit 120 s i sprząta folder roboczy; ręczny bieg przerywa się Ctrl+C; poprawka to gałąź na wersję.
+  - `[low]` `[reject]` Porównanie maszyny nie daje `FAIL` na obcy wpis — tak każe plan (inne sesje zmieniają maszynę); biegi pokazały 0 różnic i wypisują je jako `INFO`.
+  - `[medium]` `[patch]` Brak testów ścieżek błędu `get-inno.ps1` (kod paczki, brak `ISCC.exe`, sprzątanie) — nowe teorie `A_failed_unpack_is_an_error_and_leaves_no_destination` w obu powłokach; sprawdzeń pól pinu i pliku w miejscu folderu nie dodano (błąd i tak daje kod 1 z powodem).
+  - `[low]` `[patch]` (edge) Limit rozpakowania zostawia proces potomny — ta sama poprawka co wyżej.
+  - `[low]` `[reject]` (edge) Częściowe pliki w istniejącym pustym folderze — jak wyżej.
+  - `[low]` `[reject]` (edge) Zatrzymane pobieranie bez limitu — jak wyżej.
+  - `[low]` `[reject]` (edge) `-Destination` w repo — jak wyżej.
+  - `[false]` `[reject]` Pozostałość „MediaStation Inno trial” bez guid przejdzie sprawdzenie maszyny — `trial-inno.iss` nie ma `[Icons]` ani grupy w menu Start, a `DefaultDirName` leży w folderze próby.
+  - `[low]` `[patch]` `schtasks.exe` biegnie bez limitu 120 s — idzie teraz przez `Invoke-Child`.
+  - `[medium]` `[patch]` (verification gap) Żaden test nie wchodzi w nieudane rozpakowanie — te same nowe testy co wyżej.
+  - `[low]` `[patch]` (verification gap) `Kill()` kończy tylko proces paczki — ta sama poprawka drzewa procesów.
+  - `[low]` `[reject]` (intent) Pole sprawdzone bez pokazania okna — intencja zabrania okna; Notes nazywają to i dają kroku `uninstall-window` próby 6.5.
+  - `[low]` `[reject]` (intent) „Jedno pytanie” nie zostało zaobserwowane — intencja zabrania biegu `/SILENT`; ten sam krok 6.5.
+  - `[low]` `[patch]` (intent) Przepis mówi więcej, niż dowodzi próba — dodane zdanie, co potwierdza próba, a co dokumentacja i źródło.
+  - `[false]` `[reject]` (intent) `-PinFile` i `-PackageFile` uruchamiają plik lokalny — suma i tak musi się zgadzać z pinem, który podaje wywołujący; domyślny bieg używa `inno.json`.
+  - `[false]` `[reject]` (intent) Testy INV-8 nie pobierają — jedno sprawdzenie sumy stoi po obu gałęziach (pobranie i kopia), a sprawdzenie adresu przed nimi.
+  - `[false]` `[reject]` (intent) Nowe testy w bramce potrzebują `csc.exe` — plan wyłącza z bramki tylko testy z kompilatorem Inno i siecią.
+  - `[false]` `[reject]` (intent) Zaślepka nie dostaje `--unregister` — `Abort` zależy od kodu z `Exec`, nie od argumentów.
+  - `[false]` `[reject]` (intent) Linia note 2 nie jest sprawdzana próbą — to wymaganie dla biletu 6.2, nie twierdzenie o tym buildzie.
+  - `[low]` `[reject]` (intent) Surowe logi poza repo — plan zapisuje linie `PASS`.
 
 ## Design Notes
 

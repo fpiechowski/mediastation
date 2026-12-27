@@ -108,7 +108,9 @@ function Invoke-GetInno {
         $process = [System.Diagnostics.Process]::Start($start)
         try {
             if (-not $process.WaitForExit($UnpackLimitMs)) {
-                $process.Kill()
+                # The tree, not only the process: the Inno Setup file does its work in a child process.
+                & (Join-Path $env:SystemRoot 'System32\taskkill.exe') /T /F /PID $process.Id | Out-Null
+                [void]$process.WaitForExit(10000)
                 Stop-GetInno "the unpack did not end in $($UnpackLimitMs / 1000) s"
             }
             if ($process.ExitCode -ne 0) { Stop-GetInno "the unpack ended with exit code $($process.ExitCode)" }
