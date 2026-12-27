@@ -6793,7 +6793,7 @@ reason: NativeAppHost bierze pierwsze widoczne okno z AUMID wpisu. Gdy program p
 owner: backlog
 status: open
 
-### DW-NEW-remediacja-wk-1: stop strony WWW mówi o końcu, także gdy Edge nie skończył się w limicie
+### DW-634: stop strony WWW mówi o końcu, także gdy Edge nie skończył się w limicie
 origin: tickety naprawcze retro epic-wlasne-kafelki, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Browser/BrowserHost.Stop.cs` (`StopSessionAsync`, `StopCoreAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac.md`
