@@ -3,19 +3,40 @@ title: 'Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknię
 type: feature
 ticket: '65'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '4274c860e52b8937d31e17bf2a26782c6ac21343'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context: ['{project-root}/AGENTS.md', '{project-root}/_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md']
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Tekst AD-19 i AD-23 po scaleniu backlog-65 dalej mówi „do zbudowania” i opisuje bramę jako `unexpected-screen`.
+    evidence: |-
+      architecture-mediastation.md, punkt „Brama profili” i AD-19 „jedno kliknięcie na bramie profili”; właściciel tekstu: Winston (bmad-agent-architect).
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1505
+    severity: low
+  - summary: >-
+      Strona limitu po kliknięciu, która w czasie 30 s przekieruje poza listę, daje `profile-gate left-paths` zamiast `could-not-run limit`.
+    evidence: |-
+      `passGate` sprawdza naruszenie przed oceną ostatniego odczytu (kolejność z planu). Rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje. DW-NEW-backlog-65-1.
+    location: >-
+      tools/drift-probe-capture.mjs (passGate)
+    severity: medium (unverified)
+  - summary: >-
+      `/browse` po kliknięciu może dać dwa równe odczyty przed pojawieniem się kart, a wtedy krok `modal` kończy bieg z `no-card`.
+    evidence: |-
+      Dobry stan z AD-23 nie wymaga karty. Rozstrzyga pierwszy bieg z bramą na koncie. DW-NEW-backlog-65-2.
+    location: >-
+      tools/drift-probe-capture.mjs (passGate)
+    severity: medium (unverified)
 ---
 
 <intent-contract>
@@ -127,6 +148,39 @@ Tylko do odczytu:
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-27 — Review pass
+- verdicts: 29 findings — high 0, medium 4, low 20, false 3, maybe-false 2
+- findings:
+  - `[low]` `[reject]` Blind 1: po padniętych odczytach werdykt pochodzi z ostatniego dobrego odczytu — tak każe plan („po terminie oceniaj ostatni odczyt”); traci się tylko diagnoza, a naprawa to nowa gałąź.
+  - `[low]` `[patch]` Blind 2: linia `Update` w DW-544 nie mówi, że po kliknięciu `/browse` bez dwóch równych odczytów to twardy `other-page` — dopisane jedno zdanie do tej linii.
+  - `[false]` `[reject]` Blind 3: `violation.message` z pełną ścieżką trafia do wyjątku — `errorVerdict` przy naruszeniu zawsze daje `violationVerdict` z `shownPath`, więc tekst nie wychodzi z narzędzia; `cdp.violation` się nie zmienił.
+  - `[low]` `[reject]` Blind 4: `shownPath` nie zasłania nazwy bez cyfry, np. `/profiles/Testowy` — reguła maskowania pochodzi z ticketu (REQ-13) i AD-23; adresy Netflix z nazwą profilu nie są znane, a lista znanych słów zmienia tę regułę.
+  - `[medium]` `[patch]` Blind 5: żaden test biegu nie ma naruszenia w czasie metody — dodany test (grupa z Verification gap 2).
+  - `[low]` `[patch]` Blind 6: test kopii znaczników działa w jedną stronę, a komentarz mówi, że sprawdza zgodność — poprawiony komentarz.
+  - `[low]` `[reject]` Blind 7: L3 emuluje skalę 1,5 i nie przewija bramy — tak każe plan; przewinięta brama daje bezpieczną odmowę `moved` i jest w Ryzykach.
+  - `[low]` `[reject]` Blind 8: brama może się zmienić w czasie 8 s — kolejność zapisu i czekania oraz odmowa metody pochodzą z AD-23; brama nie znika sama.
+  - `[low]` `[patch]` Blind 9: `#clickCommand` ma dwa nieużywane parametry — usunięte.
+  - `[low]` `[patch]` Blind 10: komentarz `captureOrder` jest nieaktualny — poprawiony.
+  - `[low]` `[defer]` Blind 11: tekst AD-19 i AD-23 po scaleniu dalej mówi „do zbudowania” — architektura należy do Winstona, poza zakresem ticketu.
+  - `[maybe-false]` `[defer]` Edge 1: strona limitu po kliknięciu, a potem przekierowanie poza listę w czasie 30 s daje `left-paths` zamiast `limit` — kolejność „najpierw naruszenie” każe plan; rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje (DW-NEW-backlog-65-1, średnia, niezweryfikowane).
+  - `[maybe-false]` `[defer]` Edge 2: szkielet `/browse` z `nav-home` bez kart może dać dwa równe odczyty i potem `no-card` — dobry stan z AD-23 nie wymaga karty; rozstrzyga pierwszy bieg z bramą na koncie (DW-NEW-backlog-65-2, średnia, niezweryfikowane).
+  - `[low]` `[reject]` Edge 3: po śmierci Edge pętla czyta do terminu i ocenia stary odczyt — ta sama przyczyna co Blind 1; czekanie ma limit.
+  - `[low]` `[reject]` Edge 4: `/es-419/login` po kliknięciu to `left-paths`, nie `no-session` — wzorzec przedrostka jest starszy niż ta zmiana (`drift-probe-screens.mjs`), konto użytkownika nie ma `es-419`.
+  - `[low]` `[reject]` Edge 5: drugi `load` w czasie 8 s skraca odstęp — przeładowanie bramy nie jest pokazane, a metoda sprawdza cel dwa razy.
+  - `[low]` `[reject]` Edge 6: nazwa bez cyfry w ścieżce — jak Blind 4.
+  - `[medium]` `[patch]` Verification gap 1: `moved` sprawdzone tylko przy ruchu w prawo — dodane przesunięcia o -2 px w x i o ±2 px w y.
+  - `[medium]` `[patch]` Verification gap 2: brak testu biegu, w którym strona wychodzi poza listę przed odrzuceniem metody — dodany test z `/account/abc123` i z `/pl/login`.
+  - `[medium]` `[patch]` Verification gap 3: limit 15 s poleceń odczytu metody nie ma testu — dodany test z zegarem testu dla trzech poleceń.
+  - `[low]` `[patch]` Verification gap 4: brak testu strony członka ze znacznikiem bramy — dodany test biegu.
+  - `[low]` `[reject]` Intent a: żaden test nie łączy biegu z prawdziwym Edge ani nie woła metody w `account-read` w Edge — plan definiuje L3 jako test metody, a żywy bieg jest zakazany.
+  - `[low]` `[patch]` Intent b: na starym kodzie L3 daje `TypeError`, a nie czerwoną asercję — dodana asercja `typeof` przed wywołaniem.
+  - `[low]` `[reject]` Intent c: nazwa w ścieżce — jak Blind 4.
+  - `[low]` `[reject]` Intent d: żaden test nie podaje `probe.ps1` wyniku `profile-gate` — plik jest poza listą zmian; z lektury `probe.ps1:187` i `:215` przedrostek `evidence` się zgadza.
+  - `[false]` `[reject]` Intent e1: nowe maskowanie zmienia też `detail` zwykłego `left-allowed-paths` — tego wymaga REQ-13.
+  - `[false]` `[reject]` Intent e2: strona błędu Edge po kliknięciu to `left-paths` — plan mówi: każdy adres poza logowaniem daje `left-paths`.
+  - `[false]` `[reject]` Intent e3: bez udanego odczytu nie ma pliku `unexpected-browse.html` — nie ma HTML do zapisania.
+  - `[low]` `[reject]` Intent e4: import z `?` daje drugi licznik w tym samym procesie — licznik to stan modułu (intencja), a test źródeł pilnuje importów.
 
 ## Design Notes
 
