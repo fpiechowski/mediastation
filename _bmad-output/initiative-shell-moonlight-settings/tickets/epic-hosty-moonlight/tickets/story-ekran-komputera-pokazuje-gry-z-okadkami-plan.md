@@ -1,0 +1,251 @@
+---
+title: 'Ekran komputera pokazuje gry z okładkami'
+type: feature
+ticket: '4'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
+  - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E03-REQ-02, E03-REQ-07, E03-REQ-08, E03-REQ-09, E03-REQ-04, E03-REQ-23, OKR-2, INV-1, INV-4, INV-8
+
+**Problem:** OK na kafelku komputera nic nie robi. Użytkownik wybiera grę w oknie Moonlight, którego pilot nie prowadzi dobrze.
+
+**Approach:** OK na kafelku otwiera ekran komputera z siatką okładek. Nowy komunikat `moonlight` niesie komputery, ich stan i gry. Port katalogu czyta gry i zapisuje okładki w `data\images\`. Ekran wchodzi do drogi odczytu z biletu 3.2. Produkcja nie ma jeszcze czytnika gier, więc całość działa na sztucznym katalogu.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-1, INV-4 i INV-8. Obowiązują AD-4, AD-14, AD-16, AD-24, AD-25, AD-26, AD-29 i AD-30.
+- Czas i korelacja należą do Core. Shell dostaje jeden zegar do reguły 500 ms jako parametr.
+- Pole z obrazkiem to `ImageRef` albo jawne `null`. Na dysku stoi sama nazwa pliku. App nie usuwa pliku z `data\images\`.
+- Nazwa komputera, tytuł gry, adres i klucz nie trafiają do logu, do `ToString()` ani do fixture'ów. Testy mają zmyślone nazwy `TEST-PC-<n>`.
+- W plikach wspólnych z biletem 2.7 są tylko dopisane linie: `Orchestrator.Preferences`, `.Programs`, `.Settings`, Core `Config`, `ProgramMessages`, `AvailabilityPort`, `HostSession`, `ProcessAppHost`, `Hosts/Native/*`, `Hosts/Programs/*`, `Platform/Window`, `CompositionRoot`. Bilet 2.7 scala się pierwszy, a konflikt rozwiązuje 3.4.
+- Teksty pochodzą ze słowników `pl` i `en`.
+
+**Never:**
+- Start gry, pasek sesji, pole działającej gry w `moonlight` i `gameResult`: 3.6. Rozłączenie i koniec gry: 3.7.
+- Sekcja Moonlight, `refreshHosts` bez `hostId`, odczyt magazynu po powrocie przez Home, brak Moonlight i stary Moonlight: 3.8.
+- Przypięcie, menu okładki i podpowiedź o przypinaniu: 3.9.
+- Czytnik magazynu: 3.10. Czytnik `list --csv` i prawdziwe okładki: 3.11. Reguła jednego klienta: 3.12.
+- Zmiana w `Hosts/Moonlight/`, `apps.json`, `input.json`, `settings.json` i w danych Moonlight.
+- Druga kopia kodu zapisu obrazka, timer w Shell, który pyta komputery, i zmiana architektury poza dopiskiem o zbudowaniu.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E03-REQ-07 | Otwarcie i powrót | OK na `host-…`, potem Wstecz | `viewChanged{computer, hostId}`; powrót na ten kafelek i `viewChanged{home, game}` | Komputera nie ma w `moonlight`: OK nic nie robi |
+| E03-REQ-07 | Siatka | gra ukryta, gra bez okładki, tytuł ze znakiem U+200B | ukrytej nie ma; tytuł na gradiencie; tytuł bez tego znaku | Pusty tytuł po czyszczeniu: pusta nazwa, gra zostaje |
+| E03-REQ-07 | Gra znika z listy | fokus na tej grze | fokus na sąsiedniej okładce; OK i klik nic nie robią przez 500 ms | Lista jest pusta: tekst pustej listy |
+| E03-REQ-04 | Lista zapamiętana | otwarcie, odczyt trwa | siatka od razu i „Odświeżam listę…” | Odczyt nieudany: siatka zostaje, błąd stoi w linii |
+| E03-REQ-08 | Pierwszy odczyt | brak zapamiętanych gier | „Czytam listę gier…”, bez fokusu; potem siatka z fokusem na pierwszej okładce | Błąd: „Nie udało się wczytać gier” i dwa przyciski |
+| E03-REQ-08 | Wpis `114514` | odczyt daje ten wpis | `listDenied`; wpisu nie ma na ekranie ani w pamięci | Zapamiętane gry zostają |
+| E03-REQ-08 | Pusta lista | odczyt `ok` z zerem gier | tekst pustej listy; Wstecz i Home działają | — |
+| E03-REQ-08 | Wyłączony, niesparowany | stan `off` albo `unpaired` przy otwarciu | komunikat stanu i jego przyciski, także gdy są zapamiętane gry | — |
+| E03-REQ-08 | Komputer odpowie | komunikat `off`, potem `on` | siatka z fokusem na pierwszej okładce, OK pominięte 500 ms | Brak gier: najpierw „Czytam listę gier…” |
+| E03-REQ-08 | Komputer przestaje odpowiadać | otwarta siatka, potem `off` | zmienia się tylko linia; siatka i fokus zostają | — |
+| E03-REQ-08 | „Sprawdź ponownie” | brak zapytania; zapytanie w toku; dwa razy pod rząd | pytanie tylko do tego komputera; drugiego nie ma; „Sprawdzam…”, przyciski zostają | Nieznany `hostId` albo niewidoczny ekran: `IgnoredIntent` |
+| E03-REQ-02 | Runda na ekranie komputera | sztuczny czas | rundy w 0, 20 i 40 s; „Sprawdź ponownie” ich nie przesuwa | Wyjście, aplikacja na wierzchu i wygaszenie: brak rundy |
+| E03-REQ-09 | „Otwórz Moonlight” | kafelek całej aplikacji ukryty | start tego wpisu; Home i koniec okna wracają na ekran komputera | Stan `Failed`: restart wpisu. `Stopping`: `IgnoredIntent` |
+| E03-REQ-09 | Home bez tego okna | ekran komputera na wierzchu | ekran główny, fokus na kafelku komputera | Nowy `focusRequest` innej aplikacji też zamyka ekran |
+| E03-REQ-04 | Drugi odczyt tej samej listy | te same okładki; potem bez jednej gry | zero plików dodanych i usuniętych | Zapis nieudany: okładka `null` |
+| E03-REQ-07 | Okładka bez pliku | brak pliku przy starcie; plik znika później | `null`; potem tytuł na gradiencie i jedno żądanie na adres | Obrazek bez hosta albo z nieznanym hostem: Shell odrzuca komunikat |
+
+</intent-contract>
+
+## Code Map
+
+**Core**
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` -- warunek `ComputersShow`, `OnViewChanged`, `PlanMoonlight` (ostatnia część każdego kroku), `PlanRound`, klasa `Computer` (`Known`, `AskCmdId`, `Checking`, `Settled`, `Project()`). Tu wchodzą gry i `refreshHosts`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.cs` -- `Handle` (ok. linii 323) i `OrchestratorResult`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs` -- `OnLaunchApp`: kontrola ukrycia stoi przed resztą. Resztę wydziel do wspólnej metody. `Orchestrator.Stop.cs`, `OnStop(appId, restart: true)` -- wyjście z `Failed`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Home.cs` -- `OnAction` dodaje Home do `Actions`; `LeaveByBack` tworzy Action `home`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Failures.cs` -- `EnterNotRunning` i `EnterFailed` dają `FocusRequest(app.AppId)` przy końcu z pierwszego planu. Bez zmian.
+- `src/MediaStation.Core/Contracts/` -- `Action.cs`, `MoonlightMessages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` (`ExportSchemas`), `ImageRef.cs`; wzór komunikatu: `ProgramMessages.cs`.
+- `src/MediaStation.Core/Moonlight/MoonlightComputer.cs` -- `MoonlightGame(Id, Title)` i `MoonlightComputer`. `src/MediaStation.Core/Ports/Ports.cs:237` -- `IMoonlightCatalog`.
+- `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- użyj ponownie `tile.chip.computerOff`, `tile.chip.unpaired`, `tile.line.checking`, `tile.line.computerOn`, `tile.line.unpaired`.
+
+**App**
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- `Read` i `AskOneAsync` dają jedną odpowiedź w `finally`; `Remember`, `Same`, `_gate`, `_closing`, `_time`. `MoonlightCatalogFile.cs` -- pamięć, `schemaVersion` 1. `IMoonlightStoreReader.cs` -- wzór wymiennego czytnika.
+- `src/MediaStation.App/Hosts/Programs/ProgramImages.cs` (`Save`) i `ProgramRules.IconFile` (nazwa = SHA-256 treści) -- użyj, nie zmieniaj.
+- `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs:541-549` (publikacja), `CommandRouter.cs:218-225`; `src/MediaStation.App/Shell/ShellOutbox.cs`, `ShellBridge.cs:203` (odpowiedź na `ready`), `ShellMessageGate.cs`.
+- `src/MediaStation.App/CompositionRoot.cs:311-314` (pamięć przed pierwszym snapshotem), `:405-411` (pętla), `:553` (katalog). `DataPaths.Images`.
+
+**Shell i testy**
+- `web/shell/src/focus.ts` -- `applyAction` (gałąź `ok`, komentarz „ticket 3.4”), `applyFocusRequest`, `applySnapshot`, `viewOf`, `applyClick`. `settingsNav.ts` -- wzór czystego reducera. `App.tsx` -- `connectBridge` i efekt `viewChanged`. `bridge.ts` -- strażniki i `IntentPayloads`.
+- `web/shell/src/useImage.ts` i `tileView.ts` (`imageUrl`) -- adres i pamięć nieudanych adresów; bez zmian. `layout.ts`, `tokens.css` (`.page-status`, `--apps-top`), `Placeholder.tsx`, `Header.tsx`.
+- `web/page/edge/shell-steps.ts` (`open` z `images`), `shell-programs.edge.test.ts` (PNG w teście, host `images`, CSP), `shell-computers.edge.test.ts` (test mówi dziś, że OK nic nie wysyła: zmień).
+- `tests/MediaStation.Core.Tests/` -- `OrchestratorMoonlightTests`, `MoonlightCatalogTests`, `MoonlightPrivacyTests`, `CoreMessageContractTests`, `CommandRouterTests`, `ShellMessageGateTests`, `ShellOutboxTests`, `ShellSettingsBridgeTests`, `OrchestratorLoopTests`, `CompositionRootStartupOrderTests`, `OrchestratorTestSupport`.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.Core/Moonlight/MoonlightComputer.cs` -- dodaj do `MoonlightGame` pola `Hidden = false` i `Cover = null` (sama nazwa pliku) -- stara pamięć dalej się czyta.
+- [ ] `src/MediaStation.Core/Moonlight/MoonlightGameList.cs` (nowy) -- czyste reguły: stała id `114514`, odrzucenie wpisu i znak odmowy, usunięcie powtórzonych id, czyszczenie tytułu (kategorie Cf, Cc, Zl, Zp, potem `Trim`) -- jedno miejsce dla odczytu, ekranu i kafelka.
+- [ ] `src/MediaStation.Core/Contracts/MoonlightMessages.cs`, `Action.cs`, nowy `ShellMoonlight.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs` -- dodaj kontrakty z Design Notes, ich eksport i zastrzeżoną nazwę `moonlight` -- AD-16.
+- [ ] `src/MediaStation.Core/Ports/Ports.cs` -- dodaj `IMoonlightCatalog.ReadGames(ReadMoonlightGames)` -- Core nie zna sposobu odczytu.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs`, `Orchestrator.cs` -- rozszerz warunek o widok `computer`; dodaj odczyt gier, `refreshHosts` i projekcję `moonlight` -- reguły w Design Notes.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Home.cs` -- dodaj `openMoonlight` i `fromAppId` -- AD-26, „Home i powrót do miejsca startu”.
+- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` i `MoonlightCovers.cs` (nowe), `MoonlightCatalog.cs`, `MoonlightCatalogFile.cs` -- odczyt gier z terminem 30 s, zapis okładek przez `ProgramImages.Save`, scalenie z pamięcią, wpisy logu.
+- [ ] `src/MediaStation.App/Orchestrator/OrchestratorLoop.cs`, `CommandRouter.cs`, `Shell/ShellOutbox.cs`, `ShellBridge.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- droga komend, Intentów i `moonlight`; czytnik gier w produkcji to `null`.
+- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes.
+- [ ] `web/shell/src/computerNav.ts` (nowy), `focus.ts`, `bridge.ts`, `App.tsx` -- reducer ekranu, strażnik `moonlight`, Intenty i `viewChanged` z `hostId`.
+- [ ] `web/shell/src/ComputerScreen.tsx` (nowy), `layout.ts`, `tokens.css` -- nagłówek, linia stanu, siatka i komunikaty według DESIGN `cover-tile`, `cover-grid`, `page-status`.
+- [ ] `tests/MediaStation.Core.Tests/OrchestratorMoonlightTests.cs` -- uruchom testy drogi odczytu dla obu widoków (`[Theory]`) -- ten sam dowód co dla zakładki Game.
+- [ ] `tests/MediaStation.Core.Tests/OrchestratorComputerScreenTests.cs`, `MoonlightGameListTests.cs`, `MoonlightCatalogGamesTests.cs` (nowe) -- wiersze matrycy dla Core i App; testy App na folderze tymczasowym.
+- [ ] `tests/MediaStation.Core.Tests/` -- uzupełnij testy kontraktów, prywatności, bramki, routera, pętli, outboxa, mostu i startu wymienione w Code Map.
+- [ ] `web/shell/src/computerNav.test.ts`, `ComputerScreen.test.tsx` (nowe), `focus.test.ts`, `bridge.test.ts`, `App.test.tsx`, `layout.test.ts` -- wiersze matrycy dla Shell.
+- [ ] `web/page/edge/shell-computer-screen.edge.test.ts` (nowy), `shell-computers.edge.test.ts` -- L3 w `pl` i `en`, w trzech skalach, z CSP; zrzuty w `artifacts/l3-computer-screen/`.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.4, <data> (auto)]` przy zbudowanych punktach AD-26, AD-29 i AD-30, z nazwą części, która zostaje dla 3.6, 3.8 i 3.9.
+
+**Acceptance Criteria:**
+- E03-REQ-07: WHEN użytkownik naciśnie OK na kafelku komputera, the system shall pokazać ekran z nazwą tego komputera.
+- E03-REQ-07: WHEN użytkownik naciśnie Wstecz na tym ekranie, the system shall pokazać zakładkę Game z fokusem na kafelku tego komputera.
+- E03-REQ-07: WHEN ekran komputera się otworzy, the system shall poprosić katalog o gry tylko tego komputera i tylko raz.
+- E03-REQ-07: WHILE ekran pokazuje siatkę, the system shall trzymać kolejność gier z katalogu.
+- E03-REQ-02: WHILE ekran komputera jest widoczny, the system shall pytać komputery w tym samym rytmie co na zakładce Game.
+- E03-REQ-02: WHEN użytkownik przejdzie z zakładki Game na ekran komputera przed upływem 20 s, the system shall zachować termin następnej rundy.
+- E03-REQ-08: WHILE lista gier jest w stanie błędu albo odmowy bez zapamiętanych gier, the system shall pokazywać [Spróbuj ponownie] z fokusem i [Otwórz Moonlight].
+- E03-REQ-08: WHEN użytkownik wybierze [Spróbuj ponownie], the system shall przeczytać gry jeszcze raz.
+- E03-REQ-09: IF kafelek całej aplikacji jest ukryty, THEN the system shall zostawić go ukrytym po starcie okna Moonlight.
+- E03-REQ-04: WHEN katalog zapisze nowe pliki okładek, the system shall dodać do logu jeden wpis z ich liczbą i średnim rozmiarem w bajtach.
+- E03-REQ-04: IF wszystkie okładki są już na dysku, THEN the system shall nie dodać tego wpisu.
+- E03-REQ-23: WHILE Shell pracuje w skali 1, 1,5 albo 3, the system shall rysować okładkę 600×800 bez powiększania jej pikseli.
+- E03-REQ-23: WHILE język to `pl` albo `en`, the system shall pokazywać teksty ekranu bez obcięcia; tylko nazwa gry i tytuł na gradiencie mają wielokropek.
+- INV-4: IF gier nie da się przeczytać, THEN the system shall dać na tym ekranie drogę do okna Moonlight.
+- INV-1: WHEN katalog poda nową listę gier, the system shall pokazać ją bez restartu.
+- INV-8: IF katalog nie zna żadnego komputera, THEN the system shall nie wysłać `moonlight` i zostawić ekran główny bez zmian.
+- OKR-2: WHEN użytkownik otworzy ekran komputera z zapamiętaną listą, the system shall pokazać siatkę bez okna Moonlight.
+
+## Implementation Notes
+
+- note 6: Ekran komputera z 3.4 nie ma pola działającej gry w `moonlight`. OK na okładce nic nie robi. Miejsce paska sesji (96 px na `tabs-top`) jest puste. Bilet 3.6 dodaje te trzy rzeczy.
+- note 8: `refreshHosts` z 3.4 ma wymagane `hostId`. Bilet 3.8 robi z niego pole opcjonalne.
+- note 11: Czytnik gier implementuje `IMoonlightGamesReader`. Produkcja dostaje dziś `null`. Pomiar rozmiaru prawdziwych okładek należy do 3.11.
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje niżej mają datę 2026-12-27 i znak `(auto)`. Plan powstał na maszynie ALDER (`B760 Pro RS/D4`).
+
+**Kontrakty.**
+
+```
+moonlight     { rev, moonlightAppId: string|null, computers: [
+                { hostId, name, state: checking|on|off|unpaired,
+                  listState: none|reading|ready|failed|listDenied,
+                  games: [{ gameId, title, cover: ImageRef|null }] }] }
+viewChanged   { view: home|settings|computer, tab?, hostId? }
+refreshHosts  { hostId }          openMoonlight {}
+action        { …, fromAppId: string|null }
+ReadMoonlightGames(cmdId, hostId) -> dokładnie jeden
+MoonlightGamesRead(cmdId, hostId, status: ok|failed|denied|noReader, games)
+```
+
+- `moonlight` niesie cały stan. Outbox trzyma tylko ostatni. Kolejność wysyłki: snapshot, `settings`, `moonlight`, a potem reszta. Ta sama trójka idzie po `ready`.
+- Core składa `moonlight` na końcu `PlanMoonlight` i publikuje go tylko po zmianie treści. Przed pierwszym komputerem nie publikuje nic.
+- Core pomija w nim ukryte gry i czyści tytuły. W pamięci zostają surowy tytuł i ukryte gry: `stream` potrzebuje dokładnej nazwy, a ukryta gra też może działać. Kafelek komputera używa tej samej funkcji czyszczenia.
+- `fromAppId` to aplikacja, którą Home albo wyjście Wstecz zdjęło z `Foreground`. W każdym innym razie, także przy `Starting`, to `null`.
+
+**Kiedy Core czyta gry.** Komputer ma znak „gry do odczytu”. Ustawia go: `viewChanged` z nowym `hostId`; przejście widocznego komputera z `off` albo `unpaired` na `on`; `refreshHosts`, gdy `listState` to `failed` albo `listDenied`. Core wysyła odczyt, gdy warunek jest spełniony, komputer jest sparowany i nie jest `off`, a inny odczyt jego gier nie trwa. Przy `checking` wysyła go od razu. Gdy odczyt trwa, znak czeka na jego koniec. Wynik z obcym `cmdId` nic nie zmienia. `noReader` daje `ready`, gdy gry są znane, a inaczej `failed`.
+
+**`refreshHosts`.** Core ustawia `Checking`. Gdy `AskCmdId` to 0, pyta tylko ten komputer. `_roundStartedAt` i timer rundy się nie zmieniają. „Spróbuj ponownie” używa tego samego Intentu: AD-29 nie nazywa osobnego, a osobny powtórzyłby tę samą drogę.
+
+**`openMoonlight`.** Core bierze jedyny wpis z `MoonlightAppMode` i omija tylko kontrolę ukrycia. Dla `Failed` woła `OnStop(restart: true)`. Osobne `ProbeExisting` nie jest potrzebne, bo `StartApp` w `MoonlightHost` przejmuje żywego klienta.
+
+**Odczyt w App.** `IMoonlightGamesReader` zwraca wiersze: id, surowy tytuł, znak ukrycia i funkcję, która daje bajty okładki. Adapter kończy odczyt po 30 s (`WaitAsync` ze wstrzykniętym zegarem) i odpowiada w `finally`. Błąd jednej okładki daje jej `null`, a nie błąd listy.
+- `MoonlightCovers` sprawdza, czy plik o nazwie z `ProgramRules.IconFile` już jest, a potem woła `ProgramImages.Save`. Liczy tylko nowe pliki. `ProgramImages` się nie zmienia, więc 2.7 nie ma tu konfliktu.
+- Log: `info moonlightCoversSaved{ appId, count, averageBytes }` i `warn moonlightGamesReadFailed{ appId, reason }`. `reason` to `timeout` albo nazwa typu wyjątku.
+- Nazwa okładki idzie do Core tylko wtedy, gdy jest samą nazwą pliku i plik istnieje. Sprawdzenie działa po zapisie, przy starcie i przy odczycie magazynu. Pamięć zachowuje nazwę, więc plik, który wróci, znów działa.
+- Odczyt magazynu nie kasuje okładek. Niepusta lista gier z magazynu wygrywa i bierze okładki z pamięci po id. Pusta zostawia zapamiętane gry. Wpis `114514` nie wchodzi też z magazynu.
+- Zmiana pamięci i wysłanie faktu dzieją się pod `_gate`, więc stary fakt nie wyprzedzi nowego.
+
+**Reducer ekranu.** `FocusState.computer` to `null` albo stan ekranu: `hostId`, ciało, fokus (`gameId` albo przycisk), termin blokady OK i znak „ten ekran otworzył Moonlight”.
+- Ciało to siatka albo komunikat. Otwarta siatka nie zmienia się w komunikat stanu. Wyjątkiem jest pusta lista.
+- Bez gier `none` i `reading` dają „Czytam listę gier…”, chyba że stan to `off` albo `unpaired`.
+- Komunikat stanu zostaje, gdy stan to `checking`. „Czytam listę gier…” i błąd listy ustępują komunikatowi `off` albo `unpaired`.
+- Ruch fokusu, którego nie zrobił użytkownik, blokuje OK i klik na 500 ms. `App.tsx` podaje `performance.now()`.
+- Shell pamięta ostatnio wybraną grę każdego komputera do przeładowania strony.
+- Strzałki stają na brzegach siatki. W dół z pełnego rzędu na krótszy prowadzi na ostatnią okładkę. OK i długie OK na okładce nic nie robią.
+- Home z `fromAppId` równym `moonlightAppId` i nowy `focusRequest` na ten wpis zostawiają ekran, gdy ten ekran otworzył Moonlight. Każdy inny Home i `focusRequest` go zamyka.
+- Gdy komputer zniknie z `moonlight`, Shell wraca na zakładkę Game.
+- Shell nie woła `forgetFailedImages` po `moonlight`. Inaczej prosiłby drugi raz o ten sam adres.
+
+**Linia pod nazwą.** Z siatką obowiązuje pierwszy pasujący wiersz:
+
+| Warunek | Tekst |
+| --- | --- |
+| `listState` to `reading` i komputer nie jest `off` ani `unpaired` | Odświeżam listę… |
+| `checking` | Sprawdzam… |
+| `off` / `unpaired` | Wyłączony / Niesparowany |
+| `failed` / `listDenied` | Nie udało się wczytać gier / tekst braku zgody |
+| inaczej | Włączony · gry i aplikacje: N |
+
+Przy komunikacie linia mówi „Sprawdzam…” albo stan komputera.
+
+**Komunikaty.** EXPERIENCE ma pierwszeństwo przed makietą. Pierwsze zdanie jest nagłówkiem, a reszta tekstem pod nim.
+
+| Ciało | Tekst `pl` / `en` | Przyciski, pierwszy ma fokus |
+| --- | --- | --- |
+| `off` | Ten komputer nie odpowiada. Włącz go i sprawdź ponownie. / This computer is not answering. Turn it on and check again. | [Sprawdź ponownie / Check again] [Otwórz Moonlight / Open Moonlight] |
+| `unpaired` | Sparuj w oknie Moonlight. W Moonlight wybierz ten komputer. Moonlight pokaże PIN. Wpisz PIN na tamtym komputerze. / Pair it in the Moonlight window. Choose this computer in Moonlight. Moonlight shows a PIN. Type the PIN on that computer. | [Otwórz Moonlight] |
+| pierwszy odczyt | EXPERIENCE, „Lista gier” | brak fokusu |
+| błąd | Nie udało się wczytać gier / Could not load the games | [Spróbuj ponownie / Try again] [Otwórz Moonlight] |
+| brak zgody | EXPERIENCE, „Brak zgody na listę gier” | jak przy błędzie |
+| pusta | Ten komputer nie udostępnia żadnej gry. Dodaj ją na tamtym komputerze, w Sunshine albo Vibepollo. / This computer shares no games. Add one on that computer, in Sunshine or Vibepollo. | brak fokusu |
+
+**Układ.** Nazwa stoi na `bar-top`, linia na 116 px, siatka od `apps-top`: 6 kolumn 240×320, odstęp 48 i 40 px. Pas 96 px na `tabs-top` jest pusty i zarezerwowany. Nowa funkcja w `layout.ts` przesuwa siatkę tak, że wiersz z fokusem mieści się z nazwą w title-safe.
+
+**Ryzyka.**
+- Prawdziwe okładki i czas `list` sprawdzą dopiero 3.11 i odbiór na UM760.
+- Okno Moonlight z ukrytym kafelkiem po Home działa w tle bez kafelka. Użytkownik wraca do niego przez „Otwórz Moonlight”.
+- Nieudany start okna Moonlight nie daje tekstu na ekranie komputera, bo UX go nie ma. Ponowne „Otwórz Moonlight” startuje okno jeszcze raz.
+- Scalenie z 2.7 dotyka `CompositionRoot.cs`.
+
+## Verification
+
+Etap planu nie uruchomił żadnego testu ani budowania. Etap dev zapisuje cały output każdego pełnego przebiegu testów do `%TEMP%\mediastation-briefs\3.4-dev-test-<k>.log` i podaje w planie ścieżkę, kod wyjścia, commit i nazwy czerwonych testów.
+
+**Commands:**
+- `dotnet build MediaStation.slnx` -- expected: kod 0, bez nowych ostrzeżeń.
+- `dotnet test --filter "Category!=Desktop"` -- expected: kod 0.
+- W `web/`, w tej kolejności: `npm ci` (gdy brak `node_modules`), `npm run contracts`, `npm run typecheck`, `npm run build:shell`, `npm test`, `npm run test:edge` -- expected: kod 0; 30 lub więcej zrzutów w `artifacts/l3-computer-screen/` (`<język>-<ciało>-<skala>.png`; ciała: `grid`, `loading`, `off`, `failed`, `denied`).
+- `git diff --stat 0cff1566e137da99bf398d616bb818444f0d2d64 -- src/MediaStation.App/Hosts/Moonlight src/MediaStation.App/Hosts/Programs src/MediaStation.App/Hosts/Native config` -- expected: pusty wynik.
+- `git diff --numstat 0cff1566e137da99bf398d616bb818444f0d2d64 -- src/MediaStation.App/CompositionRoot.cs` -- expected: usunięte są tylko linie, do których wchodzi nowy argument.
+- `tools/run-gates.ps1 -Ref 3.4` w tle, limit co najmniej 60 min, bez `NO_COLOR` -- expected: ostatnia linia `GATE PASS`.
+
+**Live (not-applicable: live checks off):**
+- Na UM760 otwórz ekran prawdziwego komputera i porównaj kolejność i ukryte gry z oknem Moonlight (po 3.10 i 3.11).
+- Na UM760 odczytaj z logu `moonlightCoversSaved` liczbę i średni rozmiar okładek. Średnia ponad 2 MB zwraca decyzję „Bez sprzątania data\images” do Initiative Leada.
+- Na UM760 wybierz „Otwórz Moonlight”, naciśnij Home, wejdź jeszcze raz i zamknij okno. Oba razy ma wrócić ekran komputera.
+- Na UM760 wyłącz komputer przy otwartej siatce, a potem włącz go i wybierz „Sprawdź ponownie”.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+- Etap planu, ran on ALDER (`B760 Pro RS/D4`). Nie powstał kod, nie biegł żaden test ani budowanie.
+- Decyzje `(auto)` stoją w Design Notes. Dwie wypełniają lukę w dokumentach: „Spróbuj ponownie” używa `refreshHosts` z `hostId`, a instrukcja parowania powstała z tekstu podstrony „Dodaj komputer”.
