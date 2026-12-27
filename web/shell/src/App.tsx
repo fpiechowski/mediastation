@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
-import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { ConfigRecoveryAction, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { connectBridge, sendFocusIntent, sendIntent } from './bridge';
 import { ComputerScreen } from './ComputerScreen';
+import { applyConfigErrorAction, applyConfigErrorClick, type ConfigErrorStep } from './configErrorNav';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
 import { applyAction, applyClick, applyMoonlight, applySnapshot, initialFocusState, shownComputer, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
 import { Placeholder } from './Placeholder';
@@ -36,6 +37,16 @@ export function App() {
   const updateRef = useRef<ShellSnapshot['update']>(NO_UPDATE);
   const settingsRef = useRef<ShellSettings | null>(null);
   const shellOskRef = useRef(false);
+  // The config error screen has its own two buttons; the home logic never sees its Actions and clicks.
+  const snapshotRef = useRef<ShellSnapshot | null>(null);
+  const [errorFocus, setErrorFocus] = useState(0);
+  const errorFocusRef = useRef(0);
+
+  const runConfigError = useCallback((step: ConfigErrorStep) => {
+    errorFocusRef.current = step.focus;
+    setErrorFocus(step.focus);
+    if (step.intent) sendIntent('configRecovery', { action: step.intent });
+  }, []);
 
   const show = useCallback((state: FocusState) => {
     focusRef.current = state;
@@ -60,13 +71,21 @@ export function App() {
     () =>
       connectBridge(
         (next) => {
+          snapshotRef.current = next;
           appsRef.current = next.apps;
           updateRef.current = next.update;
           shellOskRef.current = next.shellOsk;
           show(applySnapshot(focusRef.current, next));
           setSnapshot(next);
         },
-        (action) => run(applyAction(focusRef.current, appsRef.current, action, updateRef.current, settingsRef.current, performance.now())),
+        (action) => {
+          const current = snapshotRef.current;
+          if (current?.screen === 'configError') {
+            runConfigError(applyConfigErrorAction(errorFocusRef.current, current.configRecovery, action));
+          } else {
+            run(applyAction(focusRef.current, appsRef.current, action, updateRef.current, settingsRef.current, performance.now()));
+          }
+        },
         (next) => {
           const previous = settingsRef.current;
           settingsRef.current = next;
@@ -82,7 +101,7 @@ export function App() {
         // No `forgetFailedImages` here: a cover without a file is asked once (AD-29).
         (moonlight) => show(applyMoonlight(focusRef.current, moonlight, appsRef.current, performance.now())),
       ),
-    [run, runSettings, show],
+    [run, runConfigError, runSettings, show],
   );
 
   // The host asks the computers of Moonlight only while they are on the screen (AD-29): the view goes once after the first snapshot and then at each change.
@@ -114,6 +133,11 @@ export function App() {
   const textSelect = useCallback(
     (text: FieldText) => show({ ...focusRef.current, settings: applyTextSelect(focusRef.current.settings, text) }),
     [show],
+  );
+
+  const clickConfigError = useCallback(
+    (action: ConfigRecoveryAction) => runConfigError(applyConfigErrorClick(errorFocusRef.current, snapshotRef.current, action)),
+    [runConfigError],
   );
 
   if (snapshot === null) {
@@ -161,7 +185,15 @@ export function App() {
         />
       );
     case 'configError':
-      return <ConfigErrorScreen errors={snapshot.configErrors} />;
+      return (
+        <ConfigErrorScreen
+          errors={snapshot.configErrors}
+          recovery={snapshot.configRecovery}
+          focus={errorFocus}
+          shellOsk={snapshot.shellOsk}
+          onClick={clickConfigError}
+        />
+      );
     default: {
       // Nowy ShellScreen bez przypadku tutaj nie skompiluje się (F16).
       const unreachable: never = snapshot.screen;

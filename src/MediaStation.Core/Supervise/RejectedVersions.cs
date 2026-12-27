@@ -9,7 +9,7 @@ namespace MediaStation.Core.Supervise;
 /// <summary>One entry of the list of rejected versions: a version that did not report readiness <see cref="FailedStarts"/> times in a row.</summary>
 public sealed record RejectedVersion(string Version, DateTimeOffset RejectedAt, string Reason, int FailedStarts);
 
-/// <summary>An entry that <see cref="RejectedVersions.ClearOnReady"/> removed, with the reason (<see cref="RejectedVersions.VersionReady"/> or <see cref="RejectedVersions.ConfigChanged"/>).</summary>
+/// <summary>An entry that <see cref="RejectedVersions.ClearOnReady"/> removed, with the reason (<see cref="RejectedVersions.VersionReady"/>, <see cref="RejectedVersions.ConfigRecovered"/> or <see cref="RejectedVersions.ConfigChanged"/>).</summary>
 public sealed record RemovedVersion(RejectedVersion Entry, string Reason);
 
 /// <summary>The result of <see cref="RejectedVersions.ClearOnReady"/>: the entries that stay and the entries that go.</summary>
@@ -37,6 +37,9 @@ public static class RejectedVersions
 
     /// <summary>The reason a <see cref="ClearOnReady"/> removed a <see cref="ConfigErrors"/> entry: a file of <c>config\</c> was written after the rejection.</summary>
     public const string ConfigChanged = "configChanged";
+
+    /// <summary>The reason a <see cref="ClearOnReady"/> removed a <see cref="ConfigErrors"/> entry: this readiness came after a repair on the config error screen (AD-17, DW-594).</summary>
+    public const string ConfigRecovered = "configRecovered";
 
     /// <summary>The list in the text, or the reason the text is not a list (<c>notJson</c>, <c>notAnObject</c>, <c>badSchemaVersion</c>, <c>badVersions</c>, <c>badEntry</c>).</summary>
     public static RequestParse<IReadOnlyList<RejectedVersion>> Parse(string text)
@@ -122,9 +125,10 @@ public static class RejectedVersions
 
     /// <summary>
     /// The list after a child of <paramref name="currentVersion"/> reported readiness (AD-17, ticket 14.4): (a) a <see cref="ConfigErrors"/> entry whose <c>RejectedAt</c> is earlier than
-    /// <paramref name="configWrittenAt"/> goes (the config changed since the rejection; <c>null</c> skips this rule), (b) the entry of the running version goes, in any case. Other entries stay.
+    /// <paramref name="configWrittenAt"/> goes (the config changed since the rejection; <c>null</c> skips this rule), (b) the entry of the running version goes, in any case,
+    /// (c) with <paramref name="configRecovered"/> (the first readiness after a restart from the config error screen) every <see cref="ConfigErrors"/> entry goes. Other entries stay.
     /// </summary>
-    public static ClearedList ClearOnReady(IReadOnlyList<RejectedVersion> list, string currentVersion, DateTimeOffset? configWrittenAt)
+    public static ClearedList ClearOnReady(IReadOnlyList<RejectedVersion> list, string currentVersion, DateTimeOffset? configWrittenAt, bool configRecovered = false)
     {
         ArgumentNullException.ThrowIfNull(list);
         ArgumentNullException.ThrowIfNull(currentVersion);
@@ -136,6 +140,10 @@ public static class RejectedVersions
             if (string.Equals(entry.Version, currentVersion, StringComparison.OrdinalIgnoreCase))
             {
                 removed.Add(new RemovedVersion(entry, VersionReady));
+            }
+            else if (configRecovered && entry.Reason == ConfigErrors)
+            {
+                removed.Add(new RemovedVersion(entry, ConfigRecovered));
             }
             else if (configWrittenAt is { } written && entry.Reason == ConfigErrors && entry.RejectedAt < written)
             {

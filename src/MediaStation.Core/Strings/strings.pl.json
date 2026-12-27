@@ -102,5 +102,11 @@
   "osk.delete": "Usuń",
   "osk.space": "Spacja",
   "osk.done": "Gotowe",
-  "osk.noField": "Tu nie ma pola do pisania. Gotowe zamyka klawiaturę."
+  "osk.noField": "Tu nie ma pola do pisania. Gotowe zamyka klawiaturę.",
+  "configError.title": "Coś nie gra w konfiguracji",
+  "configError.hint": "Popraw pliki w {folder} i uruchom MediaStation ponownie.",
+  "configError.restore": "Przywróć poprzednie ustawienia",
+  "configError.startOver": "Zacznij od nowa",
+  "configError.retry": "Spróbuj jeszcze raz",
+  "configError.restarting": "Uruchamiam się od nowa. Przez chwilę zobaczysz pulpit. Nic nie naciskaj."
 }

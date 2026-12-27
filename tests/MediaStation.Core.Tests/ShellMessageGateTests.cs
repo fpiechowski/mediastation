@@ -44,6 +44,28 @@ public class ShellMessageGateTests
         Assert.Equal("installUpdate", Rejected(Message("installUpdate", "{}"), "https://example.com/").Type);
     }
 
+    [Theory]
+    [InlineData("restore", ConfigRecoveryAction.Restore)]
+    [InlineData("startOver", ConfigRecoveryAction.StartOver)]
+    [InlineData("retry", ConfigRecoveryAction.Retry)]
+    public void Config_recovery_intent_carries_the_action(string action, ConfigRecoveryAction expected)
+    {
+        var accepted = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("configRecovery", $"{{\"action\":\"{action}\"}}"), Origin));
+
+        Assert.Equal(new ConfigRecovery(expected), accepted.Intent);
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("null")]
+    [InlineData("{\"action\":null}")]
+    [InlineData("{\"action\":\"reset\"}")]
+    [InlineData("{\"action\":0}")]
+    public void Bad_config_recovery_payload_is_rejected(string payload)
+    {
+        Assert.Equal("configRecovery", Rejected(Message("configRecovery", payload)).Type);
+    }
+
     [Fact]
     public void Launch_intent_carries_app_id()
     {

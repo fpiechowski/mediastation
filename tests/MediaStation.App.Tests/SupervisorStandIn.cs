@@ -1,6 +1,7 @@
 using System.IO;
 using System.Text;
 using MediaStation.App.Supervise;
+using MediaStation.Core.Cli;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
 
@@ -13,7 +14,8 @@ namespace MediaStation.App.Tests;
 /// initializer does not work here: the thread pool threads of the supervisor use types of this module, and they wait until the initializer ends. The supervisor role (no
 /// <see cref="SupervisedChild.EnvironmentVariable"/>) runs <see cref="SupervisorRun.RunAsync"/> with the ports of <see cref="SuperviseMode"/>, and
 /// starts its child with <see cref="SuperviseMode.ProcessChildLauncher"/>, the launcher of the product itself (ticket 5.9: no copy of its body).
-/// The child role (the variable of the supervisor is set) signals readiness like the real child and sleeps. Two differences from <see cref="SuperviseMode.Start"/>:
+/// The child role (the variable of the supervisor is set) signals readiness like the real child and sleeps. With <see cref="RestartOnceVariable"/> the first
+/// child instead signals a config error and ends with <see cref="ExitCode.RestartRequested"/>, as after a choice on the config error screen (AD-24). Two differences from <see cref="SuperviseMode.Start"/>:
 /// the end of the session is a <see cref="SessionEndLatch"/> that nothing sets (the real source makes a hidden window of <c>SystemEvents</c>), and there is
 /// no WPF application. Both roles log to JSON Lines files in the folder of the test.
 /// </summary>
@@ -21,6 +23,9 @@ internal static class SupervisorStandIn
 {
     /// <summary>The folder of the test. A process that has it set plays a role; the test sets it only in the environment of the supervisor it starts, never in its own.</summary>
     public const string FolderVariable = "MEDIASTATION_TEST_SUPERVISOR_STANDIN";
+
+    /// <summary>Set to any value: the first child of the folder ends with <see cref="ExitCode.RestartRequested"/>; the next one is ready.</summary>
+    public const string RestartOnceVariable = "MEDIASTATION_TEST_SUPERVISOR_RESTART_ONCE";
 
     public const string SupervisorLogFile = "supervisor.jsonl";
 
@@ -84,7 +89,16 @@ internal static class SupervisorStandIn
     {
         var log = new JsonLinesLog(TimeProvider.System, new FileSink(Path.Combine(folder, ChildLogFile)));
         var supervisorPid = SupervisedChild.SupervisorPid(Environment.GetEnvironmentVariable(SupervisedChild.EnvironmentVariable));
-        new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log).Signal();
+        var signal = new ReadinessSignal(supervisorPid, ReadinessSignal.OpenNamedEvent, log);
+        var restarted = Path.Combine(folder, "restarted");
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable(RestartOnceVariable)) && !File.Exists(restarted))
+        {
+            File.WriteAllText(restarted, string.Empty);
+            signal.SignalConfigBlocked();
+            return (int)ExitCode.RestartRequested;
+        }
+
+        signal.Signal();
         Thread.Sleep(Guard);
         return 0;
     }

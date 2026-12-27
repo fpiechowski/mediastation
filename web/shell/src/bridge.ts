@@ -18,7 +18,16 @@ import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ComputerState, ImageHost, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { ConfigRecovery } from '../../contracts/generated/config-recovery';
+import type {
+  AppType,
+  ComputerState,
+  ConfigRecoveryAction,
+  ImageHost,
+  ShellSnapshot,
+  UnavailableReason,
+  UpdatePhase,
+} from '../../contracts/generated/shell-snapshot';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
@@ -116,6 +125,23 @@ function isUpdateSnapshot(value: unknown): boolean {
   );
 }
 
+const LANGUAGE_IDS: Record<SettingsLanguage, true> = { pl: true, en: true };
+const RECOVERY_ACTIONS: Record<ConfigRecoveryAction, true> = { restore: true, startOver: true, retry: true };
+
+function isConfigRecovery(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const recovery = value as Record<string, unknown>;
+  return (
+    typeof recovery.language === 'string' &&
+    Object.hasOwn(LANGUAGE_IDS, recovery.language) &&
+    typeof recovery.folder === 'string' &&
+    typeof recovery.firstAction === 'string' &&
+    Object.hasOwn(RECOVERY_ACTIONS, recovery.firstAction) &&
+    typeof recovery.restarting === 'boolean'
+  );
+}
+
 function isSnapshot(value: unknown): value is ShellSnapshot {
   if (typeof value !== 'object' || value === null) return false;
   const s = value as Record<string, unknown>;
@@ -129,7 +155,8 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     typeof s.shellOsk === 'boolean' &&
     typeof s.userName === 'string' &&
     typeof s.computersUnreadable === 'boolean' &&
-    isUpdateSnapshot(s.update)
+    isUpdateSnapshot(s.update) &&
+    isConfigRecovery(s.configRecovery)
   );
 }
 
@@ -333,6 +360,7 @@ type IntentPayloads = {
   viewChanged: ViewChanged;
   refreshHosts: RefreshHosts;
   openMoonlight: OpenMoonlight;
+  configRecovery: ConfigRecovery;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */

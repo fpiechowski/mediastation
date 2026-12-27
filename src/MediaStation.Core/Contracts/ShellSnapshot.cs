@@ -116,11 +116,35 @@ public sealed record UpdateSnapshot(bool Available, string? Version, UpdatePhase
     public static UpdateSnapshot None { get; } = new(false, null, UpdatePhase.Idle);
 }
 
+/// <summary>The actions of the config error screen (AD-24). The first button is <see cref="Restore"/> or <see cref="StartOver"/>, the second <see cref="Retry"/>.</summary>
+public enum ConfigRecoveryAction
+{
+    /// <summary>Each broken file gets the name <c>.broken-…</c> and its good copy from <c>last-good\</c> comes back.</summary>
+    Restore,
+
+    /// <summary>All four files get the name <c>.broken-…</c>; profiles and <c>data\</c> stay.</summary>
+    StartOver,
+
+    /// <summary>No file changes.</summary>
+    Retry,
+}
+
+/// <summary>
+/// The config error screen (AD-24, E04-REQ-13, E04-REQ-20): the language of its texts, the folder <c>config\</c> that the start reads, the first
+/// button and whether the restart waits, so the sentence stands in place of the buttons.
+/// </summary>
+public sealed record ConfigRecoverySnapshot(SettingsLanguage Language, string Folder, ConfigRecoveryAction FirstAction, bool Restarting)
+{
+    // The folder has the name of the Windows account, so it is in no ToString().
+    public override string ToString() => $"ConfigRecoverySnapshot {{ Language = {Language}, FirstAction = {FirstAction}, Restarting = {Restarting} }}";
+}
+
 /// <summary>
 /// Pełny snapshot widoku wysyłany z Core do Shell (AD-16). UI odrzuca snapshot ze starszym <see cref="Rev"/>.
 /// Kolejność pól jest kontraktem JSON i schematu. <see cref="ShellOsk"/> is <c>true</c> while the on-screen keyboard is open over the home screen
 /// (AD-8 "Klawiatura bez pola", ticket 8.25): the Shell then draws no focus, so only the keyboard has one. <see cref="Update"/> is the offer and the phase of the update (ticket 11.13). <see cref="UserName"/> is the name of the greeting (AD-24); empty means no name.
 /// <see cref="ComputersUnreadable"/> is <c>true</c> when the store of Moonlight cannot be read and no computer is known (AD-29).
+/// <see cref="ConfigRecovery"/> is set only on the config error screen (AD-24), from the first snapshot on.
 /// </summary>
 public sealed record ShellSnapshot(
     long Rev,
@@ -131,7 +155,8 @@ public sealed record ShellSnapshot(
     bool ShellOsk,
     UpdateSnapshot Update,
     string UserName,
-    bool ComputersUnreadable)
+    bool ComputersUnreadable,
+    ConfigRecoverySnapshot? ConfigRecovery)
 {
     // The typed texts are in no ToString() (E01-REQ-12).
     public override string ToString() =>

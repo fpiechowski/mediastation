@@ -63,6 +63,7 @@ export const snapshot = (rev: number, extra: object = {}) => ({
   update: { available: true, version: '1.4.0', phase: 'idle' },
   userName: 'Ola',
   computersUnreadable: false,
+  configRecovery: null,
   apps: APPS,
   ...extra,
 });

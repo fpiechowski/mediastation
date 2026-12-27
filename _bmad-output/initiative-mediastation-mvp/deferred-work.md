@@ -6251,7 +6251,8 @@ location: web/shell/src/ConfigErrorScreen.tsx
 severity: low
 reason: Użytkownik dostaje złą ścieżkę do naprawy. Ekran przebudowuje epika, która dodaje mu akcje (AD-24).
 owner: ticket 4.4
-status: open
+status: done 2026-12-27
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): snapshot ekranu błędu niesie prawdziwy folder `config\` (`configRecovery.folder`), a ekran pokazuje go we wskazówce (commit `38a8f2f3`). Testy: `ConfigRecoveryStartTests.The_first_snapshot_and_every_next_one_have_the_same_language_and_folder` i `web/page/edge/shell-config-error.edge.test.ts`.
 
 ### DW-574: Klucz `ratingPendingDays` jest walidowany, ale żaden kod go nie czyta.
 origin: research-shell-moonlight-settings, rozdział 11.2 (DW-NEW-recon-2); podział initiative-shell-moonlight-settings, 2026-12-24 (auto), Sofia, ran on ALDER
@@ -6428,8 +6429,9 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-usta
 severity: medium
 reason: `ConfigFolderStamp` liczy tylko czasy zapisu i utworzenia istniejących plików technicznych, więc usunięcie pliku nie zmienia znacznika. Przed ticketem 1.4 brak pliku był błędem, więc usunięcie niczego nie naprawiało. Od 1.4 brak pliku daje wartość wbudowaną: użytkownik naprawia config, usuwając zepsuty plik, a wersja odrzucona z powodu tego configu zostaje na liście do następnego zapisu pliku technicznego. Updater dalej proponuje wyższe wersje. Zmiana reguły to decyzja o AD-17 i AD-24.
 owner: ticket 4.4
-status: open
+status: done 2026-12-27
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D2).
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): po akcji na ekranie błędu proces kończy się kodem 19, a pierwsza gotowość potem usuwa wpisy `configErrors` z listy (`reason: configRecovered`), także po `retry` (commit `38a8f2f3`). Ręczna naprawa bez ekranu błędu działa jak przed biletem. Testy: `SupervisorRunTests.The_first_readiness_after_code_19_removes_the_config_errors_entries_of_other_versions` i `RejectedVersionsTests.ClearOnReady_after_a_repair_removes_every_config_errors_entry_and_keeps_not_ready`. Zachowanie pod prawdziwym supervisorem: `not-applicable`, `live checks off`.
 
 ### DW-595: `Start-FetchInterceptor` odrzuca stronę `edge://newtab/`, a przypadek 9a `check-browserhost-adopt.ps1` startuje go na tej stronie
 origin: Plan i Dev backlog-59, 2026-12-24 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6581,7 +6583,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: pełny `dotnet test --filter "Category!=Desktop"` na `07af0f54` dał jeden czerwony test z 7517: `the store did not get there in time` (czas testu 15 s; log `%TEMP%\mediastation-briefs\3.1-dev-test-2.log`). Bilet 3.1 nie zmienia kodu ani projektu tego testu. Test czeka na wątek sprzątacza najwyżej 10 s czasu zegarowego (`Patience`), a `TestWait.HangGuard` daje dla takiego czekania 30 s, żeby obciążona maszyna nie dawała czerwonego testu. Przyczyna jest wywnioskowana z kodu testu; obciążenia maszyny w tej chwili nikt nie mierzył. Naprawa: czekać przez `TestWait.Until`.
 owner: backlog
-status: open
+status: done 2026-12-27
+resolution: 2026-12-27 (auto), Dev 4.4, ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Sam krótki limit nie był przyczyną. Windows odmawia `File.Move` na plik, który test akurat czyta, także przy `FileShare.Delete`. Store czeka wtedy na następną próbę na swoim zegarze. Test dawał mu `FakeTimeProvider`, którego nikt nie przesuwał, więc wątek store'a stawał na stałe. Sonda (czytelnik trzyma plik 100 ms w chwili zapisu) dała czerwony test z tym samym komunikatem: 15 s przy limicie 10 s i 35 s po samym przejściu na `TestWait` (`7722ca9c`). Z zegarem systemowym sonda była zielona (18/18). Poprawki: `bf0e8454` (ticket 5.1, `WaitFor`), `7722ca9c` (pozostałe czekania na `TestWait.HangGuard`), `4978f6ed` (zegar store'a). Na `673a0666`: klasa 18/18, projekt `MediaStation.Core.Tests` 7446/7446. Czas 15 s czerwonych biegów z 3.1 i z bramki 4.4 zgadza się z tym mechanizmem (10 s limitu i 5 s zamykania store'a); to wniosek, bo tamte biegi nie zapisały stanu wątku.
 
 ### DW-611: odinstalowanie nie usuwa kontenera z kluczem klienta Moonlight
 origin: osobny przegląd 3.1, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6800,6 +6803,15 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlas
 severity: low (unverified)
 reason: po przekroczonym czasie zabicia BrowserHost zapisuje `processKillTimedOut`, a potem wysyła `ProcessExited` i `CommandCompleted`. Usunięcie albo ukrycie kafelka `web` lub `website` udaje się wtedy, choć Edge może dalej działać (E02-REQ-13 dla strony). Wniosek jest z kodu; nikt tego nie odtworzył. Ticket 2.12 obejmuje tylko NativeAppHost i MoonlightHost.
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-635: nieczytelny plik próby blokuje oba przyciski ekranu błędu configu bez słowa
+origin: niezależny przegląd 4.4, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/MediaStation.App/Config/ProbationReader.cs` i `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (`OnConfigRecovery`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-ekran-bedu-konfiguracji-naprawia-konfiguracje-jednym-przycis-plan.md`
+severity: low
+reason: Gdy `probation.json` jest niepoprawny, a config zepsuty, dziecko odrzuca każdą akcję z powodem `probationUnreadable`, także `retry`. Supervisor działa wtedy bez okresu próbnego i usuwa ten plik dopiero po gotowości, a ekran błędu gotowości nie daje. Stan trwa więc do ręcznej naprawy configu. Przyciski wyglądają na czynne, a powód jest tylko w logu (`intentIgnored`). To podwójna awaria, bo zapis pliku próby jest atomowy. Naprawa wymaga decyzji w AD-24: albo nieczytelny plik nie blokuje akcji ekranu błędu (tak samo rozumie go supervisor), albo snapshot niesie powód blokady i ekran go pokazuje.
 owner: backlog
 status: open
 
