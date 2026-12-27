@@ -334,7 +334,11 @@ internal static class CdpConnector
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
     private static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(2);
 
-    public static async Task<ICdpTransport?> ConnectAsync(int cdpPort, CancellationToken cancellationToken)
+    public static Task<ICdpTransport?> ConnectAsync(int cdpPort, CancellationToken cancellationToken) =>
+        ConnectAsync(cdpPort, website: false, cancellationToken);
+
+    /// <summary><see cref="ConnectAsync(int, CancellationToken)"/>, which for a website tile (<paramref name="website"/>) also skips <c>edge://</c> pages (AD-31).</summary>
+    public static async Task<ICdpTransport?> ConnectAsync(int cdpPort, bool website, CancellationToken cancellationToken)
     {
         using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false }) { Timeout = RequestTimeout };
         var listUri = CdpTargets.ListUri(cdpPort);
@@ -343,7 +347,7 @@ internal static class CdpConnector
             try
             {
                 var json = await http.GetStringAsync(listUri, cancellationToken).ConfigureAwait(false);
-                if (CdpTargets.PageWebSocketUrl(json, cdpPort) is { } ws)
+                if (CdpTargets.PageWebSocketUrl(json, cdpPort, website) is { } ws)
                 {
                     return await WebSocketCdpTransport.ConnectAsync(ws, cancellationToken).ConfigureAwait(false);
                 }
@@ -364,6 +368,25 @@ internal static class CdpConnector
         }
 
         return null;
+    }
+
+    /// <summary>One client for the repeated reads of <see cref="ListPagesAsync"/>, so its connection is used again.</summary>
+    private static readonly HttpClient ListClient = new(new SocketsHttpHandler { UseProxy = false }) { Timeout = RequestTimeout };
+
+    /// <summary>
+    /// One read of the page targets of a website tile (<see cref="CdpTargets.WebsitePages"/>); <c>null</c> when the read failed. Never throws.
+    /// </summary>
+    public static async Task<IReadOnlyList<Uri>?> ListPagesAsync(int cdpPort, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var json = await ListClient.GetStringAsync(CdpTargets.ListUri(cdpPort), cancellationToken).ConfigureAwait(false);
+            return CdpTargets.WebsitePages(json, cdpPort);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or IOException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

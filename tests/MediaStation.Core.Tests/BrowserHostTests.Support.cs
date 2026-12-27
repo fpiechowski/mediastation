@@ -70,8 +70,23 @@ public partial class BrowserHostTests
         private readonly ConcurrentQueue<KeyValuePair<int, string>> _commandLines = new();
         private readonly ConcurrentDictionary<int, bool> _windowless = new();
         private readonly ConcurrentQueue<int> _opened = new();
+        private readonly ConcurrentQueue<long> _closedWindows = new();
         private int _connectCalls;
+        private int _pageReads;
         private int _commandLineScans;
+
+        /// <summary>The page targets of a website tile per port; <c>null</c> is a read that failed. By default the one target of the main page.</summary>
+        public volatile Func<int, IReadOnlyList<Uri>?> Pages;
+
+        /// <summary>The browser windows of a process tree, the topmost first; <c>null</c> (also from the func) gives the one window of the harness.</summary>
+        public volatile Func<int, IReadOnlyList<long>?>? Windows;
+
+        /// <summary>The handles that got <c>WM_CLOSE</c>.</summary>
+        public IReadOnlyList<long> ClosedWindows => _closedWindows.ToArray();
+
+        public int PageReads => Volatile.Read(ref _pageReads);
+
+        public bool ConnectedWebsite { get; private set; }
 
         public Harness(
             Func<BrowserKind, string?>? resolve = null,
@@ -82,6 +97,7 @@ public partial class BrowserHostTests
             IBrowserProcessLauncher? launcher = null,
             IReadOnlyList<AppEntry>? apps = null)
         {
+            Pages = port => [new Uri($"ws://127.0.0.1:{port}/devtools/page/{FakeTransport.TargetId}")];
             Files[RuntimePath] = "(config) => {}";
             Files[WebsiteScriptPath] = "(config) => {}";
             Files[ManifestPath] = ManifestJson;
@@ -105,10 +121,11 @@ public partial class BrowserHostTests
                 launcher ?? Launcher,
                 // Każdy uruchomiony (i osierocony z oknem) proces ma własne okno: 4242 → 0x1234, 4243 → 0x1235…
                 findWindow ?? (pid => HasWindow(pid) ? Window with { Hwnd = Window.Hwnd + pid - Process.Id, Pid = pid } : null),
-                (port, token) =>
+                (port, website, token) =>
                 {
                     Interlocked.Increment(ref _connectCalls);
                     ConnectedPort = port;
+                    ConnectedWebsite = website;
                     return connect is null ? Task.FromResult<ICdpTransport?>(Transport) : connect(port, token);
                 },
                 (endpoint, token) =>
@@ -122,6 +139,18 @@ public partial class BrowserHostTests
                     }
 
                     return Task.FromResult<ICdpTransport?>(Reconnects.TryDequeue(out var next) ? next : null);
+                },
+                (port, token) =>
+                {
+                    Interlocked.Increment(ref _pageReads);
+                    return Task.FromResult(Pages(port));
+                },
+                pid => Windows?.Invoke(pid)
+                    ?? (HasWindow(pid) ? [Window.Hwnd + pid - Process.Id] : []),
+                hwnd =>
+                {
+                    _closedWindows.Enqueue(hwnd);
+                    return true;
                 },
                 path => Files.TryGetValue(path, out var text) ? text : null,
                 path =>
@@ -595,6 +624,12 @@ public partial class BrowserHostTests
         /// <summary>The result of <c>Page.getNavigationHistory</c>, read when the request is sent.</summary>
         public volatile string HistoryResult = "{\"currentIndex\":0,\"entries\":[]}";
 
+        /// <summary>The result of <c>Browser.getWindowForTarget</c>: by default the window 1 in full screen.</summary>
+        public volatile string WindowResult = "{\"windowId\":1,\"bounds\":{\"windowState\":\"fullscreen\"}}";
+
+        /// <summary>The method that closes the channel instead of an answer (a page that goes while it handles <c>Page.close</c>).</summary>
+        public volatile string? CloseMethod;
+
         /// <summary>Wynik <c>Browser.getVersion</c> (jak z Edge 156 na UM760).</summary>
         public volatile string VersionResult = "{\"protocolVersion\":\"1.3\",\"product\":\"Edg/" + CurrentVersion + "\",\"revision\":\"@x\",\"userAgent\":\"Mozilla/5.0\",\"jsVersion\":\"15.6\"}";
 
@@ -650,9 +685,15 @@ public partial class BrowserHostTests
                                     : "\"result\":" + (queued ?? EvaluateResult))
                                 : method == "Page.getNavigationHistory"
                                     ? "\"result\":" + HistoryResult
-                                    : "\"result\":{}";
+                                    : method == "Browser.getWindowForTarget"
+                                        ? "\"result\":" + WindowResult
+                                        : "\"result\":{}";
             var response = "{\"id\":" + id + "," + reply + "}";
-            if (method == "Runtime.evaluate" && Interlocked.Increment(ref _evaluates) == 1 && HoldFirstEvaluate)
+            if (method == CloseMethod)
+            {
+                Close();
+            }
+            else if (method == "Runtime.evaluate" && Interlocked.Increment(ref _evaluates) == 1 && HoldFirstEvaluate)
             {
                 Volatile.Write(ref _heldEvaluate, response);
             }

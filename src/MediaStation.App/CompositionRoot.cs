@@ -701,6 +701,9 @@ public static class CompositionRoot
             CdpConnector.ConnectAsync,
             // Port celu jest już sprawdzony przez BrowserHost (port aplikacji); konektor ponownie pilnuje loopbacku.
             (endpoint, token) => CdpConnector.ReconnectAsync(endpoint, endpoint.Port, token),
+            CdpConnector.ListPagesAsync,
+            BrowserPlatform.WindowLister(new Win32WindowApi()),
+            WindowClose.Post,
             BrowserPlatform.ReadFile,
             BrowserPreflight.ReadFileVersion,
             BrowserPreflight.IsProfileInUse,

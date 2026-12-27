@@ -19,8 +19,8 @@ public sealed partial class CdpMethodsTests
     public void The_website_list_is_the_one_of_AD_31() =>
         Assert.Equal(
             [
-                "Browser.getVersion", "Page.addScriptToEvaluateOnNewDocument", "Page.enable", "Page.getNavigationHistory", "Page.navigate",
-                "Page.navigateToHistoryEntry", "Runtime.addBinding",
+                "Browser.getVersion", "Browser.getWindowForTarget", "Browser.setWindowBounds", "Page.addScriptToEvaluateOnNewDocument",
+                "Page.close", "Page.enable", "Page.getNavigationHistory", "Page.navigate", "Page.navigateToHistoryEntry", "Runtime.addBinding",
             ],
             CdpMethods.Website.Order(StringComparer.Ordinal));
 

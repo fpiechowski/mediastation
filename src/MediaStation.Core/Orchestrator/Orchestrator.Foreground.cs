@@ -221,9 +221,17 @@ public sealed partial class Orchestrator
         ForegroundOwner.Shell => _apps.Exists(app => app.State == AppLifecycleState.Foreground),
         ForegroundOwner.App => observation.AppId is { } appId
             && _appsById.TryGetValue(appId, out var app)
-            && app.State == AppLifecycleState.Background,
+            && app.State == AppLifecycleState.Background
+            && !IsNewWebsiteWindow(app, observation.Hwnd),
         _ => false,
     };
+
+    /// <summary>
+    /// A window of a website tile that the host has not reported yet (AD-31). In the background it is not a switch from outside: the page opened it,
+    /// and the fact of the host, which comes after the settling, minimizes it (<see cref="OnWebsiteWindows"/>).
+    /// </summary>
+    private static bool IsNewWebsiteWindow(AppState app, long hwnd) =>
+        app.Type == AppType.Website && app.Hwnd is { } known && hwnd != known && !app.OtherHwnds.Contains(hwnd);
 
     /// <summary>
     /// Przełączenie z zewnątrz (AD-5): kroki okienne wykonał już użytkownik, więc bez <c>ShowShell</c>,
