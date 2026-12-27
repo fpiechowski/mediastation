@@ -55,6 +55,20 @@ deferred:
     location: >-
       .github/workflows/release.yml
     severity: medium
+  - summary: >-
+      DW-NEW-5.1-3: test katalogu Moonlight o czasie odpowiedzi jest czerwony pod obciążeniem.
+    evidence: |-
+      Trzy bramki etapu dev były czerwone tylko na tym teście (13,3 s, 6,1 s, 11,6 s przy limicie 5 s). Plan jest źródłem: Implementation Notes. DW-624 na master opisuje ten sam test.
+    location: >-
+      tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs:136
+    severity: medium
+  - summary: >-
+      DW-NEW-5.1-5: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba.
+    evidence: |-
+      GitHub pozwala na około 80 zapisów na minutę i 500 na godzinę. Skrypt wysyła zmienione pliki bez przerw i bez ponowień.
+    location: >-
+      tools/publish-release.ps1
+    severity: low
 ---
 
 <intent-contract>
@@ -335,6 +349,12 @@ Próba scalenia, ran on ALDER (płyta B760 Pro RS/D4). Commit scalenia: `fcc6b57
 - Czas: 2990 s, razem z czekaniem na mutex (suma kroków około 2386 s). Log: `%TEMP%\mediastation-briefs\5.1-dev-2-gate-1.log`.
 
 Dwa czerwone kroki z bramki przeglądu (`DW-610`, `DW-616`) w tym biegu przeszły. Live items: `not-applicable`, powód `live checks off`.
+
+### Liczby wcześniejszych bramek (Ticket Lead, 2026-12-27)
+
+- Bieg etapu dev na `b6eeada6`: kod 0, `GATE PASS`, czas `not recorded` (następny bieg nadpisał folder logów).
+- Biegi etapu dev 1–3 (`38dd2995`, `d127380d`, `a53563ca`): czerwone na `dotnet-test`; kod, ostatnia linia i czas `not recorded`.
+- Bieg przeglądu na `22550dc0`: kod 1, `GATE FAIL`, suma kroków 2346 s (log `5.1-review-gate-1.log`).
 
 ## Auto Run Result
 
