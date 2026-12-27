@@ -113,6 +113,31 @@ describe('the view that the Shell draws', () => {
     ]);
   });
 
+  it('sends only configRecovery while the config error screen covers an open computer screen', () => {
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
+    const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', computers } });
+    const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    moonlight(1);
+    press('down');
+    press('ok');
+    expect(container.querySelector('.computer')).not.toBeNull();
+
+    const recovery = { language: 'en', folder: 'C:/data/config', firstAction: 'restore', restarting: false };
+    const error = snapshot(2);
+    emit({ ...error, payload: { ...error.payload, screen: 'configError', apps: [], configRecovery: recovery } });
+    moonlight(2);
+    postMessage.mockClear();
+    press('ok');
+
+    expect(container.querySelector('.computer')).toBeNull();
+    expect(container.querySelector('.config-error')).not.toBeNull();
+    expect(sent()).toEqual([['configRecovery', { action: 'restore' }]]);
+  });
+
   it('keeps OK and click of the open screen waiting 500 ms after its message changes (AD-29)', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };

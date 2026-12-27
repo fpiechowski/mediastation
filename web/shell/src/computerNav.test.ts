@@ -258,7 +258,7 @@ describe('the Moonlight window (E03-REQ-09)', () => {
   const opened = () => key(press(open({ state: 'off' }), 'right'), 'ok').state;
   const home_ = (state: FocusState, fromAppId: string | null) => applyAction(state, apps, action('home', 'press', fromAppId)).state;
   const request = (state: FocusState, target: string) =>
-    applyFocusRequest(state, { rev: 2, screen: 'placeholder', configErrors: [], apps, focusRequest: { target, seq: 2 }, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: '', computersUnreadable: false });
+    applyFocusRequest(state, { rev: 2, screen: 'placeholder', configErrors: [], apps, focusRequest: { target, seq: 2 }, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: '', computersUnreadable: false, configRecovery: null });
 
   it('its Home and its end keep the screen that opened it', () => {
     expect(home_(opened(), WHOLE).computer).not.toBeNull();
