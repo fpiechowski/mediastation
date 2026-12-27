@@ -54,6 +54,7 @@ To serce drogi z pilota do gry.
 - **E03-REQ-14 — Pierwszeństwo komunikatu (UX-47):** WHILE `lastOutcome` ma `hostId` tego komputera i `outcome` `startFailed`, pasek shall pokazywać „Nie udało się połączyć z grą”, [Spróbuj ponownie] z fokusem startowym i [Otwórz Moonlight] zamiast „Działa: <gra>”.
 - **E03-REQ-14 — Inna gra w `lastOutcome` (UX-47):** WHILE `outcome` to `startFailed`, ostatnia odpowiedź komputera to `game` innej gry, a jej nazwa jest znana, Core shall podawać tę nazwę w `lastOutcome.otherGameTitle`; w każdym innym razie pole shall mieć `null`.
 - **E03-REQ-14 — Drugie zdanie (UX-47):** WHILE pasek pokazuje ten komunikat, a `lastOutcome.otherGameTitle` nie jest `null`, pasek shall mieć pod komunikatem „Na tym komputerze działa <gra>.” z tą nazwą.
+- **E03-REQ-14 — Długa nazwa (UX-47):** IF nazwa innej gry nie mieści się w drugim zdaniu, THEN pasek shall skrócić samą nazwę wielokropkiem i pokazać resztę zdania w całości.
 - **E03-REQ-14 — Koniec drugiego zdania (UX-47):** WHEN `lastOutcome.otherGameTitle` zmieni się na `null`, Shell shall usunąć tylko drugie zdanie, a komunikat, przyciski, fokus i miejsce siatki shall zostać bez zmian.
 - **E03-REQ-14 — Koniec `lastOutcome` (UX-47):** WHEN Core wysyła `StartApp` następnej gry, Core shall usunąć `lastOutcome`; prośba bez tego startu shall go zostawić bez zmian.
 

@@ -1,6 +1,6 @@
 # Wpisy epiki epic-hosty-moonlight. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-25 (auto), Sofia, ran on ALDER. Spike HTTPS przed sesją; tracer bullet: ticket 2.
-# Tickety 10 i 11 czekają na raport `tools/probe-moonlight.ps1` z UM760 (`unknown`).
+# Tickety 10 i 11: raport sondy z UM760 jest w folderze epiki (`um760-moonlight-probe-report.json`).
 # Ticket 3 to jedyna droga z kluczem klienta: porzucenie = tylko ten bilet; bilet 6 na niego nie czeka.
 
 [[entry]]
@@ -133,7 +133,7 @@ references = ["parent — _bmad-output/initiative-shell-moonlight-settings/ticke
 id = 8
 type = "story"
 title = "Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera"
-description = "W ustawieniach użytkownik widzi wersję Moonlight albo wskazuje go z listy programów, przechodzi do komputerów i otwiera okno Moonlight, żeby dodać nowy. Brak Moonlight i stara wersja mają jasny komunikat i link."
+description = "W ustawieniach użytkownik widzi wersję Moonlight albo wskazuje go z listy programów, przechodzi do komputerów i otwiera okno Moonlight, żeby dodać nowy. Brak Moonlight i stara wersja mają jasny komunikat i link, a nieudane otwarcie okna ma tekst (UX-49, DW-636)."
 verify = "Testy wykrywania na zapisanych danych, testy Orchestratora i L3 sekcji oraz stanów braku i starej wersji w obu językach. Stan w sekcji co 20 s i odczyt magazynu po powrocie przez Home."
 covers = ["E03-REQ-09", "E03-REQ-10", "E03-REQ-11", "E03-REQ-23"]
 okrs = ["OKR-1", "OKR-2"]
@@ -165,8 +165,8 @@ references = ["parent — _bmad-output/initiative-shell-moonlight-settings/ticke
 id = 10
 type = "story"
 title = "MediaStation czyta prawdziwe komputery z magazynu Moonlight"
-description = "Czytnik magazynu Moonlight daje prawdziwe komputery za portem katalogu, a raport sondy trafia do repo jako fixture bez danych osobowych. Bilet czeka na raport."
-verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Raport i próba użytkownika na UM760 sprawdzają chwilę zapisu nowego komputera w magazynie. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo. Best-effort na UM760: gra uruchomiona z UM760 i rozłączona daje chip „W grze”. Sam wpis `source: https` nie mówi, jaka była wartość."
+description = "Czytnik magazynu Moonlight daje prawdziwe komputery za portem katalogu, a fixture magazynu w kształcie z raportu sondy nie ma danych osobowych."
+verify = "Testy L1 czytnika na fixture z raportu, na magazynie nieczytelnym i na pustym; test logu i fixture bez nazw, adresów i kluczy. Próba użytkownika na UM760 sprawdza chwilę zapisu nowego komputera w magazynie. Gdy bilet 3.3 jest już zbudowany, best-effort na UM760: log ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo. Best-effort na UM760: gra uruchomiona z UM760 i rozłączona daje chip „W grze”. Sam wpis `source: https` nie mówi, jaka była wartość."
 covers = ["E03-REQ-19", "E03-REQ-03", "E03-REQ-05", "E03-REQ-06"]
 okrs = ["OKR-2"]
 invariants = ["INV-4", "INV-5", "INV-8"]
@@ -175,14 +175,13 @@ hitl = false
 risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”)", "instrukcja sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”)"]
-unknown = "Czy jest raport tools/probe-moonlight.ps1 z UM760 (uruchamia go tylko użytkownik) i jaki ma format magazynu Moonlight?"
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Nieczytelny magazyn”, „Pierwszy bilet”)", "raport sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json", "instrukcja sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-ustawienia-w-aplikacji/sonda-moonlight-um760.md", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Stan, gdy widać komputery”)"]
 
 [[entry]]
 id = 11
 type = "story"
 title = "Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta"
-description = "Parser CSV daje prawdziwe gry z `list`, a `list`, `stream` i `quit` dostają argument, który klient przyjmuje. Bilet czeka na raport sondy."
+description = "Parser CSV daje prawdziwe gry z `list` z okładkami z pamięci Moonlight, a `list`, `stream` i `quit` dostają uuid."
 verify = "Drugi odczyt nie dodaje ani nie usuwa pliku w `data\\images`; plan zapisuje średni rozmiar prawdziwych okładek albo to, że zmierzy go akceptacja na UM760. Testy L1 parsera na CSV z raportu i na fixture'ach obu hostów oraz test linii poleceń `list`, `stream` i `quit`."
 covers = ["E03-REQ-20", "E03-REQ-21"]
 okrs = ["OKR-2"]
@@ -192,5 +191,4 @@ hitl = false
 risk = "high"
 refine = true
 context = ["_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md"]
-references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Tolerancja CSV”, „Argument hosta”, AD-30)"]
-unknown = "Czy jest raport tools/probe-moonlight.ps1 z UM760 (uruchamia go tylko użytkownik) z wynikiem `list <host> --csv` i argumentem hosta?"
+references = ["parent — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/epic-hosty-moonlight.md, sekcja Requirements", "architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29 „Źródła”, „Tolerancja CSV”, „Argument hosta”, AD-30)", "raport sondy — _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json", "deferred work — _bmad-output/initiative-mediastation-mvp/deferred-work.md (DW-637, DW-638)"]
