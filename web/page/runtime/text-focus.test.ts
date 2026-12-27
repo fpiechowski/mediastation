@@ -405,6 +405,197 @@ describe('watchTextFocus: fakt', () => {
   });
 });
 
+/** A new host in `parent` with a shadow root that holds `html`. */
+function shadow(html: string, parent: ParentNode = document.body, mode: ShadowRootMode = 'open'): ShadowRoot {
+  const host = document.createElement('div');
+  parent.append(host);
+  const root = host.attachShadow({ mode });
+  root.innerHTML = html;
+  return root;
+}
+
+const inRoot = (root: ShadowRoot, selector: string): HTMLElement => root.querySelector<HTMLElement>(selector)!;
+
+/** A plain field and button, the same in an open shadow root, and the same again in a root inside it. */
+function shadowTree() {
+  const html = '<input type="text"><input type="search"><button></button>';
+  const outer = shadow(html);
+  const nested = shadow(html, outer);
+  const trio = (root: ShadowRoot) => ({ first: inRoot(root, 'input'), second: inRoot(root, 'input[type="search"]'), button: inRoot(root, 'button') });
+  return { plain: add('<input type="text">'), outside: add('<button></button>'), outer: trio(outer), nested: trio(nested) };
+}
+
+// Ticket 2.13 (DW-600): `window` sees the host of a shadow root instead of the field, and nothing of a focus change inside one root.
+describe('watchTextFocus: open shadow DOM', () => {
+  describe.each(['outer', 'nested'] as const)('%s root', (depth) => {
+    const tree = () => {
+      const all = shadowTree();
+      return { ...all[depth], plain: all.plain, outside: all.outside };
+    };
+
+    it('entry from the empty page is one true, and isFieldActive sees the field', () => {
+      const { send, watcher } = watch();
+      const { first } = tree();
+
+      first.focus();
+
+      expect(send.mock.calls).toEqual([[true]]);
+      expect(watcher.isFieldActive()).toBe(true);
+    });
+
+    it('field to field is one fact: plain and back, and inside the root', () => {
+      const { send } = watch();
+      const { first, second, plain } = tree();
+
+      for (const field of [plain, first, plain, first, second, first]) field.focus();
+
+      expect(send.mock.calls).toEqual([[true]]);
+    });
+
+    it('from a field to a button inside the root and back', () => {
+      const { send, watcher } = watch();
+      const { first, button } = tree();
+
+      first.focus();
+      button.focus();
+      expect(send.mock.calls).toEqual([[true], [false]]);
+      expect(watcher.isFieldActive()).toBe(false);
+
+      first.focus();
+      expect(send.mock.calls).toEqual([[true], [false], [true]]);
+    });
+
+    it('from a field of the root to a button of the page, and blur()', () => {
+      const { send } = watch();
+      const { first, outside } = tree();
+
+      first.focus();
+      outside.focus();
+      first.focus();
+      first.blur();
+
+      expect(send.mock.calls).toEqual([[true], [false], [true], [false]]);
+    });
+
+    it('from a plain field to a button of the root is one false', () => {
+      const { send } = watch();
+      const { button, plain } = tree();
+
+      plain.focus();
+      button.focus();
+
+      expect(send.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('a first focus on a button of the root, then a field', () => {
+      const { send } = watch();
+      const { first, button } = tree();
+
+      button.focus();
+      first.focus();
+
+      expect(send.mock.calls).toEqual([[true]]);
+    });
+
+    it('input-active goes to the field of the root, keeps its own style, and comes off on each way out', () => {
+      const { send, watcher } = watch();
+      const { first, second, button, plain } = tree();
+      first.setAttribute('style', 'box-shadow: 1px 1px red; color: red');
+      const own = () => {
+        expect(first.getAttribute('style')).toContain('color: red');
+        expect(style(first, 'box-shadow')).toBe('1px 1px red');
+        expect(style(first, 'caret-color')).toBe('');
+        expect(style(first, 'outline-style')).toBe('');
+      };
+      plain.focus();
+      watcher.osk(true);
+
+      first.focus();
+      expectInputActive(first);
+      expectPlain(plain);
+
+      second.focus();
+      expectInputActive(second);
+      own();
+
+      first.focus();
+      button.focus();
+      own();
+      expectPlain(second);
+
+      first.focus();
+      watcher.osk(false);
+      own();
+      expect(send.mock.calls).toEqual([[true], [false], [true]]);
+    });
+
+    it('osk(true) over a focused field of the root styles it', () => {
+      const { watcher } = watch();
+      const { first } = tree();
+      first.focus();
+
+      watcher.osk(true);
+
+      expectInputActive(first);
+    });
+
+    it('window deactivation sends nothing and keeps the style, and blur() after it sends false', () => {
+      const { send, watcher } = watch();
+      const { first } = tree();
+      first.focus();
+      watcher.osk(true);
+
+      first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
+      expectInputActive(first);
+      first.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+      expect(send.mock.calls).toEqual([[true]]);
+
+      first.blur();
+      expect(send.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it('a field lost without focusout while the window is inactive sends false when the window gets its activation back', () => {
+      const { send } = watch();
+      const { first } = tree();
+      first.focus();
+      first.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
+      first.remove();
+      expect(send.mock.calls).toEqual([[true]]);
+
+      window.dispatchEvent(new FocusEvent('focus'));
+
+      expect(send.mock.calls).toEqual([[true], [false]]);
+    });
+  });
+
+  it('between the outer and the inner root: one fact for fields, false for a button', () => {
+    const { send } = watch();
+    const { outer, nested } = shadowTree();
+
+    outer.first.focus();
+    nested.first.focus();
+    outer.first.focus();
+    expect(send.mock.calls).toEqual([[true]]);
+
+    nested.button.focus();
+    nested.first.focus();
+    outer.button.focus();
+    expect(send.mock.calls).toEqual([[true], [false], [true], [false]]);
+  });
+
+  it('a closed shadow root stays as before: its field is no field', () => {
+    const { send, watcher } = watch();
+    const plain = add('<input type="text">');
+    const closed = inRoot(shadow('<input type="text">', document.body, 'closed'), 'input');
+
+    plain.focus();
+    closed.focus();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+    expect(watcher.isFieldActive()).toBe(false);
+  });
+});
+
 describe('watchTextFocus: osk', () => {
   it('pole z fokusem dostaje input-active, fokus zostaje i nie idzie textFocus', () => {
     const { send, watcher } = watch();

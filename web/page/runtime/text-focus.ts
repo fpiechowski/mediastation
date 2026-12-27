@@ -2,6 +2,7 @@
 // Host dostaje sam fakt `active`: wartości pola tu nie czytamy. Stan pochodzi z samych zdarzeń, bo DOM nie istnieje przy starcie.
 // Usługa z driverem wstrzymuje fakt do pierwszego `screen`: pierwszy `onScreen` może zdjąć autofokus usługi, a `true` przed tym `blur` otworzyłoby klawiaturę na ułamek sekundy.
 // Przy otwartej OSK pole ma styl `input-active` z DESIGN.md, też inline i bez zmiany układu, a fokus DOM zostaje w polu. Runtime nie zna selektorów, więc pole to każdy `activeElement` z tej listy.
+// A field in an open shadow root counts too (ticket 2.13): the field is the element inside the root, not the element with the root. A closed root and an `iframe` stay out.
 import { restoreInline, saveInline, type InlineValue } from './focus';
 
 /** `{colors.text}` z `input-active`; zgodność z DESIGN.md pilnuje text-focus.test.ts. */
@@ -27,6 +28,19 @@ function isTextInput(target: unknown): target is HTMLElement {
   return element?.localName === 'textarea' || (element?.localName === 'input' && TEXT_INPUT_TYPES.has(element.type ?? ''));
 }
 
+/** The element where the event started. For an element in an open shadow root, `target` on `window` is only the element with the root. */
+function targetOf(event: FocusEvent): unknown {
+  // The fallback is for an event object with no `composedPath`, as the fake ones of runtime.test.ts.
+  return event.composedPath?.()[0] ?? event.target;
+}
+
+/** `activeElement` down through open shadow roots. A closed root has `shadowRoot === null`, so the walk stops at the element with the root. */
+function activeElementOf(document: Document): Element | null {
+  let element = document.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+}
+
 /** Część `window`, której używa obserwator; `document` czytany dopiero przy `osk` i przy wejściu pola, bo skrypt startowy biegnie przed `documentElement`. */
 export interface TextFocusWindow {
   readonly document: Document;
@@ -50,8 +64,13 @@ export interface TextFocusWatch {
   isFieldActive(): boolean;
 }
 
-/** @param hold `true`: nic nie idzie do `ready()`. */
-export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => void, hold: boolean): TextFocusWatch {
+/**
+ * @param hold `true`: nic nie idzie do `ready()`.
+ * @param eachField `true`: each field that gets the focus is a fact of its own. A website tile needs it: the user can close the keyboard over one field
+ *   and then click the next one, and no message of the host tells the script that the keyboard is closed (AD-31). The same element again is no new
+ *   field: the window gives the focus back to it when the user returns from Home.
+ */
+export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => void, hold: boolean, eachField = false): TextFocusWatch {
   let focused = false;
   let sent = false;
   let open = !hold;
@@ -59,6 +78,10 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   let styled: { element: HTMLElement; saved: InlineValue[] } | null = null;
   // Some field got `input-active` since the keyboard opened. A field that lost its focus later still counts (AD-8: "jakieś pole dostało `input-active`").
   let fieldInEpisode = false;
+  // The target of the latest `focusin`, for `eachField`.
+  let last: unknown = null;
+  // A `focusout` could not tell where the focus goes, so the next `focusin` decides.
+  let undecided = false;
 
   const flush = (): void => {
     if (!open || focused === sent) return;
@@ -73,7 +96,7 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   };
 
   const style = (): void => {
-    const target = win.document.activeElement;
+    const target = activeElementOf(win.document);
     if (!isTextInput(target)) return;
     fieldInEpisode = true;
     if (styled?.element === target) return;
@@ -81,17 +104,6 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     styled = { element: target, saved: INPUT_ACTIVE_STYLE.map(([name]) => saveInline(target, name)) };
     for (const [name, value] of INPUT_ACTIVE_STYLE) target.style.setProperty(name, value, 'important');
   };
-
-  win.addEventListener(
-    'focusin',
-    (event) => {
-      if (!isTextInput((event as FocusEvent).target)) return;
-      focused = true;
-      flush();
-      if (oskOpen) style();
-    },
-    true,
-  );
 
   const lose = (): void => {
     focused = false;
@@ -104,23 +116,57 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   // the field was still `activeElement` then. So the end of the field is noticed later, when `activeElement` is no field any more: after `osk{false}`
   // (the driver's `blur()`) and when the window gets its activation back. Only `false` comes from here, never `true` (AD-7).
   const reconcile = (): void => {
-    if (focused && !isTextInput(win.document.activeElement)) lose();
+    if (focused && !isTextInput(activeElementOf(win.document))) lose();
   };
 
-  win.addEventListener(
-    'focusout',
-    (event) => {
-      const { target, relatedTarget } = event as FocusEvent;
-      // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
-      if (!isTextInput(target) || isTextInput(relatedTarget)) return;
-      // Losing the window activation (Home, Alt+Tab) fires `focusout` too, but the field stays `document.activeElement`: that is not a lost field
-      // (AD-7, "Utrata aktywacji okna nie jest faktem"). `blur()` clears `activeElement`, so it goes on while the window is active; without activation
-      // Chromium fires nothing, which `reconcile` covers.
-      if (win.document.activeElement === target) return;
-      lose();
-    },
-    true,
-  );
+  // A focus change inside one shadow root never reaches `window`, so each root that a `focusin` passes through gets the same two listeners.
+  // `addEventListener` adds one function once, so no list of roots is needed. One event can then reach a listener more than once; the next run
+  // changes nothing.
+  const listenInRoots = (event: FocusEvent): void => {
+    for (const node of (event.composedPath?.() ?? []) as Array<Partial<ShadowRoot>>) {
+      // 11 is a document fragment, and in the path of a focus event only a shadow root is one.
+      if (node.nodeType !== 11) continue;
+      node.addEventListener?.('focusin', onFocusIn, true);
+      node.addEventListener?.('focusout', onFocusOut, true);
+    }
+  };
+
+  const onFocusIn = (event: object): void => {
+    listenInRoots(event as FocusEvent);
+    const target = targetOf(event as FocusEvent);
+    if (eachField && target !== last && isTextInput(activeElementOf(win.document))) sent = false;
+    last = target;
+    const decide = undecided;
+    undecided = false;
+    if (!isTextInput(target)) {
+      if (decide) reconcile();
+      return;
+    }
+    focused = true;
+    flush();
+    if (oskOpen) style();
+  };
+
+  const onFocusOut = (event: object): void => {
+    const target = targetOf(event as FocusEvent);
+    const { relatedTarget } = event as FocusEvent;
+    // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
+    if (!isTextInput(target) || isTextInput(relatedTarget)) return;
+    // Losing the window activation (Home, Alt+Tab) fires `focusout` too, but the field stays `document.activeElement`: that is not a lost field
+    // (AD-7, "Utrata aktywacji okna nie jest faktem"). `blur()` clears `activeElement`, so it goes on while the window is active; without activation
+    // Chromium fires nothing, which `reconcile` covers.
+    if (activeElementOf(win.document) === target) return;
+    // The focus goes to an element with an open shadow root, so perhaps to a field inside it: `relatedTarget` names only that element. The next
+    // `focusin` knows the real target. Do not use a microtask here: on a click of the user it runs before that `focusin` and sends a wrong `false`.
+    if ((relatedTarget as Partial<Element> | null | undefined)?.shadowRoot) {
+      undecided = true;
+      return;
+    }
+    lose();
+  };
+
+  win.addEventListener('focusin', onFocusIn, true);
+  win.addEventListener('focusout', onFocusOut, true);
 
   // The window got its activation back: the `focus` of `window` itself, whose target is no node, unlike the `focus` of an element in the capture phase.
   win.addEventListener(
@@ -159,6 +205,6 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
       return true;
     },
     isOskOpen: () => oskOpen,
-    isFieldActive: () => isTextInput(win.document.activeElement),
+    isFieldActive: () => isTextInput(activeElementOf(win.document)),
   };
 }
