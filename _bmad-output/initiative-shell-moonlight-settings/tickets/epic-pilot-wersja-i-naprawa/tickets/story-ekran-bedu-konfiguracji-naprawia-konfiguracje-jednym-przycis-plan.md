@@ -360,6 +360,8 @@ Testy web nie biegły: merge nie zmienia plików w `web/`. `tools/run-gates.ps1`
 
 Etap dev, próba 5, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit merge'a: `e76dda9a0ffb4430d77a73e88393514f4a09ca76` (rodzice: `82f1c45f` z gałęzi biletu i `a40bce6c` z `master`, z backlog-64 i mergami dokumentów).
 
+**Drugi merge.** W czasie biegu testów `master` dostał pięć commitów (do `ba01ba17`). Commit merge'a: `af1d5228769db9bbead8149c16edd9d8687c98b8` (rodzice: `23394f55` z gałęzi biletu i `ba01ba17` z `master`), bez konfliktów. Zmienia pliki ticketów w `_bmad-output/` oraz pliki procesu: `AGENTS.md`, `.agents/skills/fp-ticket-lead/SKILL.md`, `_bmad/custom/bmad-build-auto.toml` i `_bmad/custom/fp-lead-core.toml`. Nie zmienia kodu ani testów, więc polecenia z tabeli nie biegły drugi raz. Review nie biegł: nie było konfliktu.
+
 **Konflikty.** Jeden plik (lista: `%TEMP%\mediastation-briefs\4.4-dev-5-conflicts.txt`):
 
 - `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpis na końcu pliku. Wpis z `master` (DW-634) został bez zmian. Po nim stoi wpis tej gałęzi `DW-NEW-4.4-1`. `master` nie zamknął DW-610, więc DW-610 zostaje zamknięty jak na gałęzi. Zamknięcia DW-573 i DW-594 też zostały.
