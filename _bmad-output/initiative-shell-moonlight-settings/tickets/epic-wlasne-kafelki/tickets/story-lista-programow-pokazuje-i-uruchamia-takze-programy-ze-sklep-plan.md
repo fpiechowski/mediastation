@@ -336,6 +336,37 @@ Miejsca, w których test programu ze Sklepu nie sprawdza całego wiersza:
 - Wiersz 23: termin „przed `Starting`” wynika ze wspólnego `HostWindow.Timeout`. Test nie porównuje terminów.
 - Wiersz 25: odczyt, który rzuca, sprawdza test z `exe`. Droga odczytu tokenu jest wspólna.
 
+### Merge of master 2026-12-27
+
+Etap dev #2, ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`, Windows 11 Home).
+
+Commit scalenia: `0a0a1923deb50a90fde687961adb4f3a11b79c0e`. Rodzice: `1787de8e` (branch ticketu) i `23c9a7e1` (`master`). Przed scaleniem `868cd1c5` był przodkiem `HEAD`.
+
+Konflikty (lista w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.7-dev-2-conflicts.txt`):
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały wpisy na końcu pliku. Wynik to plik z `master` bez zmian, a za nim wpisy `DW-NEW-2.7-1`, `DW-NEW-2.7-2` i `DW-NEW-2.7-3` z brancha. Plik ma nadal końce linii LF.
+
+Przed commitem `git diff --name-only --diff-filter=U` nie wypisał nic. `git diff --check` dał kod 0 bez uwag. `git grep` po znacznikach konfliktu nic nie znalazł (kod 1).
+
+Przegląd `bmad-review` nie działał: jedyny plik z konfliktem leży w `_bmad-output/`. Ten etap nie dodał nowego wpisu DW.
+
+Komendy (wszystkie na `0a0a1923`, w jednym procesie pod mutexem `Local\MediaStation.Gate`). Logi są w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`:
+
+| Komenda | Kod | Wynik | Log |
+|---|---|---|---|
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów; 19 ostrzeżeń, żadne z powodu zmian ticketu | `2.7-dev-2-build.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 7987/7987, czerwonych brak | `2.7-dev-2-test-1.log` |
+| `dotnet test tests/MediaStation.Core.Tests --no-build --filter "FullyQualifiedName~OwnAppsTests&Category!=Desktop"` | 0 | 85/85 | `2.7-dev-2-ownapps.log` |
+| `npm ci` (w `web/`) | 0 | | `2.7-dev-2-npm-ci.log` |
+| `npm run contracts` | 0 | | `2.7-dev-2-npm-contracts.log` |
+| `npm run build:shell` | 0 | | `2.7-dev-2-npm-build-shell.log` |
+| `npm run typecheck` | 0 | | `2.7-dev-2-npm-typecheck.log` |
+| `npm test` | 0 | 2761/2761, czerwonych brak | `2.7-dev-2-test-2.log` |
+| `npm run test:edge` | 0 | 174/174, czerwonych brak | `2.7-dev-2-test-3.log` |
+| `git diff --stat 23c9a7e1 HEAD -- web src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.Core/Config/ConfigValidation.cs` | 0 | brak zmian | — |
+| `git diff 23c9a7e1 HEAD -- src/MediaStation.App/CompositionRoot.cs` | 0 | tylko dopisane argumenty i linie | — |
+
+Dwie komendy `git diff` porównują z `23c9a7e1`, a nie z `868cd1c5`. Dzięki temu pokazują tylko zmiany ticketu, bez zmian z `master`. Krok „test przed zmianą kodu” z listy komend nie ma już stanu czerwonego, bo kod jest zmieniony; filtr `OwnAppsTests` działa teraz na zielono. Pełnej bramki `tools/run-gates.ps1` ten etap nie uruchomił: uruchamia ją Epic Lead na scalonym drzewie. Live checki: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
