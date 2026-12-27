@@ -3,7 +3,7 @@ title: 'Ekran błędu konfiguracji naprawia konfigurację jednym przyciskiem'
 type: feature
 ticket: '4'
 created: '2026-12-26'
-status: in-review
+status: built
 baseline_revision: '05f580106992acc5af17962883e98fb744b65ee1'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -274,6 +274,60 @@ dobrze: input.json -> .broken | przerwanie | start: apps.json zepsuty = ekran b�
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-26, maszyna ALDER (`B760 Pro RS/D4`), baza `7bbc422a58f0d3baa51617274b4079639091561c`. Ten etap nie zmienił kodu i nie uruchomił testów, buildów ani bramki.
+Etap dev, 2026-12-27, maszyna ALDER (`B760 Pro RS/D4`), baza `05f580106992acc5af17962883e98fb744b65ee1`.
+
+**Zmiana.** Ekran błędu konfiguracji ma dwa przyciski. Pierwszy to `restore` albo `startOver`, drugi to `retry`. Czysta funkcja w Core liczy jeden plan dla przycisku i dla operacji na plikach. Po wyborze Orchestrator zleca operację, czeka 3 s i kończy proces kodem 19, a supervisor startuje dziecko od razu. Pierwsza gotowość potem usuwa z listy odrzuconych wpisy `configErrors` (DW-594). Ekran pokazuje prawdziwy folder configu i język użytkownika (DW-573).
+
+**Pliki.**
+
+- `src/MediaStation.Core/Config/ConfigRecoveryPlan.cs` (nowy) -- plan naprawy z czterech plików i ich kopii.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.ConfigRecovery.cs` (nowy) -- Intent, cisza, timer 3 s, `RequestRestart`.
+- `Orchestrator.cs`, `.Failures.cs`, `.Stop.cs`, `.Timers.cs`, `Ports/Ports.cs` -- podłączenie i port `IConfigRecoveryPort`.
+- `Contracts/ShellSnapshot.cs`, `Messages.cs`, `AppCommands.cs`, `MessageTypes.cs`, `Cli/ExitCode.cs` -- pole `configRecovery`, Intent, Commands, błąd i kod 19.
+- `Config/ShellSnapshotFactory.cs` -- te same pola w snapshocie `rev` 0.
+- `Supervise/RejectedVersions.cs`, `SupervisorRun.cs`, `SupervisorBackoff.cs` -- czyszczenie listy po naprawie i start bez opóźnienia.
+- `Strings/strings.pl.json`, `strings.en.json` -- sześć tekstów ekranu.
+- `src/MediaStation.App/Config/ConfigRepair.cs`, `ConfigRecoveryExecutor.cs`, `ConfigRecoverySource.cs`, `ProbationReader.cs` (nowe) -- operacja na plikach, wykonawca, odczyt kopii i pliku próby.
+- `ConfigLoader.cs`, `ReadinessGate.cs`, `HostSelection.cs`, `CommandRouter.cs`, `ShellMessageGate.cs`, `CompositionRoot.cs` -- okablowanie.
+- `web/shell/src/configErrorNav.ts` (nowy), `ConfigErrorScreen.tsx`, `App.tsx`, `bridge.ts`, `configErrors.ts`, `tokens.css` -- przyciski, fokus, teksty i cztery błędy na liście.
+- `web/page/edge/shell-steps.ts` i testy .NET, vitest oraz Edge -- dowód.
+- `deferred-work.md` -- DW-573 i DW-594 zamknięte.
+
+**Review** (`thorough`, cztery soczewki, jeden przebieg): 29 znalezisk, high 0, medium 5, low 17, false 7. Pełne wiersze są w `## Review Triage Log`.
+
+Poprawione (commit `78383e1c`): 2 wpisy `medium` i 1 wpis `low`.
+
+- `medium`: `restore` nie działał na zepsutym pliku tylko do odczytu.
+- `medium`: okablowania ekranu błędu w `CompositionRoot` nie pilnował żaden test.
+- `low`: tokeny i komentarz CSS ekranu błędu.
+
+Odłożone: nic.
+
+Odrzucone, z powodem:
+
+- Bez supervisora ekran obiecuje restart, a proces tylko się kończy (3 wiersze): instalacja startuje zawsze pod supervisorem, a naprawa wymaga nowego stanu ekranu.
+- DW-594 nie obejmuje ręcznego usunięcia pliku ani utraty znacznika w pamięci (2 wiersze): architektura przyjmuje oba skutki.
+- `restore` i `startOver` nie sprawdzają plików drugi raz: plan powstaje raz, a treść zostaje pod `.broken-…`.
+- Czekanie na operację nie ma limitu (2 wiersze): AD-24 każe czekać na koniec operacji.
+- Tylko przeniesienie ma trzy próby (2 wiersze): tak mówią macierz i Design Notes.
+- W okresie próbnym przyciski nic nie robią: tak mówi wiersz E04-REQ-21.
+- Plik bez prawa odczytu zatrzymuje `restore` (część znaleziska o atrybucie): decyzja planu, treść musi mieć kopię `.broken-…`.
+- Folder w miejscu pliku configu: wymaga ręcznego błędu i zmiany nazwy folderu użytkownika.
+- Nieudany zapis listy gubi znacznik: DW-594 daje go tylko pierwszej gotowości.
+- Całą drogę ekran → dziecko testy sprawdzają w częściach: cała droga wymaga żywego biegu.
+- Fałszywe (7): wybór `retry` widać w logu; cztery błędy spełniają E04-REQ-13; `restore` bez `preferences.json` to dom sprzed awarii; brakujący plik nie jest zepsuty; niepokazana akcja daje `notOffered`; start bez błędów pokazuje ekran główny; trzy starty z rollbackiem mają już testy.
+
+**Ponowny review.** `followup_review_recommended: true`, bo poprawione są dwa wpisy `medium`. Ryzyko bez testu zachowania: okablowanie w `CompositionRoot` sprawdza tylko test tekstu źródła. Żaden test nie uruchamia korzenia, więc prawdziwy kod 19 procesu pod supervisorem nie ma dowodu.
+
+**Weryfikacja.**
+
+- `dotnet test --filter "Category!=Desktop"`: kod 0, 7785 z 7785 (`4.4-dev-test-7.log`).
+- `npm ci`, `contracts`, `typecheck`, `test`: kod 0, 2783 testy; `build:shell`, `test:edge`: kod 0, 175 testów (`4.4-dev-test-8.log`).
+- `tools/run-gates.ps1 -Ref 4.4` z `NO_COLOR=1` (DW-616): `GATE PASS`, kod commita `78383e1c`; checki 2062 zielone, 0 czerwonych, 20 pominiętych (`4.4-gate-run-1.log`).
+- Żywe checki: `not-applicable`, `live checks off`.
+
+**Ryzyka, które zostają.** Restart pod prawdziwym supervisorem, widok pulpitu przez ok. 3 s i fizyczny pilot nie mają dowodu. Sprawdza je akceptacja epiki na UM760. Nieczytelny `probation.json` razem z zepsutym configiem zostawia przyciski bez działania.
+
+`bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
