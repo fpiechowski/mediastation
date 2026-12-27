@@ -272,6 +272,32 @@ dobrze: input.json -> .broken | przerwanie | start: apps.json zepsuty = ekran b�
 - Restart pod prawdziwym supervisorem po każdej z trzech akcji i pulpit przez ok. 3 s: `not-applicable`, `live checks off`.
 - Fizyczny pilot, pad i klik myszą na ekranie błędu: `not-applicable`, `live checks off`.
 
+### Merge of master 2026-12-27
+
+Etap dev, próba 2, 2026-12-27 (auto), maszyna ALDER (`B760 Pro RS/D4`). Commit merge'a: `cade9864df1530e193d22689983f3a098ca486d5` (rodzice: `fe82ef11` z gałęzi biletu i `d2cc0c74` z `master`).
+
+**Konflikty.** Jeden plik:
+
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dodały wpisy na końcu pliku. Wpisy z `master` (DW-620 do DW-625) zostały bez zmian. Po nich stoi wpis tej gałęzi `DW-NEW-4.4-1`. Zamknięcia DW-573 i DW-594 z tej gałęzi scaliły się bez konfliktu.
+
+Pozostałe pliki zmienione po obu stronach scaliły się automatycznie: `CompositionRoot.cs`, `Messages.cs`, `Orchestrator.cs`, `Orchestrator.Failures.cs`, `CompositionRootStartupOrderTests.cs`, `CoreMessageContractTests.cs` i `MediaStation.Core.Tests.csproj`.
+
+**Review.** `bmad-review` nie biegł: lista konfliktów nie ma pliku poza `_bmad-output/`.
+
+**Weryfikacja**, commit `cade9864`, z `NO_COLOR=1`, pod mutexem bramki. Zapis: `%TEMP%\mediastation-briefs\4.4-dev-2-verify.log`.
+
+| Polecenie | Kod wyjścia | Sekundy | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build` | 0 | 14 | 0 błędów, 19 ostrzeżeń |
+| `dotnet test --no-build --filter "Category!=Desktop"` | 0 | 147 | 7955 zielonych, 0 czerwonych, 0 pominiętych |
+| `npm run contracts` (w `web/`) | 0 | 4 | zielone |
+| `npm run typecheck` (w `web/`) | 0 | 3 | zielone |
+| `npm test` (w `web/`) | 0 | 17 | 2783 zielone |
+| `npm run build:shell` (w `web/`) | 0 | 4 | zielone |
+| `npm run test:edge` (w `web/`, Edge headless) | 0 | 366 | 176 zielonych |
+
+`tools/run-gates.ps1` nie biegł: pełną bramkę uruchamia Epic Lead w swoim oknie merge'a. Żywe checki: `not-applicable`, `live checks off`.
+
 ## Auto Run Result
 
 Status: built
