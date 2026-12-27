@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-208"
 remote: "nimbalyst://MED-208"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # MediaStation czyta przez HTTPS, która gra działa na komputerze
@@ -25,7 +25,7 @@ tracker_status: in-progress
 
 Vibepollo po HTTP zawsze mówi, że nic nie działa. Prawdę daje tylko HTTPS sparowanemu klientowi.
 
-- **Zakres:** odczyt `certificate` i `key` klienta, połączenie, pierwszeństwo HTTPS przed wartością z HTTP. Wartości `game`, `none`, `unknown` i chip są z biletu 3.2.
+- **Zakres:** odczyt `certificate` i `key` klienta, połączenie, pierwszeństwo HTTPS przed wartością z HTTP. Wartości `game`, `none`, `unknown` i chip są z biletu 3.2. Ten bilet dodaje `noneOwn` (AD-29 „Cudza gra na Vibepollo”).
 - **Decyzja właściciela:** użytkownik zgodził się na czytanie klucza (2026-12-26, `Notes`). Gdy cofnie zgodę, ten bilet odpada albo jego odczyt klucza znika według AD-29 „Odmowa użytkownika”, a reszta działa z `unknown`.
 
 ## Requirements
@@ -61,7 +61,7 @@ Vibepollo po HTTP zawsze mówi, że nic nie działa. Prawdę daje tylko HTTPS sp
 | E03-REQ-05 | Windows nie pozwala usunąć kontenera | wynik bez zmian, `moonlightKeySweepFailed`, następne sprzątanie usuwa kontener | test App |
 | E03-REQ-12 | HTTPS działa, potem nie działa, potem trzy takie same rundy | dwa wpisy `moonlightGameSource`: `https`, potem `http` z `reason` | test logu |
 
-Verify: Testy .NET bez `Desktop` przechodzą na obu zestawach fixture'ów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: gra uruchomiona z innego urządzenia na Vibepollo daje chip „W grze” (po biletach 3.10). Kontener klucza znika po każdym odczycie i przy starcie po awarii, a log mówi, czy wartość przyszła z HTTPS.
+Verify: Testy .NET bez `Desktop` przechodzą na obu zestawach fixture'ów. Punkty żywe: `not-applicable`, powód `live checks off`. Best-effort na UM760: gra uruchomiona z UM760 i rozłączona daje na Vibepollo chip „W grze”, a po końcu gry chip znika; gra z innego urządzenia chipa nie daje (po biletach 3.10). Kontener klucza znika po każdym odczycie i przy starcie po awarii, a log mówi, czy wartość przyszła z HTTPS.
 
 ## References
 

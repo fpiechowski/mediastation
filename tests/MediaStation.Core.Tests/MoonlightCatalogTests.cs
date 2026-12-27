@@ -213,7 +213,7 @@ public sealed class MoonlightCatalogTests : IDisposable
     [Fact]
     public void A_build_without_a_reader_says_no_reader_and_writes_nothing()
     {
-        var catalog = new MoonlightCatalog(null, Memory, CatalogMemory.Empty, _posted.Add, _log);
+        var catalog = new MoonlightCatalog(null, Memory, CatalogMemory.Empty, _posted.Add, _log, new FakeMoonlightHttps());
         _owned.Add(catalog);
 
         catalog.ReadStore(new ReadMoonlightStore(3));
@@ -429,7 +429,7 @@ public sealed class MoonlightCatalogTests : IDisposable
 
     private MoonlightCatalog Catalog(CatalogMemory memory)
     {
-        var catalog = new MoonlightCatalog(_reader, Memory, memory, _posted.Add, _log);
+        var catalog = new MoonlightCatalog(_reader, Memory, memory, _posted.Add, _log, new FakeMoonlightHttps());
         _owned.Add(catalog);
         return catalog;
     }
@@ -461,5 +461,16 @@ public sealed class MoonlightCatalogTests : IDisposable
         public Func<StoreRead> Result { get; set; } = () => StoreRead.Ok([]);
 
         public StoreRead Read() => Result();
+    }
+}
+
+/// <summary>The question over HTTPS of the tests without key containers: no connection, so the value of HTTP stays.</summary>
+internal sealed class FakeMoonlightHttps : IMoonlightHttps
+{
+    public Task<MoonlightHttpsAnswer> AskAsync(MoonlightHttpsQuestion question, CancellationToken limit) =>
+        Task.FromResult(MoonlightHttpsAnswer.Failed(MoonlightHttpsFailure.Connect));
+
+    public void Dispose()
+    {
     }
 }

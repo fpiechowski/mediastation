@@ -131,6 +131,8 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />
+    <!-- Ticket 3.3: only the interface of the question over HTTPS; the key containers of Windows are in MediaStation.App.Tests. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightHttps.cs" Link="App\IMoonlightHttps.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeMode.cs" Link="App\SmokeMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Smoke\SmokeRunner.cs" Link="App\SmokeRunner.cs" />
     <Compile Include="..\..\src\MediaStation.App\Shell\ShellMessageGate.cs" Link="App\ShellMessageGate.cs" />
