@@ -28,6 +28,13 @@ deferred:
       tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj
     severity: medium
   - summary: >-
+      DW-NEW-3.3-2: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006. Test przyjmuje teraz oba kody (status open do zielonego biegu).
+    evidence: |-
+      Bramka merge'a 3.3 na ALDER: `socket code 1006`, Edge `alive`. Serwer DevTools w Chromium nie gwarantuje ramki close. Szczegóły w deferred-work.md.
+    location: >-
+      web/page/edge/harness.edge.test.ts
+    severity: medium
+  - summary: >-
       Komputer, który magazyn zna tylko po nazwie hosta, może nie odpowiedzieć w limicie 2 s po HTTP, gdy pierwszy adres tej nazwy odmawia połączenia.
     evidence: |-
       Na ALDER adres `localhost` z serwerem tylko na 127.0.0.1 nie dał odpowiedzi HTTP w 2 s, bo odmowa na `::1` trwa ok. 2 s. To zachowanie pytania HTTP z 3.2, nie zmiana 3.3. Nie sprawdzono, jakie nazwy trzyma prawdziwy magazyn; adresy liczbowe tego samego komputera biegną równolegle i wygrywają.
@@ -338,6 +345,19 @@ Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`).
 | `git diff --stat master -- src/MediaStation.Core/Orchestrator src/MediaStation.Core/Contracts src/MediaStation.Core/Ports web src/MediaStation.App/TeardownSequence.cs` | 0 | `8a4246ca` | pusty |
 
 Komenda `git diff` z listy wyżej porównuje tu z `master`, a nie z `f029a5da`: od `f029a5da` `master` zmienił te ścieżki. `git diff master -- src/MediaStation.App/CompositionRoot.cs` pokazuje tylko dopisane linie i zmienione wywołanie katalogu.
+
+### Czerwony test edge w bramce merge'a 2026-12-27
+
+Maszyna ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`). Pełne wyjścia w `%TEMP%\mediastation-briefs\`.
+
+- Bramka merge'a na `7151046b` (`3.3-merge-gate.log`): `FAIL npm-test-edge` 346,7 s, 1 czerwony test z 174: `says alive for a real Edge whose socket the client closes with a call in flight`, `socket code 1006` zamiast `1000`, Edge `alive`.
+- Przyczyna: klient nie dostał ramki close od Edge. Node zgłasza wtedy 1006. Serwer DevTools w Chromium tylko kolejkuje tę ramkę i od razu usuwa połączenie. `harness.ts` nie leży na tej drodze. Związku z obciążeniem nie odtworzono z prawdziwym Edge (`DW-NEW-3.3-2`).
+- Poprawka (decyzja Initiative Leada, 2026-12-27, (auto)): tylko ten test przyjmuje `1000` albo `1006`, bo jego przedmiotem jest `alive`.
+
+| Komenda | Kod wyjścia | Commit | Wynik |
+|---|---|---|---|
+| `node closecode.mjs` (serwer zastępczy, bez Edge), `3.3-dev-3-test-2.log` | 0 | `7151046b` | ramka close 1000 daje 1000; koniec albo reset TCP bez ramki daje 1006 |
+| `npm run typecheck` w `web/`, `3.3-dev-3-test-4.log` | 0 | `7151046b` z poprawką testu | bez błędów |
 
 ## Auto Run Result
 

@@ -803,7 +803,9 @@ describe('L3 harness: the diagnosis of a red test (backlog-57)', () => {
     run = await launchEdge({ tempRoot: newRoot(), exitTimeoutMs: 1_000 });
     const failure = failureOf(run.cdp.send('Runtime.evaluate', { expression: 'new Promise(() => {})', awaitPromise: true }));
     run.cdp.close();
-    expect(await failure).toMatch(new RegExp(`^cdp closed; socket code 1000; Edge pid ${run.pid}, version ${literal(run.version)}, alive, ${AFTER}$`));
+    // The subject of this case is `alive`, not the code. The DevTools server of Edge only queues its close frame and then drops the
+    // connection, so the code is 1006 and not 1000 when that frame does not arrive (seen once in a gate run).
+    expect(await failure).toMatch(new RegExp(`^cdp closed; socket code (?:1000|1006); Edge pid ${run.pid}, version ${literal(run.version)}, alive, ${AFTER}$`));
   });
 });
 

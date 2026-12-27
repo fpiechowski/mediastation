@@ -6707,3 +6707,12 @@ reason: dwa pełne biegi `dotnet test --filter "Category!=Desktop"` miały czerw
 owner: backlog
 status: done 2026-12-27
 resolution: decyzja Ticket Leada 3.3 (2026-12-27, (auto)): naprawa w gałęzi 3.3, tylko w testach. `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` ma `ThreadPoolMinThreads` 100 (`System.Threading.ThreadPool.MinThreads` w `runtimeconfig.json`). Żadna asercja i żaden limit się nie zmienił. Pełny bieg `dotnet test --filter "Category!=Desktop"` po zmianie: 7787/7787 (ALDER). Bramka 4 na `be39ef5c`: `GATE PASS`.
+
+### DW-NEW-3.3-2: test L3 zamknięcia socketu przez klienta żąda kodu 1000, a Edge czasem daje 1006
+origin: bramka merge'a biletu 3.3, etap dev 3.3 #3, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/harness.edge.test.ts` (`says alive for a real Edge whose socket the client closes with a call in flight`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-przez-https-ktora-gra-dziaa-na-komputerze-plan.md`
+severity: medium
+reason: Krok `npm-test-edge` bramki merge'a 3.3 na `7151046b` był czerwony: `socket code 1006` zamiast `1000`, Edge `alive`, 318 ms po starcie. Klient Node 24.22.0 (undici 7.29.1) daje 1006, gdy TCP kończy się bez ramki close od serwera, a 1000, gdy ramka przychodzi (pomiar na serwerze zastępczym). Kod Chromium (`net/server/web_socket.cc`, `net/server/http_server.cc`, gałąź `main`, czytany 2026-12-27): serwer DevTools tylko kolejkuje ramkę close z kodem 1000 i od razu usuwa połączenie, bez opróżnienia bufora zapisu. Ramka może więc nie dojść. Związek z obciążeniem to wniosek, którego nie odtworzono z prawdziwym Edge. `harness.ts` nie leży na tej drodze: test woła `run.cdp.close()`, a harness podaje kod, który dał `WebSocket`. Poprawka w gałęzi 3.3: ten jeden test przyjmuje 1000 albo 1006, bo jego przedmiotem jest `alive`. Inne testy z kodem 1006 są bez zmian. Testu po poprawce jeszcze nie uruchomiono: mutex bramki trzymała bramka `5.1-review`. Wpis przechodzi na `done`, gdy `npm-test-edge` przejdzie na commicie z poprawką.
+owner: backlog
+status: open
