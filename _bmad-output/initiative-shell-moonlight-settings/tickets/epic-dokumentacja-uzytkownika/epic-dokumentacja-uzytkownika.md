@@ -67,3 +67,4 @@ Dokumentacja użytkownika w `docs/user`, kopiowana do publicznego repo przy stab
 - Próba 3 osób to krok użytkownika; bilety zespołu mają `hitl = false`.
 - Decision (2026-12-24 (auto), Sofia): wiersze „Pomoc i zgłoszenia” i „Licencje” sekcji Wersja są w tej epice, bo potrzebują nazwy publicznego repo i tekstu licencji.
 - Wskazówka dla dokumentacji (2026-12-27, UM760, Vibepollo): grę na komputerze dodaj przez `Command`, nie `Detached command`, żeby host śledził jej proces; wtedy po zamknięciu gry obraz kończy się sam (launcher, np. Steam Big Picture, go nie kończy).
+- Dopisek do wskazówki (2026-12-27 (auto), Winston, AD-30 „Launcher i `Detached command`”): gdy po zamknięciu gry albo launchera obraz zostaje, naciśnij Home i wybierz „Rozłącz”. MediaStation sama takiego obrazu nie zamyka.
