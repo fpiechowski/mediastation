@@ -1751,7 +1751,7 @@ flowchart LR
     - **Powód:** druga droga daje tej samej wartości drugą walidację i drugi wynik, a żaden ekran jej nie potrzebuje.
     - **Odrzucone:** obie zmiany w unii na zapas (kontrakt i testy bez użytkownika).
 
-    Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
+    Snapshot AD-16 zostaje jedynym źródłem kafelków ekranu głównego. Core składa w nim także kafelki `host-…` i `game-…` ze stanem i powodem `Unavailable`, więc zakładki i licznik „działa w tle” liczą się jak dziś. Każdy kafelek snapshotu dostaje pole `otherGameTitle`: tekst albo jawne `null`. Nazwę ma w nim tylko kafelek `game-…` (AD-30, „Inna gra po nieudanym starcie”) [2026-12-27 (auto), Winston; do zbudowania, epic-hosty-moonlight]. Wpisów `moonlight-session` i `link` snapshot nie ma. Komunikat `moonlight` niesie tylko treść ekranu komputera i sekcji Moonlight. Snapshot nie dostaje list ustawień. Każdy bilet dodaje do listy mostu tylko komunikaty, których używa.
   - **Wynik zmiany** [zbudowane, ticket 1.5, 2026-12-24 (auto), dla `changeSetting`]; decyzja 2026-12-24 (auto), Winston: opis kodu z 1.5, przedtem tabela mówiła „raz”.
     - **Jeden wynik na prośbę:** każde `changeSetting` dostaje jeden `settingResult`, także gdy wartość już taka jest (`ok`, bez zapisu). Wyjątkiem jest prośba `setTileHidden`, którą następna prośba o ten sam kafelek zastąpiła albo anulowała przed wynikiem. Wtedy wynik dostaje tylko następna. Shell sam nie wysyła takiej drugiej prośby, bo przełącznik w toku nie przyjmuje OK. Powstaje ona po przeładowaniu strony shella.
     - **Przed `ready`** most nie przechowuje wyniku. Wynik przepada z wpisem `warn shellSettingResultDropped`.
@@ -2174,7 +2174,7 @@ flowchart LR
     | okno było, komputer nie odpowiada (proces skończony albo bez okna streamu przez 3 s) | `lost` | jak wyżej |
     | okno było, komputer odpowiada, stan gry to `unknown` (proces skończony albo bez okna streamu przez 3 s) | `ended` | cichy powrót; na Vibepollo bez HTTPS zerwanie i rozłączenie wyglądają wtedy jak koniec gry |
 
-    Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome }` komunikatu `moonlight`, do następnego startu gry.
+    Po każdym wyniku host zamyka klienta, który jeszcze żyje, więc okno Qt z komunikatem nie zostaje na ekranie. Tylko `startFailed` i `lost` dają stan `Failed` (AD-10), a na ekranie komputera pasek zamiast menu. Wynik niesie pole `lastOutcome{ hostId, gameId, outcome, otherGameTitle }` komunikatu `moonlight`, do następnego startu gry („Inna gra po nieudanym starcie” niżej).
     - **Co kończy sesję** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-26 (auto), Winston: tylko zdarzenie klienta albo wybór użytkownika. Stan gry nigdy nie kończy sesji. Nazywa tylko wynik sesji, która już się skończyła.
       - **Wyzwalacze oceny:** koniec procesu, brak okna streamu przez 3 s, termin `Starting` i wybór użytkownika z pierwszego wiersza tabeli. Okno zminimalizowane po Home dalej jest oknem streamu.
       - **Stan do oceny:** Core pyta komputer po wyzwalaczu. Odczyt, który zaczął się wcześniej, się nie liczy. „Gra dalej działa” znaczy grę tej sesji, a `game` innej gry ocenia się jak `none`.
@@ -2221,6 +2221,20 @@ flowchart LR
         - to samo tylko dla sesji w tle: ma tę samą wadę z fałszywym `none`, a obraz znika bez działania użytkownika;
         - przypięta gra bez chipa przy `gameEnded`: gdy kafelek komputera jest ukryty, nic nie pokazuje żywego klienta.
       - **Koszt przyjęty:** klient zapomniany w tle dalej odbiera obraz, dopóki użytkownik go nie rozłączy albo nie uruchomi czegoś z Moonlight. Przy `unknown` linia „W tle · <gra>” może nazwać grę, która już się skończyła, bo MediaStation tego nie wie. Gdy użytkownik dołączy na Vibepollo do gry innego urządzenia, komputer podaje `noneOwn` także w czasie streamu. W tle pasek mówi wtedy o obrazie, a nie o grze, nie ma „Zakończ grę”, a OK na tej grze łączy się z nią od nowa [2026-12-27 (auto), Winston].
+    - **Inna gra po nieudanym starcie (UX-47)** [do zbudowania, epic-hosty-moonlight]; decyzja 2026-12-27 (auto), Winston: Core liczy nazwę innej gry raz i podaje ją w polu `otherGameTitle`. Shell nie porównuje gier.
+      - **Pole ma nazwę**, gdy trzy fakty są prawdziwe naraz: `outcome` to `startFailed`, ostatnia odpowiedź komputera z `lastOutcome` to `game` innej gry, a MediaStation zna nazwę tej gry. Liczy się każdy odczyt: przed startem, po końcu sesji i w rundzie.
+      - **Pole ma `null`** w każdym innym razie: przy `none`, `noneOwn`, `unknown` i `checking`, bez odpowiedzi, przy grze z `lastOutcome` i przy grze bez nazwy. `unknown` daje `null` także wtedy, gdy chip „W grze” pokazuje grę, którą rozłączyła ta MediaStation. Core nie pamięta poprzedniej nazwy, inaczej niż przy `gameEnded`.
+      - **Gdzie jest pole:**
+
+        | Miejsce | Pole | Bilet |
+        | --- | --- | --- |
+        | pasek ekranu komputera | `lastOutcome.otherGameTitle` w komunikacie `moonlight` | 3.6 |
+        | przypięta gra z `lastOutcome` | `otherGameTitle` kafelka `game-…` w snapshocie (AD-26) | 3.9 |
+
+        Oba pola mają tę samą wartość. Każdy inny kafelek ma `null`. Nazwa nie trafia do logu. `ComputerGame` zostaje bez `gameId`.
+      - **Do kiedy trwa `lastOutcome`:** do kroku, w którym Core wysyła `StartApp` następnej gry. `conflict`, „Anuluj” i każda inna prośba bez tego startu zostawiają `lastOutcome` i stan `Failed` przypiętej gry bez zmian.
+      - **Dowód:** testy Orchestratora po `startFailed`: inna gra, `none`, `noneOwn`, `unknown`, brak odpowiedzi, ta sama gra, gra bez nazwy i znowu inna gra; `lost` przy innej grze daje `null`; `conflict` zostawia `lastOutcome`, a `StartApp` następnej gry go usuwa. `CoreMessageContractTests` i `ShellSnapshotContractTests` sprawdzają jawne `null`.
+      - **Odrzucone:** `gameId` w `ComputerGame` i porównanie w Shell (ta sama reguła w dwóch miejscach, a ekran główny nie zna `lastOutcome`); nazwa w `gameResult` (przychodzi raz, więc nie zniknie po 60 s); ekran główny, który czyta `moonlight` (jego kafelki ma tylko snapshot, AD-26).
   - **Miejsce powrotu:** `origin` to ekran i pozycja, z których gra ruszyła. Orchestrator oddaje je w `focusRequest`, gdy sesja kończy się na pierwszym planie. Home w trakcie gry `origin` nie używa: prowadzi na ekran główny (AD-26). Koniec w tle nie zmienia fokusu.
   - **Okno Moonlight otwarte z ustawień, kreatora albo ekranu komputera** to start jedynego wpisu całej aplikacji (AD-25), także gdy jego kafelek jest ukryty. Powrót opisuje AD-26.
   - **Dowód:** test tabel z fałszywymi portami i zastępczym `Moonlight.exe`, który kończy się różnymi kodami albo zostawia okno. Kody wyjścia prawdziwego klienta i czas 3 s sprawdza sonda i odbiór na UM760. [ZAŁOŻENIE: klient po rozłączeniu przez użytkownika kończy się kodem 0; bilet sondy.]
