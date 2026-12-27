@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Text.Json.Nodes;
 using MediaStation.App.Config;
 using MediaStation.App.Hosts;
+using MediaStation.App.Hosts.Native;
 using MediaStation.App.Hosts.Programs;
 using MediaStation.App.Orchestrator;
 using MediaStation.App.Platform.Input;
@@ -115,8 +117,67 @@ public sealed class ProgramRunTests : IDisposable
         Assert.DoesNotContain("elevated", PreferencesFile());
     }
 
+    /// <summary>
+    /// Ticket 2.7 (E02-REQ-17): the same way for a program of the Store. Its AUMID goes to <c>preferences.json</c> and to <c>appLaunch</c>, and to no
+    /// message of the Shell. The second start of the tile in the background brings the same window back without a second activation.
+    /// </summary>
+    [Fact]
+    public void A_program_of_the_Store_becomes_a_tile_that_activates_it_once_and_then_its_next_program()
+    {
+        const string Aumid = "Contoso.App_0123456789abc!App";
+        const int ActivatedPid = 900;
+        const long FrameHwnd = (ActivatedPid * 10) + 1;
+        using var app = Start(
+            new NativeAppHostTests.Rig(),
+            new RawProgram("Contoso", null, [], static () => [4, 5]) { ParsingName = Aumid });
+        var rig = app.Rig;
+        JsonNode Saved() => JsonNode.Parse(File.ReadAllText(Path.Combine(_root, "config", "preferences.json")))!["ownApps"]![0]!["program"]!;
+
+        app.Send("requestPrograms", "{}");
+        app.WaitFor(() => app.All("programs").Length == 1, "the list");
+        var list = app.All("programs")[0]["programs"]!.AsArray();
+        Assert.Equal(["Contoso", "Kodi", "VLC"], list.Select(program => (string)program!["name"]!));
+        Assert.Equal(["icon", "name", "programKey", "tileAppId"], list[0]!.AsObject().Select(field => field.Key).Order(StringComparer.Ordinal));
+        var icon = (string)list[0]!["icon"]!["file"]!;
+
+        var appId = (string)app.Change("s1", $$"""{"kind":"addProgram","programKey":"{{list[0]!["programKey"]}}"}""")["args"]!["appId"]!;
+        JsonNode Tile() => app.All("snapshot")[^1]["apps"]!.AsArray().Single(app => (string)app!["appId"]! == appId)!;
+        Assert.Equal(("Contoso", icon), ((string)Tile()["title"]!, (string)Tile()["icon"]!["file"]!));
+        Assert.True(JsonNode.DeepEquals(new JsonObject { ["aumid"] = Aumid }, Saved()), Saved().ToJsonString());
+
+        var process = rig.Openable(ActivatedPid);
+        rig.OnActivate = _ =>
+        {
+            rig.Parents.Add(new KeyValuePair<int, int>(ActivatedPid, 800));
+            rig.Windows.Add(new WindowInfo(FrameHwnd, 77, "ApplicationFrameWindow", Visible: true, HasOwner: false), Aumid);
+            return new StoreActivation(0, ActivatedPid);
+        };
+        app.Send("launchApp", $$"""{"appId":"{{appId}}"}""");
+        app.WaitFor(() => (string)Tile()["state"]! == "foreground", "the start");
+        Assert.Equal(FrameHwnd, Assert.Single(rig.Posted.OfType<AppWindowAttached>()).Hwnd);
+
+        app.Post(new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 5));
+        app.WaitFor(() => (string)Tile()["state"]! == "background", "Home");
+        app.Send("launchApp", $$"""{"appId":"{{appId}}"}""");
+        app.WaitFor(() => (string)Tile()["state"]! == "foreground", "the second open");
+
+        Assert.Contains(rig.Log.Entries, e => e.Msg == "windowCommand" && (string)e.Data!["type"]! == "ActivateWindow" && Convert.ToInt64(e.Data["hwnd"], CultureInfo.InvariantCulture) == FrameHwnd);
+        Assert.Equal([Aumid], rig.Activations);
+        Assert.Empty(rig.Starts);
+        Assert.Equal(0, process.KillCalls);
+
+        app.Change("s2", $$"""{"kind":"setProgram","appId":"{{appId}}","programKey":"{{list[1]!["programKey"]}}"}""");
+
+        Assert.Equal("Kodi", (string)Tile()["title"]!);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "exe": "C:\\Program Files\\Kodi\\kodi.exe", "args": ["--fs", "two words"] }"""), Saved()), Saved().ToJsonString());
+        Assert.All(app.Messages(), message => Assert.DoesNotContain("Contoso.App", message, StringComparison.OrdinalIgnoreCase));
+        Assert.All(
+            rig.Log.Entries.Where(e => e.Msg != "appLaunch"),
+            e => Assert.DoesNotContain(e.Data?.Values ?? [], value => value?.ToString()?.Contains("Contoso.App", StringComparison.OrdinalIgnoreCase) == true));
+    }
+
     /// <summary>One MediaStation on <see cref="_root"/>, ready, with the fake process world of <paramref name="rig"/>.</summary>
-    private Instance Start(NativeAppHostTests.Rig rig) => new(_root, rig);
+    private Instance Start(NativeAppHostTests.Rig rig, params RawProgram[] more) => new(_root, rig, more);
 
     private sealed class Instance : IDisposable
     {
@@ -124,7 +185,9 @@ public sealed class ProgramRunTests : IDisposable
         private readonly TextFieldPrivacyTests.View _view = new();
         private readonly ShellBridge _bridge;
 
-        public Instance(string root, NativeAppHostTests.Rig rig)
+        private readonly OrchestratorLoop _loop;
+
+        public Instance(string root, NativeAppHostTests.Rig rig, RawProgram[] more)
         {
             var configDir = Directory.CreateDirectory(Path.Combine(root, "config")).FullName;
             Images = Path.Combine(root, "images");
@@ -143,10 +206,11 @@ public sealed class ProgramRunTests : IDisposable
             _bridge.Attach(_view);
             var timers = Own(new TimerScheduler(rig.Time, message => postsTo?.Post(message)));
             var programList = Own(new ProgramListPort(
-                static () =>
+                () =>
                 [
                     new RawProgram("VLC", Vlc, [], static () => null),
                     new RawProgram("Kodi", Kodi, ["--fs", "two words"], static () => [1, 2, 3]),
+                    .. more,
                 ],
                 static _ => true,
                 Images,
@@ -175,6 +239,7 @@ public sealed class ProgramRunTests : IDisposable
                 _bridge.PublishText,
                 _bridge.PublishPrograms));
             postsTo = loop;
+            _loop = loop;
             rig.Forward = loop.Post;
 
             Send("ready", "null");
@@ -186,6 +251,11 @@ public sealed class ProgramRunTests : IDisposable
         public NativeAppHostTests.Rig Rig { get; }
 
         public string Images { get; }
+
+        public void Post(IOrchestratorMessage message) => _loop.Post(message);
+
+        /// <summary>Every message that the Shell got, as JSON text.</summary>
+        public string[] Messages() => [.. _view.Sent.Select(node => node.ToJsonString())];
 
         public void Send(string type, string payload) => _bridge.OnWebMessage(() => $$"""{"v":1,"type":"{{type}}","payload":{{payload}}}""", ShellUri);
 

@@ -198,7 +198,8 @@ public class CompositionRootStartupOrderTests
 
     /// <summary>
     /// Ticket 2.11: the adoption of a native program needs the real process list, the split of a command line and what belongs to somebody else. A test
-    /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources.
+    /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources. Ticket 2.7 adds the three sources
+    /// of a program of the Store.
     /// </summary>
     [Fact]
     public void The_native_host_gets_the_real_sources_of_its_adoption()
@@ -207,8 +208,12 @@ public class CompositionRootStartupOrderTests
 
         var host = source.IndexOf("new NativeAppHost(", StringComparison.Ordinal);
         Assert.True(host >= 0, "brak new NativeAppHost(");
-        var span = source[host..(source.IndexOf("ProcessElevation.Read);", host, StringComparison.Ordinal) + 1)];
+        const string last = "pid => new Win32ProcessIdentity().TryGet(pid)?.Exe);";
+        var end = source.IndexOf(last, host, StringComparison.Ordinal);
+        Assert.True(end >= 0, "brak " + last);
+        var span = source[host..(end + last.Length)];
 
+        Assert.Matches(@"ProcessElevation\.Read,\s+StoreApps\.Activate,\s+StoreApps\.IsMissing,", span);
         Assert.Matches(@"Win32ProcessSnapshot\.ParentMap,\s+ProcessCommandLines\.All,", span);
         Assert.Matches(@"WindowsCommandLine\.Arguments,", span);
         Assert.Matches(
@@ -225,12 +230,12 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"new AvailabilityPort\(\(\) => BrowserPlatform\.ResolveBrowser\(BrowserKind\.Edge\), NativeExe\.Find, loop\.Post, log\);", source);
+        Assert.Matches(@"new AvailabilityPort\(\(\) => BrowserPlatform\.ResolveBrowser\(BrowserKind\.Edge\), NativeExe\.Find, loop\.Post, log, StoreApps\.IsMissing\);", source);
         var port = source.IndexOf("new AvailabilityPort(", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
         Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
         Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
-        Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read\);", source);
+        Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read,\s+StoreApps\.Activate,", source);
     }
 
     /// <summary>

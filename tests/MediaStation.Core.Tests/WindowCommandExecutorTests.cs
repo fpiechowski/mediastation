@@ -96,6 +96,10 @@ public class WindowCommandExecutorTests
 
         public bool ChromiumKiosk { get; set; } = true;
 
+        public string? AppUserModelId(long hwnd) => null;
+
+        public bool IsCloaked(long hwnd) => false;
+
         public bool IsChromiumKiosk(long hwnd)
         {
             Calls.Add("isChromium");
@@ -784,6 +788,10 @@ public class WindowCommandExecutorTests
         public bool IsIconic(long hwnd) => false;
 
         public bool IsVisible(long hwnd) => false;
+
+        public string? AppUserModelId(long hwnd) => null;
+
+        public bool IsCloaked(long hwnd) => false;
 
         public bool IsChromiumKiosk(long hwnd) => false;
 

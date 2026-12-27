@@ -1,8 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using MediaStation.App.Platform.Input;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Dwm;
+using Windows.Win32.UI.Shell.PropertiesSystem;
 using Windows.Win32.UI.WindowsAndMessaging;
 
 namespace MediaStation.App.Platform.Window;
@@ -21,6 +24,55 @@ internal sealed class Win32WindowApi : IWindowApi
     public bool IsIconic(long hwnd) => PInvoke.IsIconic(ToHandle(hwnd));
 
     public bool IsVisible(long hwnd) => PInvoke.IsWindowVisible(ToHandle(hwnd));
+
+    public unsafe string? AppUserModelId(long hwnd)
+    {
+        try
+        {
+            var iid = typeof(IPropertyStore).GUID;
+            if (PInvoke.SHGetPropertyStoreForWindow(ToHandle(hwnd), &iid, out var raw).Failed)
+            {
+                return null;
+            }
+
+            var store = (IPropertyStore)raw;
+            try
+            {
+                var key = PInvoke.PKEY_AppUserModel_ID;
+                store.GetValue(&key, out var value);
+                try
+                {
+                    if (PInvoke.PropVariantToStringAlloc(value, out var text).Failed)
+                    {
+                        return null;
+                    }
+
+                    var id = text.ToString();
+                    Marshal.FreeCoTaskMem((IntPtr)text.Value);
+                    return string.IsNullOrEmpty(id) ? null : id;
+                }
+                finally
+                {
+                    PInvoke.PropVariantClear(ref value);
+                }
+            }
+            finally
+            {
+                Marshal.ReleaseComObject(store);
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // A window that is gone, or that refuses the read (with any HRESULT), has no id: one window never ends the search.
+            return null;
+        }
+    }
+
+    public unsafe bool IsCloaked(long hwnd)
+    {
+        int cloaked = 0;
+        return PInvoke.DwmGetWindowAttribute(ToHandle(hwnd), DWMWINDOWATTRIBUTE.DWMWA_CLOAKED, &cloaked, sizeof(int)).Succeeded && cloaked != 0;
+    }
 
     public unsafe bool IsChromiumKiosk(long hwnd)
     {

@@ -14,8 +14,8 @@ using Windows.Win32.UI.Shell.PropertiesSystem;
 namespace MediaStation.App.Hosts.Programs;
 
 /// <summary>
-/// The read of <c>shell:AppsFolder</c>, the list of the Start menu (AD-31): the name, the link target and the link arguments of each item, and its icon of
-/// 256 px as a PNG. It only reads. Call it from an STA thread.
+/// The read of <c>shell:AppsFolder</c>, the list of the Start menu (AD-31): the name, the parsing name, the link target and the link arguments of each
+/// item, and its icon of 256 px as a PNG. It only reads. Call it from an STA thread.
 /// </summary>
 internal static class AppsFolderReader
 {
@@ -63,10 +63,13 @@ internal static class AppsFolderReader
             {
                 var properties = (IShellItem2)item;
                 programs.Add(new RawProgram(
-                    Name(item),
+                    Name(item, SIGDN.SIGDN_NORMALDISPLAY),
                     Text(properties, PInvoke.PKEY_Link_TargetParsingPath),
                     SplitArguments(Text(properties, PInvoke.PKEY_Link_Arguments)),
-                    () => Icon(item)));
+                    () => Icon(item))
+                {
+                    ParsingName = Name(item, SIGDN.SIGDN_PARENTRELATIVEPARSING),
+                });
             }
             catch (Exception)
             {
@@ -107,12 +110,12 @@ internal static class AppsFolderReader
         }
     }
 
-    private static unsafe string? Name(IShellItem item)
+    private static unsafe string? Name(IShellItem item, SIGDN form)
     {
         PWSTR name = default;
         try
         {
-            item.GetDisplayName(SIGDN.SIGDN_NORMALDISPLAY, &name);
+            item.GetDisplayName(form, &name);
             return name.Value is null ? null : name.ToString();
         }
         catch (Exception ex) when (ex is COMException or ArgumentException or IOException)
