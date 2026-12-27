@@ -275,7 +275,7 @@ Ticket 2.13 na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-27.
 - Testy: `text-focus.test.ts`, `raw-keys.test.ts`, `bundle.dom.test.ts`, `website/bundle.test.ts`, `edge/website.edge.test.ts`.
 - Architektura (AD-7, AD-31, „Deferred”) i `deferred-work.md` (DW-600 `done`, `DW-NEW-2.13-1`).
 
-**Przegląd** (thorough, 4 soczewki, 27 wierszy). Poprawione: medium 3 (przejście z pola na jego element z `tabindex`; wejście z takiego elementu na pole; fałszywe `true` po przeniesieniu fokusu przez stronę), low 4 (`raw-keys.ts`, wiersz „Deferred”, test przywrócenia stylu, angielska nazwa testu). Odłożone z przeglądu: nic. Odrzucone, z powodem w „Review Triage Log”: AD-19 nie pozwala na test z kliknięciem (2 wiersze); wiersze tylko o pliku planu (6); brak `(auto)` w tickecie dla BUG-06; przyjęte ryzyko z przerwanym `blur` (2); host `contenteditable`; testy sprawdzają komunikaty, nie klawiaturę; BUG-06 na bundlu z jednym rootem.
+**Przegląd** (thorough, 4 soczewki, 27 wierszy). Poprawione: medium 3 (przejście z pola na jego element z `tabindex`; wejście z takiego elementu na pole; fałszywe `true` po przeniesieniu fokusu przez stronę), low 4 (`raw-keys.ts`, wiersz „Deferred”, test przywrócenia stylu, angielska nazwa testu). Odłożone: `DW-NEW-2.13-1` (czerwony `InstallScriptTests` przy równoległym zapisie, poza tą zmianą); z przeglądu nic. Odrzucone, z powodem w „Review Triage Log”: AD-19 nie pozwala na test z kliknięciem (2 wiersze); wiersze tylko o pliku planu (6); brak `(auto)` w tickecie dla BUG-06; przyjęte ryzyko z przerwanym `blur` (2); host `contenteditable`; testy sprawdzają komunikaty, nie klawiaturę; BUG-06 na bundlu z jednym rootem.
 
 **Zalecenie dodatkowego przeglądu: `true`** (co najmniej dwie poprawki medium). Niesprawdzone ryzyko:
 
