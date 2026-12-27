@@ -1,0 +1,229 @@
+---
+title: 'Lista programów pokazuje i uruchamia także programy ze Sklepu'
+type: feature
+ticket: '7'
+created: '2026-12-27'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: medium
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - tools/probe-tiles.ps1
+  - src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs
+  - src/MediaStation.App/Hosts/Programs/ProgramRules.cs
+  - src/MediaStation.App/Hosts/Native/NativeAppHost.cs
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E02-REQ-17, E02-REQ-10, E02-REQ-18, E02-REQ-19, E02-REQ-21, OKR-1, INV-1, INV-5, INV-8
+
+**Problem:** Lista programów pomija programy ze Sklepu, bo nie mają ścieżki `exe`. Ich okno należy zwykle do procesu `ApplicationFrameHost`, więc host nie znajduje go w drzewie uruchomionego procesu.
+
+**Approach:** App pokazuje na liście pozycje z AUMID pakietu, a Core zapisuje wybór jako `program: { aumid }`. NativeAppHost uruchamia taki wpis przez `IApplicationActivationManager.ActivateApplication`, szuka okna po `AppUserModel.ID` i podaje pid z aktywacji jako `rootPid`.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-1, INV-5, INV-8. Reguły AD-10, AD-15, AD-16, AD-24, AD-25, AD-26, AD-27 i AD-31 obowiązują, także reguły AD-26 i AD-27 scalone po dopracowaniu biletu (`d9d120a2`).
+- Wpisy `program: { exe, args }`, ich klucze, ich start i ich adopcja (AD-10) działają jak dziś. Pozycja listy z istniejącą pełną ścieżką `exe` zostaje programem z `exe`, także gdy ma AUMID.
+- Komunikat `programs` ma te same cztery pola: `programKey`, `name`, `icon`, `tileAppId`. Shell nie dostaje AUMID ani ścieżki.
+- `programName` w `settings` to nazwa programu z listy (`title` wpisu), nigdy AUMID (AD-26).
+- Pole `aumid` w `apps.json` daje ten sam błąd configu co dziś. `apps.json` nie dostaje nowego pola.
+- Log nie ma tytułu okna. Log listy ma tylko liczbę pozycji. `ToString()` wpisu, zmiany i Eventu nie pokazuje AUMID. AUMID stoi tylko we wpisie `appLaunch`, tam, gdzie dziś stoi linia poleceń.
+- Host nigdy nie kończy `ApplicationFrameHost`, powłoki Windows ani samego MediaStation.
+- Host tylko zgłasza fakty. Nie podnosi i nie maksymalizuje okna (AD-14, AD-15).
+- W `CompositionRoot` bilet tylko dopisuje linie i argumenty, bez przestawiania kodu: obok budują się 3.3 i 4.4, które zmieniają ten sam plik.
+- `hitl` zostaje `false`. Testy .NET idą tylko z filtrem `Category!=Desktop`.
+
+**Never:**
+- Adopcja działającego programu ze Sklepu przy starcie MediaStation. `ProbeExisting` dla wpisu z `aumid` bez własnej sesji nic nie zgłasza (otwarte pytanie biletu, należy do Winstona).
+- Obserwator okien dla typu `native`, maksymalizacja okna, zmiana Shella, zmiana hostów Browser i Moonlight, pole `moonlightProgramKey` (epic-hosty-moonlight).
+- Żywy check, sonda, start MediaStation, start programu ze Sklepu, Edge z oknem, konto Netflix. `live_run` jest `false`.
+- Dane z komputera (nazwy programów, AUMID z odczytu) w teście, planie albo logu testu. Surowy raport sondy zostaje poza repo.
+
+## I/O & Edge-Case Matrix
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| E02-REQ-17 | Lista | AUMID pakietu bez `exe`; program z `exe` i AUMID; adres; odinstalowanie; AUMID bez `!` | na liście są dwie pierwsze pozycje; druga ma `exe` i swój dzisiejszy klucz | pozostałe pominięte bez wpisu |
+| E02-REQ-17 | Klucz i ikona | ten sam AUMID w dwóch odczytach, raz inną wielkością liter | ten sam `programKey`; ikona PNG tą samą drogą co dla `exe` | brak ikony daje `icon: null` |
+| E02-REQ-17 | Dwie pozycje z tym samym AUMID | jeden odczyt | jedna pozycja, pierwsza | bez błędu |
+| E02-REQ-17 | Zapis | `addProgram` z kluczem programu ze Sklepu | `ownApps` ma `type: native`, `program: { aumid }`, bez `exe` i `args`; wynik ma `args.appId` | nieudany zapis nie daje kafelka |
+| E02-REQ-17 | `setProgram` `exe`→`aumid` i z powrotem | własny kafelek `native` | całe `program` jest nowe; `title` i `icon` w tym samym zapisie; `tiles.<appId>.elevated` znika | nieznany klucz: `unknownProgram`, bez zapisu |
+| E02-REQ-17 | `setProgram` z tym samym AUMID | inna wielkość liter | `ok` bez zapisu | bez błędu |
+| E02-REQ-17 | Ten sam kafelek | AUMID wpisu różni się tylko wielkością liter | `tileAppId` tego kafelka; wpis z `exe` nigdy nie pasuje do programu ze Sklepu | bez błędu |
+| INV-5 | Odczyt wpisu | `{ "aumid": "Contoso.App_0123456789abc!App" }` | `StoreApp` w rejestrze, także po restarcie | brak |
+| INV-5 | Zły `aumid` | bez `!`, dwa `!`, spacja, ukośnik, pusty, liczba, ponad 256 znaków | wpis pominięty i zostaje w pliku | jeden `warn preferenceIgnored` z `$.ownApps[i].program` |
+| INV-5 | `exe` i `aumid` razem | oba pola | wygrywa `exe` według dzisiejszej reguły; zły `exe` albo złe `args` dalej psują wpis | jak dziś |
+| E02-REQ-17 | Okno w ramce | `ApplicationFrameWindow` z AUMID wpisu, inny pid | `AppWindowAttached` z tym `hwnd` i `rootPid` równym pid z aktywacji | brak |
+| E02-REQ-17 | Okno bez ramki | okno bez AUMID w drzewie pid z aktywacji | to okno jest wybrane | brak |
+| E02-REQ-17 | Ukryta ramka | okno z AUMID wpisu jest `cloaked` i nie jest zminimalizowane | host czeka dalej; odkryte okno zgłasza | po terminie jak „Brak okna” |
+| E02-REQ-17 | Zminimalizowane okno | `cloaked` i zminimalizowane | okno jest wybrane | brak |
+| E02-REQ-17 | Cudze okno | ramka z innym AUMID; `Windows.UI.Core.CoreWindow` z pid z aktywacji | żadne nie jest wybrane | brak |
+| E02-REQ-17 | Program działa przed otwarciem | pid z aktywacji był na liście procesów przed nią | jego okno, `adopted: true`, bez drugiego procesu | brak okna: `Failed`, a program działa dalej |
+| E02-REQ-17 | Home i drugie otwarcie | kafelek w `Background` | Orchestrator aktywuje to samo okno; druga aktywacja nie idzie | brak |
+| E02-REQ-17 | Zamknięcie | Stop; okno reaguje albo nie reaguje na `WM_CLOSE` | `WM_CLOSE` do ramki; po terminie koniec drzewa `rootPid` i tylko jego | `ProcessExited` najwyżej raz |
+| E02-REQ-17 | Aktywacja daje cudzy pid | obraz pid to `ApplicationFrameHost.exe` albo drzewo pid ma MediaStation lub powłokę Windows | start nieudany, bez `WM_CLOSE` i bez kończenia procesu | jeden `warn`, `Failed` |
+| E02-REQ-18 | Koniec programu | proces `rootPid` kończy się kodem 0 po oknie | `NotRunning` | inny kod: `Failed`, jak dla `exe` |
+| E02-REQ-19 | Brak programu | `shell:AppsFolder` nie zna AUMID | `Unavailable` z `programMissing`, bez czekania na OK | inny błąd odczytu liczy się jako „jest” |
+| E02-REQ-21 | Błąd aktywacji | HRESULT błędu, program jest na liście Windows | nieudany start, `Failed` | dokładnie jeden `warn nativeStartFailed` z `reason` i `hresult` |
+| E02-REQ-21 | Brak okna | aktywacja się udała, okna nie ma w terminie | `CommandFailed` z `WindowNotFound` przed terminem `Starting` | dokładnie jeden `warn` |
+| E02-REQ-19 | Aktywacja programu, którego nie ma | HRESULT błędu i brak AUMID w `shell:AppsFolder` | od razu `programMissing`, jak dla brakującego `exe` | jeden `info` hosta i jeden `warn` pętli (DW-386) |
+| E02-REQ-17 | Administrator | token `rootPid`: tak, token procesu ramki: nie | `elevated: true` | odczyt, który rzuca, daje `null` |
+
+</intent-contract>
+
+## Code Map
+
+**Core**
+- `src/MediaStation.Core/Config/AppsConfig.cs:93` -- `NativeApp`, `sealed`, z własnym `Equals`, `GetHashCode` i `ToString`. Komentarz `AppEntry` mówi, że rekord ma tylko pola pliku. `WebsiteApp` jest wzorem typu, którego nie ma w `apps.json`.
+- `src/MediaStation.Core/Config/ConfigValidation.cs:404,750-765` -- reguły `native` i ścisły odczyt (`UnmappedMemberHandling.Disallow`). Nie zmieniać.
+- `src/MediaStation.Core/Config/Preferences.cs` -- `OwnProgramPreference`, `ProgramPreference` (własne `Equals`, `ToString` bez treści).
+- `src/MediaStation.Core/Config/PreferencesReader.cs:244,250` -- tworzy `NativeApp`; `TryReadProgram` z komentarzem, że `aumid` przyjdzie później.
+- `src/MediaStation.Core/Config/SettingsReducer.cs:71-91,193` -- zapis `program` i pomocnik `Program(exe, args)`.
+- `src/MediaStation.Core/Contracts/ProgramMessages.cs` -- `ProgramEntry`; `ProgramsRead` ma listę z `[JsonIgnore]`; `ShellProgram` bez zmian.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs:72` -- `IsProgramOf`. `Orchestrator.Settings.cs:229-268` -- `OnAddProgram`, `OnSetProgram`. `Orchestrator.Preferences.cs:201` -- `SamePicture`.
+- Tylko do odczytu: `Orchestrator.Failures.cs` (`ClientNotFound` w `Starting` → `EnterProgramMissing`; kod 0 → `NotRunning`), `Orchestrator.Launch.cs` (`Background` → `ActivateWindow`), `ForegroundOwnerResolver` i `Input/ManagedWindows.cs:98` (najpierw `Hwnd`, potem `RootPid`, więc ramka z innym pid działa).
+
+**App**
+- `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs` -- `Programs`, `Text`, `Item(parsingName)`, `Icon`. `ProgramRules.cs` -- `RawProgram`, `ListedProgram`, `Select`, `Key`. `ProgramListPort.cs` -- `Entry` robi `ProgramEntry`.
+- `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- `StartCoreAsync`, `ProbeCore`, `FailWith`, konstruktor ze szwami. `NativeAdoption.cs` -- `ForeignProcesses` (pid MediaStation i powłoki).
+- `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- `PickWindow` (:220), `FindStartedWindow`, `TryReportStarted` (:341, stałe `adopted: false`), `TryReadElevated` w pięciu miejscach z `window.Pid` (:343, :391, :642, :700, :723), `CloseAndKillAsync`, `ProbeOwnSession`, `ReportAdoptedSession`. `CurrentSession(appId)` (:460, `private`) daje bieżącą sesję. Klasa bazowa jest wspólna z `MoonlightHost`: domyślne zachowanie zostaje.
+- `src/MediaStation.App/Hosts/HostSession.cs`, `AvailabilityPort.cs:33,~98` (`_findExe(app.Exe) is null`).
+- `src/MediaStation.App/Platform/Window/IWindowApi.cs`, `Win32WindowApi.cs`, `WindowTreePicker.cs`; `Platform/System/Win32ProcessIdentity.cs` (obraz procesu po pid), `Platform/System/NativeMethods.txt` (CsWin32).
+- `src/MediaStation.App/CompositionRoot.cs:543` (`AvailabilityPort`), `:748-767` (`CreateNativeHost`).
+
+**Testy**
+- `tests/MediaStation.Core.Tests/`: `OwnAppsTests.cs:187` (dziś `{ "aumid": … }` to zły program), `NativeAppHostTests.cs` (`Rig`, `FakeWindows`), `NativeAppLoopTests.cs` (jeden `warn`), `OrchestratorProgramsTests.cs`, `OrchestratorSettingsTests.cs`, `OrchestratorElevatedTests.cs`, `ProgramRunTests.cs` (cała droga), `ConfigValidationTests.cs`, `CoreMessageContractTests.cs`, `TextFieldPrivacyTests.cs:350`, `CompositionRootStartupOrderTests.cs:211,228,233` (wyrażenia, które kończą się na `ProcessElevation.Read);` i na linii `AvailabilityPort`).
+- `tests/MediaStation.App.Tests/`: `ProgramListTests.cs`, `AvailabilityPortTests.cs`; własny `NativeMethods.txt`.
+- Inne atrapy `IWindowApi` do uzupełnienia: `OskWindowHarnessTests.cs:322`, `NativeAdoptionProcessTests.cs:228`, `MoonlightHostTests.cs:3310`, `OskWindowExecutorTests.cs:83`, `WindowCommandExecutorTests.cs:164,806`.
+- Projekty testów włączają pliki App po jednym (`Compile Include`). Nowy plik App wymaga wpisu w `MediaStation.Core.Tests.csproj` albo `MediaStation.App.Tests.csproj`.
+- `web/` bez zmian: kontrakt Shella jest ten sam.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `tests/MediaStation.Core.Tests/OwnAppsTests.cs` -- najpierw test: poprawny `{ aumid }` nie daje wpisu `$.ownApps[0].program`, a rejestr ma jeden wpis. Uruchom go na dzisiejszym kodzie i zapisz nazwę i komunikat czerwonej asercji -- bilet wymaga czerwonej asercji, nie błędu kompilacji. Dzisiejszy przypadek `{ "aumid": "Store.App_1!App" }` zostaje zły, bo nie ma kształtu AUMID pakietu.
+- [ ] `src/MediaStation.Core/Config/PackageAppId.cs` (nowy) -- `IsValid(string?)`: kształt `<nazwa>_<13 znaków wydawcy>!<id>`, jeden `!`, najwyżej 256 znaków -- jedna reguła dla pliku i listy. Testy przypadków z macierzy.
+- [ ] `src/MediaStation.Core/Config/AppsConfig.cs` -- `NativeApp` traci `sealed`, jego `Equals` jest `virtual`; nowy `StoreApp : NativeApp` z polem `Aumid`, `Exe` równym `""` i `ToString` bez AUMID; bez `JsonDerivedType` -- wpis `native` dla rejestru, a nie pole `apps.json`. Test w `ConfigValidationTests.cs`: `aumid` w `apps.json` daje ten sam błąd co przed zmianą.
+- [ ] `src/MediaStation.Core/Contracts/ProgramMessages.cs`, `Config/Preferences.cs` -- `string? Aumid { get; init; }` w `ProgramEntry`, `OwnProgramPreference` i `ProgramPreference`, także w ich `Equals` i `GetHashCode`; `ToString` bez AUMID.
+- [ ] `src/MediaStation.Core/Config/PreferencesReader.cs`, `SettingsReducer.cs` -- odczyt i zapis `program: { aumid }` według macierzy -- plik przeżywa restart. Testy obu kierunków `exe`↔`aumid` i zapisu z ponownym odczytem.
+- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Programs.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs` -- `IsProgramOf` i `SamePicture` znają AUMID; obie zmiany przekazują `Aumid` -- `tileAppId`, `ok` bez zapisu i nowa ikona. Testy w `OrchestratorProgramsTests.cs` i `OrchestratorSettingsTests.cs` (`programName` bez AUMID).
+- [ ] `src/MediaStation.App/Hosts/Programs/AppsFolderReader.cs`, `ProgramRules.cs`, `ProgramListPort.cs` -- `RawProgram` dostaje nazwę parsowania (`SIGDN_PARENTRELATIVEPARSING`), `ListedProgram` dostaje `Aumid`; `Select` bierze najpierw regułę `exe`, potem AUMID; klucz to SHA-256 z AUMID wielkimi literami. Testy w `ProgramListTests.cs` na danych zapisanych w teście.
+- [ ] `src/MediaStation.App/Platform/System/NativeMethods.txt`, `src/MediaStation.App/Hosts/Native/StoreApps.cs` (nowy) -- `Activate(aumid)` zwraca HRESULT i pid (`ActivateApplication` z `AO_NOERRORUI`, bez argumentów); `IsMissing(aumid)` pyta `SHCreateItemFromParsingName("shell:AppsFolder\<aumid>")` i zwraca `true` tylko dla `0x80070002`. Zwolnij obiekty COM. Test `IsMissing` dla AUMID, którego nie ma, bez startu programu.
+- [ ] `src/MediaStation.App/Platform/Window/IWindowApi.cs`, `Win32WindowApi.cs` i atrapy -- `AppUserModelId(long hwnd)` (`SHGetPropertyStoreForWindow`, `PKEY_AppUserModel_ID`; błąd daje `null`) i `IsCloaked(long hwnd)` (`DWMWA_CLOAKED`; błąd daje `false`). Test App ustawia i czyta AUMID na oknie, którego nikt nie pokazuje. Klasa testu dostaje wpis z powodem w `DesktopTraitExceptions` (`tests/MediaStation.Core.Tests/DesktopTraitGuardTests.cs`), jak `PowerNotificationsHarnessTests`: okno nigdy nie jest widoczne i nie bierze fokusu.
+- [ ] `src/MediaStation.App/Hosts/HostSession.cs`, `ProcessAppHost.cs` -- sesja ma `Aumid`; `CurrentSession` (dziś `private`) jest `protected`, więc host bierze z niej bieżącą sesję; `TryReportStarted` bierze `session.Adopted`; pid do odczytu `elevated` daje metoda wirtualna, domyślnie `window.Pid`, w pięciu miejscach -- `MoonlightHost` i wpisy `exe` działają jak dziś.
+- [ ] `src/MediaStation.App/Hosts/Native/NativeAppHost.cs` -- start, wybór okna, straż cudzych procesów, `elevated` z `rootPid` i cicha sonda dla `StoreApp`, według Design Notes; nowe szwy na końcu konstruktora (aktywacja, `IsMissing`, obraz procesu po pid). Testy w `NativeAppHostTests.cs` i `NativeAppLoopTests.cs` dla każdego wiersza macierzy o starcie, oknie, zamknięciu i administratorze.
+- [ ] `src/MediaStation.App/Hosts/AvailabilityPort.cs` -- `StoreApp` sprawdza `IsMissing`, inny `native` jak dziś. Test w `AvailabilityPortTests.cs`: brak AUMID, obecny AUMID, inny błąd.
+- [ ] `src/MediaStation.App/CompositionRoot.cs` -- tylko dopisz nowe argumenty na końcu wywołań `AvailabilityPort` i `NativeAppHost`; popraw wyrażenia w `CompositionRootStartupOrderTests.cs` -- 3.3 i 4.4 zmieniają ten sam plik.
+- [ ] `tests/MediaStation.Core.Tests/ProgramRunTests.cs`, `CoreMessageContractTests.cs`, `TextFieldPrivacyTests.cs` -- cała droga: lista, `addProgram`, plik, aktywacja, Home, drugie otwarcie bez drugiej aktywacji, `setProgram`; komunikat ma cztery pola bez AUMID; znacznik w AUMID jest tylko w `appLaunch`, a znacznik w tytule okna nigdzie.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- AD-31: „Program Windows”, „Okno programu ze Sklepu” i „Niedostępne” dostają `[zbudowane, ticket 2.7, <data> (auto)]`, znacznik ZAŁOŻENIE znika, a okno rozpoznaje NativeAppHost, nie WindowManager. AD-26: źródło `programKey`, reguła „Który kafelek ma program”, punkt „Programy ze Sklepu” i token `rootPid`. AD-15: okno po AUMID. AD-10: wpis ze Sklepu nie jest adoptowany przy starcie. AD-24: `program: { aumid }`. Zmień tylko te zdania.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` i `deferred` w tym planie -- wpis `### DW-NEW-2.7-1: kafelek programu ze Sklepu może mówić nieprawdę po zamknięciu okna znakiem X`, severity `medium (unverified)`, `owner: backlog`; treść w Design Notes, „Granice”.
+
+**Acceptance Criteria:**
+- E02-REQ-17: WHEN `shell:AppsFolder` ma pozycję bez `exe` z AUMID pakietu, komunikat `programs` shall mieć ją z nazwą, ikoną i kluczem, w czterech polach, bez AUMID.
+- E02-REQ-17: WHEN użytkownik wybierze program ze Sklepu, `preferences.json` shall mieć wpis `type: native` z `program: { aumid }`, a kafelek shall być na ekranie głównym także po ponownym odczycie pliku.
+- E02-REQ-17: WHEN użytkownik otworzy ten kafelek, MediaStation shall uruchomić AUMID wpisu dokładnie raz i dać kafelkowi stan `Foreground` z oknem programu.
+- E02-REQ-17: WHEN użytkownik naciśnie Home i otworzy kafelek drugi raz, MediaStation shall aktywować to samo okno bez drugiej aktywacji programu.
+- E02-REQ-17: WHEN MediaStation zamyka kafelek, MediaStation shall zakończyć najwyżej drzewo `rootPid`, a `ApplicationFrameHost` shall działać dalej.
+- E02-REQ-18: WHEN program po pokazaniu okna skończy się kodem 0, kafelek shall mieć stan `NotRunning`.
+- E02-REQ-19: IF Windows nie zna AUMID wpisu, THEN kafelek shall mieć stan „Niedostępne” z powodem `programMissing`.
+- E02-REQ-21: IF aktywacja zwróci błąd albo okno nie pojawi się w terminie, THEN kafelek shall mieć stan `Failed`, a log shall mieć jeden `warn` o tym starcie.
+- E02-REQ-10: Log całej drogi shall nie mieć tytułu okna.
+- INV-5: WHERE wpis ma `program: { exe, args }`, MediaStation shall zapisać, porównać, uruchomić i adoptować go tak jak przed zmianą; dotychczasowe testy tych reguł przechodzą bez zmiany oczekiwań.
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje niżej są z 2026-12-27 (auto), Plan 2.7.
+
+**Osobny rekord `StoreApp`, a nie pole w `NativeApp`.** Pomiar w .NET 10 na ALDER: przy `UnmappedMemberHandling.Disallow` pole z `[JsonIgnore]` jest po cichu przyjęte. `aumid` w `apps.json` przestałby więc być błędem. Rekord pochodny bez `JsonDerivedType` zostawia ścisły odczyt, a `OfType<NativeApp>()`, typ, `Back` i `Pointer` działają bez zmian. Zmiany i Eventy (`ProgramEntry`, dwie `…Preference`) nie idą przez `apps.json`, więc tam wystarcza pole `Aumid`.
+
+**Kształt AUMID.** Pomiar tylko do odczytu na ALDER: z 348 pozycji 48 ma `!` w nazwie parsowania. Żadna z nich nie ma ścieżki, a wszystkie pasują do `^[A-Za-z0-9.-]+_[a-z0-9]{13}![A-Za-z][A-Za-z0-9.]*$` i mają najwyżej 83 znaki. Reguła porównuje bez wielkości liter. Pozycja bez `!` zostaje poza listą.
+
+**Start `StoreApp`:**
+1. Żywa adoptowana sesja: ten sam raport co dziś (`TryReportExisting`, bez szukania procesów).
+2. `RegisterForStartAsync` z sesją, która ma `Aumid`. Potem odczyt listy procesów, potem aktywacja.
+3. Błąd HRESULT: gdy `IsMissing`, droga `exeNotFound` (`info` i `ClientNotFound`); inaczej `FailWith` z `activationFailed` i `hresult`.
+4. Straż: pid 0, obraz `ApplicationFrameHost.exe` albo drzewo z pid MediaStation lub powłoki daje `FailWith` bez zamykania. Obraz, którego nie da się odczytać, przechodzi.
+5. `session.Adopted` = pid był na liście z kroku 2. Host otwiera proces (`_openProcess`); `null` znaczy `exitedBeforeWindow`.
+6. Wspólne czekanie na okno i raport. Gdy okna nie ma albo Stop przyszedł w trakcie, host kończy drzewo tylko wtedy, gdy program uruchomił ten start. Programu, który działał wcześniej, nie kończy.
+
+`appLaunch` ma `appId`, `aumid` i `pid`. Każda porażka zwalnia tylko własną sesję.
+
+**Wybór okna.** `PickWindow` czyta `Aumid` z bieżącej sesji, nie z rejestru: po `setProgram` stary program działa dalej. Bez `Aumid` działa reguła bazy.
+
+```csharp
+bool Shown(WindowInfo w) => w is { Visible: true, HasOwner: false } && (!_windows.IsCloaked(w.Hwnd) || _windows.IsIconic(w.Hwnd));
+var shown = windows.Where(Shown).ToList();
+return shown.FirstOrDefault(w => string.Equals(_windows.AppUserModelId(w.Hwnd), aumid, StringComparison.OrdinalIgnoreCase))
+    ?? shown.FirstOrDefault(w => tree.Contains(w.Pid) && w.ClassName != "Windows.UI.Core.CoreWindow");
+```
+
+Host czyta AUMID i `cloaked` tylko dla sesji ze Sklepu, więc start wpisu `exe` nie robi nowych wywołań.
+
+**„Czy program jest”.** Pomiar na ALDER: `SHCreateItemFromParsingName` działa w MTA i w STA, ok. 15 ms na AUMID. Brak daje `0x80070002`, także dla znanej rodziny z nieznanym id. Port ma własny wątek, więc nie potrzebuje pamięci podręcznej. Inny błąd liczy się jako „jest”, tak jak nieczytelny plik `exe` (AD-31).
+
+**Granice (treść DW-NEW-2.7-1 i akceptacji epiki).**
+- Gdy użytkownik zamknie okno znakiem X programu, Windows może trzymać uśpiony proces albo zakończyć go kodem innym niż 0. Kafelek może wtedy dalej wyglądać na działający albo pokazać `Failed`. Sonda zmierzyła tylko odwrotny kierunek: koniec procesu usuwa okno. Typ `native` nie ma obserwatora okien (AD-15), a bilet go nie dodaje. Rozstrzygnie to pomiar na UM760.
+- To samo dotyczy programu, który Windows zakończy w tle. Program z pakietu, który odda pracę innemu procesowi i skończy się przed oknem, daje nieudany start, jak dziś wpis `exe`.
+- Minimalizacji i powrotu sonda nie mierzyła.
+
+**Testy czułe na obciążenie.** Gdy bramka pada tylko na nich (np. `MoonlightCatalogTests`, `MoonlightPrivacyTests`, `ProgramRunTests`), nie powtarzaj jej bez zmiany. Przenieś z commita `be39ef5c` trzy linie do `<PropertyGroup>` w `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj`, po `<IsTestProject>true</IsTestProject>`, i dopiero wtedy uruchom bramkę. Tych linii nie ma w bazie (sprawdzone 2026-12-27):
+
+```xml
+<!-- Many tests block a pool thread while they wait for work that needs the pool. With the default minimum (the CPU count) the pool grows by about one
+     thread a second, so at the start of a run a Task.Run can wait more than 20 s and waits of the tests time out. -->
+<ThreadPoolMinThreads>100</ThreadPoolMinThreads>
+```
+
+Gdy 3.3 albo 4.4 scali je wcześniej, weź wersję z `master`.
+
+## Verification
+
+Maszyna planu: ALDER (`$env:COMPUTERNAME` = `ALDER`, płyta i model `B760 Pro RS/D4`, Windows 11 Home). Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomił builda, testów ani bramki.
+
+**Commands:**
+- `dotnet test tests/MediaStation.Core.Tests --filter "FullyQualifiedName~OwnAppsTests&Category!=Desktop"` przed zmianą kodu -- expected: nowy test pada na asercji; zapisz nazwę i komunikat.
+- `dotnet build MediaStation.slnx` -- expected: 0 błędów i żadnego nowego ostrzeżenia w zmienionych plikach.
+- `dotnet test --filter "Category!=Desktop"` -- expected: wszystkie testy przechodzą; pełne wyjście w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.7-dev-test-<k>.log`.
+- `npm ci`, `npm run contracts`, `npm run build:shell`, `npm run typecheck`, `npm test`, `npm run test:edge` w `web/`, w tej kolejności -- expected: kod wyjścia 0.
+- `git diff --stat 868cd1c59755dea3ee3a13816aab67b2f13122a2 -- web src/MediaStation.App/Hosts/Browser src/MediaStation.App/Hosts/Moonlight src/MediaStation.Core/Config/ConfigValidation.cs` -- expected: brak zmian.
+- `git diff 868cd1c59755dea3ee3a13816aab67b2f13122a2 -- src/MediaStation.App/CompositionRoot.cs` -- expected: tylko dopisane linie i argumenty.
+- `tools/run-gates.ps1 -Ref 2.7` w tle, bez `NO_COLOR`, z limitem co najmniej 60 min -- expected: ostatnia linia `GATE PASS`. Przy czerwonych tylko testach czułych na obciążenie stosuj regułę z Design Notes.
+
+**Manual checks (if no CLI):**
+- Przeczytaj zmienione zdania AD-10, AD-15, AD-24, AD-26 i AD-31: żadne nie mówi już, że `aumid` jest do zbudowania albo że okno rozpoznaje WindowManager.
+
+Live (not-applicable: live checks off):
+- Dodanie programu ze Sklepu z listy na UM760 i jego ikona na kafelku: `not-applicable`, powód `live checks off`; sprawdza to akceptacja epiki.
+- Otwarcie kafelka, Home, drugie otwarcie tego samego okna i zamknięcie z menu na UM760: `not-applicable`, powód `live checks off`; dowodem w bilecie są testy hosta, pętli i `ProgramRunTests`.
+- Zamknięcie okna znakiem X programu, a potem stan kafelka na UM760: `not-applicable`, powód `live checks off`; to pomiar dla `DW-NEW-2.7-1`.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu, 2026-12-27, ALDER (płyta i model `B760 Pro RS/D4`, Windows 11 Home). Zatrzymanie po planie na życzenie wywołania („Halt after planning.”).
+
+- `git merge-base --is-ancestor 868cd1c59755dea3ee3a13816aab67b2f13122a2 HEAD`: kod wyjścia 0.
+- Etap nie zmienił kodu i nie uruchomił builda, testów, bramki, MediaStation, Edge ani programu ze Sklepu.
+- Pomiary tylko do odczytu na ALDER: kształt AUMID w `shell:AppsFolder`, odpowiedź `SHCreateItemFromParsingName` dla obecnego i brakującego AUMID, pole `[JsonIgnore]` przy ścisłym odczycie JSON. Wyniki stoją w Design Notes, bez nazw programów.
+- Nie ma luki w intencji. Adopcja programu ze Sklepu po restarcie MediaStation zostaje otwartym pytaniem dla Winstona, poza biletem.
