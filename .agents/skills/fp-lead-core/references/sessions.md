@@ -8,7 +8,7 @@ Every session is launched with `reporting: "none"` and sends its reports itself:
 
 ## The reporting contract
 
-A session sends its parent only these, each once, and then ends its turn:
+A session sends its parent only these, each once, and then ends its turn (after `[status] user-matters` it first sends its `[handoff]`):
 
 | Message | When | Who sends it |
 |---|---|---|
@@ -17,6 +17,7 @@ A session sends its parent only these, each once, and then ends its turn:
 | `[status] needs-user` | a decision that `AGENTS.md` keeps for the user | a Lead; the parent relays it up unchanged |
 | `[status] join-session` | a `coached` session waits for the user | a Lead; the parent relays it up unchanged |
 | `[status] user-decision` | the user decided, in this session, something in the parent's scope or above | a Lead |
+| `[status] user-matters` | matters for the user still wait when the Lead ends; sent just before its last `[handoff]`, in the same turn (`{core}/SKILL.md`, "The user") | a Lead; the parent takes them over |
 | `[status] process` | a defect in a skill or in the Lead tooling stops the Lead's work (`{core}/SKILL.md`, "Process requests") | a Lead; each parent relays it up unchanged to the Program Lead, which sends it to the Process Lead |
 
 Any `[status]` may end with an `Open:` line of `process:` lines that ride on it (`{core}/SKILL.md`, "Process requests"); the Program Lead takes them out before it relays the rest.
@@ -30,9 +31,17 @@ One message goes down, not up: `[status] instructions-changed`, after the Proces
     What: <one sentence on what changed>
     Main checkout: <absolute path>
 
-No progress and no acknowledgement go up: the parent does not confirm a report, and a child answers only a `question`, so no loop starts. Progress goes into the Lead's state file, which the parent and the user read themselves: `{workflow.briefs_folder}/<scope>-state.md` (`program-state.md`, `initiative-<slug>-state.md`, `epic-<slug>-state.md`, `backlog-state.md`, `<ref>-ticket-state.md`, `process-state.md`). It holds the phase, the sessions in flight (title, id, since when), the last report handled from each, the decisions taken in the session (`(auto)` and the user's), and the header below; the Lead writes it after every launch, every report handled and every wakeup. It is the session's memory, not the source of the phase, which still comes from the tree.
+No progress and no acknowledgement go up: the parent does not confirm a report, and a child answers only a `question`, so no loop starts. Progress goes into the Lead's state file ("The state file"), which the parent and the user read themselves.
 
-Start the state file with this header after its `# ` title line: `key: value` lines up to the first blank line, with the free-form text below. `{core}/scripts/lead_state.py` reads it to tell the Process Lead which Leads run. Overwrite the values in place.
+A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. The file holds the facts themselves, never only a pointer such as "see message": the watchdog and a resumed Lead read the file, not the message (4.2, 4.13 and 4.16; retro of epic-kontrakt-strony-headless, P5). A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
+
+## The state file
+
+`{workflow.state_folder}/<scope>-state.md` (`program-state.md`, `initiative-<slug>-state.md`, `epic-<slug>-state.md`, `backlog-state.md`, `<ref>-ticket-state.md`, `process-state.md`). A relative folder starts at the root of the main checkout, also for a Lead in a worktree: the parent folder of `git rev-parse --path-format=absolute --git-common-dir`. Make the folder when it is missing. It is git-ignored and holds the only copy: never commit it or delete another Lead's file. Briefs, handoffs, logs and the program queue stay in `{workflow.briefs_folder}`. A Lead whose state file is still in `{workflow.briefs_folder}` (the place before 2026-12-27) moves it with the same name at its next turn, before it writes to it, and moves its open matters for the user into the section below; until then the scripts read both folders, and the state folder wins.
+
+The file holds the phase, the sessions in flight (title, id, since when), the last report handled from each, the decisions taken in the session (`(auto)` and the user's), and the header and the matters for the user below; the Lead writes it after every launch, every report handled and every wakeup. It is the session's memory, not the source of the phase, which still comes from the tree.
+
+Start the state file with this header after its `# ` title line: `key: value` lines up to the first blank line. `{core}/scripts/lead_state.py` reads it to tell the Process Lead which Leads run. Overwrite the values in place.
 
     session: <your sessionId>
     status: running | waiting | done | archived
@@ -43,7 +52,18 @@ Start the state file with this header after its `# ` title line: `key: value` li
 
 At each of those writes, set `updated` to now (`Get-Date -Format "yyyy-MM-dd HH:mm"`) and `next_watchdog` to the time of the wakeup you just scheduled (`(Get-Date).AddHours(<its hours>).ToString("yyyy-MM-dd HH:mm")`; `none` when you scheduled none). Take both from the clock, never estimate them (a header of 2026-12-12 said `updated: 13:35` at 13:21); set `status: done` before your last handoff. Free-form entries go below the older ones, in time order. Your parent reads `next_watchdog` to find a wakeup that did not come ("On a report or a wakeup"). In epic-luki-mapy the header said `next_watchdog: 18:50` for the whole run while the wakeup of 18:58 did not come until 23:33, and two ended Ticket Leads still said `running` (retro of epic-luki-mapy, P3).
 
-A message stays under 1800 characters. The full `[handoff]` is first written to the session's handoff file, `{workflow.briefs_folder}/<brief name>-handoff.md` (the brief file's name without `.md`; a brief sent inline: a short name of the task), and its `Result:` starts with that path. The file holds the facts themselves, never only a pointer such as "see message": the watchdog and a resumed Lead read the file, not the message (4.2, 4.13 and 4.16; retro of epic-kontrakt-strony-headless, P5). A `send_prompt` result without `queuedPromptId`: send once more; a second failure goes into the state file, and the parent's watchdog still finds the handoff file.
+Below the header comes the section with the matters for the user (`{core}/SKILL.md`, "The user"), then a `## ` heading, then the free-form text: the section ends only at the next `## ` heading. The heading and the field names are fixed, because `{core}/scripts/user_actions.py` reads them. The id holds a-z, 0-9, `.` and `-`, does not change and is unique over all state files, so start it with your scope. Indent by two spaces each line that continues a field. Leave the section empty when nothing waits.
+
+    ## Sprawy do użytkownika
+
+    ### program-podpis-instalatora: Certyfikat do podpisu instalatora
+
+    - Co zrobić: Wybierz A (kup certyfikat, zalecane) albo B (wydanie bez podpisu). Odpowiedz w sesji „Program lead: mediastation”.
+    - Dlaczego: Bez podpisu Windows ostrzega przed instalatorem.
+    - Od kiedy: 2026-12-27
+    - Co blokuje: Ticket 6.4 i wydanie 1.0.
+
+    ## Dziennik
 
 ## Launching
 
@@ -67,7 +87,7 @@ A message stays under 1800 characters. The full `[handoff]` is first written to 
 
 ```markdown
 ## Reporting
-This session was launched by the Nimbalyst session "<parent title>" (sessionId `<parent sessionId>`). Nimbalyst passes nothing on by itself: send each report yourself with `send_prompt` to `<parent sessionId>`, `messageKind: "instruction"`, once, then end your turn. Send only the `[handoff]` below, the answer to a question from that session and, as a Lead, `[status] needs-user`, `[status] join-session`, `[status] user-decision` and `[status] process` and, as Process Lead, `[status] instructions-changed` (`fp-lead-core`, `references/sessions.md`, "The reporting contract"); no progress and no acknowledgement. Your own sessionId: `get_session_summary` with no argument, first line.
+This session was launched by the Nimbalyst session "<parent title>" (sessionId `<parent sessionId>`). Nimbalyst passes nothing on by itself: send each report yourself with `send_prompt` to `<parent sessionId>`, `messageKind: "instruction"`, once, then end your turn (after `[status] user-matters`, first send the `[handoff]`). Send only the `[handoff]` below, the answer to a question from that session and, as a Lead, `[status] needs-user`, `[status] join-session`, `[status] user-decision`, `[status] user-matters` and `[status] process` and, as Process Lead, `[status] instructions-changed` (`fp-lead-core`, `references/sessions.md`, "The reporting contract"); no progress and no acknowledgement. Your own sessionId: `get_session_summary` with no argument, first line.
 Write the full handoff to `<handoff file>` first (overwrite it on each correction). The message stays under 1800 characters, and its `Result:` starts with that path.
 Do not ask the user: when a decision is not yours to take, hand off with `Status: blocked` and the question under `Open`. When the work is finished, or you are blocked, or the user stops it, send this handoff; if something changes afterwards, send a corrected one:
 
@@ -92,6 +112,7 @@ On the first report or wakeup that concerns a session, check its tags: `list_rec
 - **`[status] process`**: relay it up unchanged, its `From:` line kept; the Program Lead sends it to the Process Lead (`fp-program-lead`).
 - **`[status] instructions-changed`**: from your parent; act and send it on as `{core}/SKILL.md` ("Instructions changed") says.
 - **`[status] user-decision`**: record it where its owner keeps it (or send it to the session that owns that artifact), dated and marked `(user)`; one above your scope goes up the same way, its `From:` line kept.
+- **`[status] user-matters`**: add the entries to your own state file as `{core}/SKILL.md` ("The user") says; the `[handoff]` of the same Lead follows. When that message was lost, take the entries from the Lead's handoff file.
 
 After every launch and every report handled, update your state file and schedule the watchdog.
 
@@ -106,7 +127,7 @@ On a wakeup, and on a turn the user starts, `list_spawned_sessions`, then for ea
 | idle, its handoff file newer than the last report you handled from it | handle the file as its `[handoff]`: the message was lost |
 | an idle Lead whose state file says `status: running` and a `next_watchdog` ahead, or less than 15 min ago | nothing: it waits on its own sessions |
 | an idle Lead whose state file has no header and a watchdog line still ahead (`lead_state.py` gives the hint `running`) | nothing: it waits on its own sessions |
-| an idle Lead whose state file says `status: running` and a `next_watchdog` 15 min ago or more (`uv run {core}/scripts/lead_state.py --folder "{workflow.briefs_folder}"` lists it under `running` with its `next_watchdog`; compare that with the `now` it prints) | its wakeup did not come: one `send_prompt` (`messageKind: "instruction"`): "Your wakeup of <next_watchdog> did not come: do your wakeup now (`fp-lead-core`, `references/sessions.md`, "On a report or a wakeup")." Write it into your state file. The same Lead overdue again at your next wakeup, with no new `updated`: send it once more, and put `process: wakeup of <its title> lost twice (<both next_watchdog times>)` under `Open` of your next message up |
+| an idle Lead whose state file says `status: running` and a `next_watchdog` 15 min ago or more (`uv run {core}/scripts/lead_state.py --state-folder "{workflow.state_folder}" --folder "{workflow.briefs_folder}"` lists it under `running` with its `next_watchdog`; compare that with the `now` it prints) | its wakeup did not come: one `send_prompt` (`messageKind: "instruction"`): "Your wakeup of <next_watchdog> did not come: do your wakeup now (`fp-lead-core`, `references/sessions.md`, "On a report or a wakeup")." Write it into your state file. The same Lead overdue again at your next wakeup, with no new `updated`: send it once more, and put `process: wakeup of <its title> lost twice (<both next_watchdog times>)` under `Open` of your next message up |
 | an idle Epic Lead after its handoff "inception done, waiting for the build go" | nothing: it waits for your build go, which you send to this same session |
 | idle otherwise, without a handoff | one `send_prompt` (`messageKind: "instruction"`): "finish the task and send the `[handoff]` from your brief"; the second time, your Lead's re-drive, or `Status: blocked` with the reason "stopped twice without a handoff" |
 | an error | `get_session_result` for what failed (on a stage session only: a Lead's result is too large to read); relaunch once with the same brief plus what failed; a second error is `blocked` |
