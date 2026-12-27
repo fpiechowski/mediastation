@@ -66,3 +66,4 @@ Dokumentacja użytkownika w `docs/user`, kopiowana do publicznego repo przy stab
 - Open question: czy regulaminy serwisów i prawa do ich nazw i ikon pozwalają na publiczną aplikację? Właściciel: autor. Termin: przed publicznym wydaniem.
 - Próba 3 osób to krok użytkownika; bilety zespołu mają `hitl = false`.
 - Decision (2026-12-24 (auto), Sofia): wiersze „Pomoc i zgłoszenia” i „Licencje” sekcji Wersja są w tej epice, bo potrzebują nazwy publicznego repo i tekstu licencji.
+- Wskazówka dla dokumentacji (2026-12-27, UM760, Vibepollo): grę na komputerze dodaj przez `Command`, nie `Detached command`, żeby host śledził jej proces; wtedy po zamknięciu gry obraz kończy się sam (launcher, np. Steam Big Picture, go nie kończy).
