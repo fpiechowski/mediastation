@@ -325,7 +325,7 @@ Odrzucone, z powodem:
 
 - `dotnet test --filter "Category!=Desktop"`: kod 0, 7785 z 7785 (`4.4-dev-test-7.log`).
 - `npm ci`, `contracts`, `typecheck`, `test`: kod 0, 2783 testy; `build:shell`, `test:edge`: kod 0, 175 testów (`4.4-dev-test-8.log`).
-- `tools/run-gates.ps1 -Ref 4.4` z `NO_COLOR=1` (DW-616): `GATE PASS`, kod commita `78383e1c`; checki 2062 zielone, 0 czerwonych, 20 pominiętych (`4.4-gate-run-1.log`).
+- `tools/run-gates.ps1 -Ref 4.4` z `NO_COLOR=1` (DW-616): `GATE PASS`, kod commita `78383e1c`; checki 2062 zielone, 0 czerwonych, 20 pominiętych (`4.4-gate-run-1.log`). Kod wyjścia 0, ostatnia linia `GATE PASS`, suma czasów kroków z logu 1670 s (Ticket Lead 4.4, 2026-12-27).
 - Żywe checki: `not-applicable`, `live checks off`.
 
 **Ryzyka, które zostają.** Restart pod prawdziwym supervisorem, widok pulpitu przez ok. 3 s i fizyczny pilot nie mają dowodu. Sprawdza je akceptacja epiki na UM760. Nieczytelny `probation.json` razem z zepsutym configiem zostawia przyciski bez działania.
