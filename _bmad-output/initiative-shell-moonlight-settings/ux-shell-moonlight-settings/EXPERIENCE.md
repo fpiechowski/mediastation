@@ -2,7 +2,7 @@
 name: MediaStation — hosty Moonlight i ustawienia
 status: final
 created: 2026-12-23
-updated: 2026-12-26
+updated: 2026-12-27
 extends: ../../initiative-mediastation-mvp/ux-mediastation/EXPERIENCE.md
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -313,7 +313,7 @@ Ilustracja: [key-moonlight-game.html](mockups/key-moonlight-game.html), ekrany 3
 | Sytuacja | Zachowanie |
 |---|---|
 | OK na grze, nic nie działa | Chip „Uruchamiam…” na okładce, potem gra na pełnym ekranie |
-| OK na grze, na tym komputerze działa inna | Dialog: „Wróć do działającej gry” (fokus), „Zakończ i uruchom nową”, „Anuluj” |
+| OK na grze, na tym komputerze działa inna | Dialog: „Wróć do działającej gry” (fokus), „Zakończ i uruchom nową”, „Anuluj”. Gdy MediaStation nie wie o tamtej grze, dialogu nie ma ([Nieznany stan gry](#nieznany-stan-gry)) |
 | OK na grze, która już działa | Powrót do gry, bez dialogu |
 | OK na grze, a komputer nie odpowiada albo nie jest sparowany | Gra się nie uruchamia. Ekran komputera pokazuje komunikat tego stanu |
 | Home w trakcie gry | Ekran główny z fokusem na kafelku, z którego gra ruszyła. Gra działa dalej i jest wyciszona, jak w MVP |
@@ -515,8 +515,8 @@ Gdy pasuje więcej niż jeden stan, obowiązuje pierwszy z listy.
 | W tle, bez gry | Obraz z komputera jest w tle, a gry na nim już nie ma | Pasek sesji, fokus na „Wróć do obrazu” |
 | Niesparowany | Moonlight zna komputer, ale nie ma pary | Instrukcja i „Otwórz Moonlight” |
 | Wyłączony | Komputer nie odpowiada | Komunikat, „Sprawdź ponownie”, „Otwórz Moonlight” |
-| W grze | Na tym komputerze działa gra. Nie ma znaczenia, z jakiego urządzenia ktoś ją uruchomił | Pasek sesji, fokus na „Wróć do gry” |
-| Włączony | Komputer odpowiada. Nie działa na nim gra albo [stan gry jest nieznany](#nieznany-stan-gry) | Siatka gier |
+| W grze | Na tym komputerze działa gra, o której MediaStation wie. Sunshine podaje grę z każdego urządzenia, a Vibepollo tylko grę uruchomioną z tego urządzenia ([wyjątek](#nieznany-stan-gry)) | Pasek sesji, fokus na „Wróć do gry” |
+| Włączony | Komputer odpowiada. Nie działa na nim gra, [stan gry jest nieznany](#nieznany-stan-gry) albo na Vibepollo działa gra z innego urządzenia | Siatka gier |
 | Sprawdzam | Jeszcze nie ma odpowiedzi | Zapamiętana siatka gier |
 
 Na zakładce Game zmiana stanu nigdy nie przesuwa fokusu i nie zmienia kolejności kafelków.
@@ -525,7 +525,7 @@ Otwarty ekran komputera nie zamienia siatki na komunikat. Gdy komputer przestaje
 
 ### Nieznany stan gry
 
-Chip „W grze” dalej nie zależy od urządzenia, z którego ktoś uruchomił grę. Na Vibepollo MediaStation potrzebuje do tego odczytu przez HTTPS (AD-29). Spike 3.1 potwierdził samo połączenie w teście na loopbacku. Użytkownik zgodził się 2026-12-26, żeby MediaStation czytała certyfikat i klucz klienta Moonlight i używała ich tylko do pytania o działającą grę. Odczyt buduje bilet 3.3, a bilet sesji gry (3.6) na niego nie czeka. Odpowiedź prawdziwego Vibepollo sprawdzi dopiero odbiór epiki.
+Na Sunshine chip „W grze” nie zależy od urządzenia, z którego ktoś uruchomił grę. Vibepollo podaje tylko gry uruchomione z tego urządzenia, czyli z komputera, na którym działa MediaStation. MediaStation potrzebuje do tego odczytu przez HTTPS (AD-29, „Cudza gra na Vibepollo”). Spike 3.1 potwierdził samo połączenie w teście na loopbacku. Użytkownik zgodził się 2026-12-26, żeby MediaStation czytała certyfikat i klucz klienta Moonlight i używała ich tylko do pytania o działającą grę. Odczyt buduje bilet 3.3, a bilet sesji gry (3.6) na niego nie czeka. Odpowiedź prawdziwego Vibepollo sprawdzi dopiero odbiór epiki.
 
 Stan gry jest nieznany, gdy komputer odpowiada, ale MediaStation nie wie, czy działa na nim gra. Użytkownik widzi wtedy (UX-19):
 
@@ -539,7 +539,15 @@ Stan gry jest nieznany, gdy komputer odpowiada, ale MediaStation nie wie, czy dz
 | OK na grze, gdy działa inna | Nie ma dialogu, bo MediaStation nie wie o tamtej grze. Moonlight może pokazać własne pytanie, którego pilot nie obsługuje. MediaStation je zamyka i pokazuje „Nie udało się połączyć z grą” |
 | Koniec gry, rozłączenie w Moonlight albo zerwanie | Powrót na ekran, z którego gra ruszyła, bez komunikatu. MediaStation nie odróżnia tych trzech przypadków |
 
-MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest prawdą, a użytkownik nie ma tu nic do zrobienia. Tamtą grę kończy się w oknie Moonlight, dlatego obok [Spróbuj ponownie] stoi [Otwórz Moonlight]. Dla Vibepollo ta tabela obowiązuje do zbudowania biletu 3.3, a potem wtedy, gdy odczyt przez HTTPS się nie uda.
+MediaStation nie pokazuje komunikatu o nieznanym stanie. „Włączony” jest prawdą, a użytkownik nie ma tu nic do zrobienia. Grę uruchomioną z tego urządzenia kończy się w oknie Moonlight, dlatego obok [Spróbuj ponownie] stoi [Otwórz Moonlight]. Dla Vibepollo ta tabela obowiązuje do zbudowania biletu 3.3, a potem wtedy, gdy odczyt przez HTTPS się nie uda.
+
+**Cudza gra na Vibepollo** (AD-29, AD-30; 2026-12-27 (auto)). Gdy odczyt przez HTTPS działa, a ktoś gra na Vibepollo z innego urządzenia, komputer jest „Włączony”, bez chipa i bez komunikatu.
+
+- **OK na tej samej grze** dołącza do niej. Po końcu gry albo po rozłączeniu użytkownik wraca na ekran, z którego gra ruszyła, bez komunikatu. Gdy obraz jest w tle, pasek mówi o obrazie i nie ma [Zakończ grę] (UX-46).
+- **OK na innej grze** daje za pierwszym razem „Nie udało się połączyć z grą”, bo Vibepollo chroni tamtą grę. Przez 60 s od tej odmowy komputer podaje tamtą grę. Kafelek może mieć wtedy „W grze”, a [Spróbuj ponownie] pokazuje dialog o innej działającej grze. Czas liczy się od odmowy, a nie od komunikatu. Po 60 s komputer jest znowu „Włączony”, a następna próba daje znowu odmowę.
+- **Bez ochrony w Vibepollo.** Gdy ktoś wyłączył ją w ustawieniach Vibepollo, OK na innej grze zamyka tamtą grę bez pytania. MediaStation o tym nie wie.
+
+Gra, którą uruchomiła i rozłączyła ta MediaStation, traci chip, gdy komputer przestaje ją podawać.
 
 ### Stany komputera z grami
 
@@ -817,7 +825,7 @@ UX-1–UX-18 są z 2026-12-23, UX-19–UX-23 z 2026-12-24, po architekturze, UX-
 | UX-16 | (user, D16) | Instalacja jest tylko dla bieżącego konta Windows, bez praw administratora. Start z Windows jest domyślnie włączony i można go odznaczyć w instalatorze | Mniej pytań i ostrzeżeń w instalatorze. Komputer pod telewizorem ma od razu pokazać MediaStation |
 | UX-17 | (user, D18) | Kanał testowy widzi każdy. Ostrzeżenie mówi, że wersja testowa może mieć błędy, a powrót na stabilny kanał nie cofa wersji | Jeden ekran dla wszystkich. Ostrzeżenie stoi przed wyborem |
 | UX-18 | (user, D13) | Najstarsza obsługiwana wersja Moonlight to 6.2.0 | Dopiero ona pyta komputer o gry na żywo (research, rozdział 2) |
-| UX-19 | (auto), 2026-12-24 | „W grze” dalej nie zależy od urządzenia. Na Vibepollo wymaga to odczytu przez HTTPS z biletu 3.3 (zgoda użytkownika 2026-12-26, AD-29). Przed tym biletem i po nieudanym odczycie stan gry jest tam nieznany. Prawdziwe Vibepollo sprawdzi dopiero odbiór epiki. Przy nieznanym stanie gry komputer jest „Włączony”, bez komunikatu. Nieudany start gry ma też [Otwórz Moonlight] | „Włączony” jest prawdą. Tamtą grę można skończyć tylko w oknie Moonlight |
+| UX-19 | (auto), 2026-12-24, zmiana 2026-12-27 | „W grze” nie zależy od urządzenia tylko na Sunshine. Na Vibepollo dotyczy gier uruchomionych z tego urządzenia, po odczycie przez HTTPS z biletu 3.3 (zgoda użytkownika 2026-12-26, AD-29). Przed tym biletem i po nieudanym odczycie stan gry jest tam nieznany. Prawdziwe Vibepollo sprawdzi dopiero odbiór epiki. Przy nieznanym stanie gry i przy [cudzej grze na Vibepollo](#nieznany-stan-gry) komputer jest „Włączony”, bez komunikatu. Nieudany start gry ma też [Otwórz Moonlight] | „Włączony” jest prawdą. MediaStation nie może skończyć gry, o której nie wie. Grę uruchomioną z tego urządzenia można skończyć w oknie Moonlight |
 | UX-20 | (auto), 2026-12-24 | Z ekranów ustawień, kreatora i błędu konfiguracji tylko ten ostatni może pokazać pulpit, przez około 3 s po OK na przycisku. Zdanie na ekranie uprzedza o nim przez 3 s | Restart jest tu konieczny (AD-24). Bez zdania pulpit wygląda jak awaria, a naciśnięcia trafiają do Windows |
 | UX-21 | (auto), 2026-12-24 | Instalator zawsze pokazuje wiersz „WebView2 Runtime” i dodaje go sam. Porażka zatrzymuje instalację, zanim MediaStation się zmieni | Bez tego składnika nie ma żadnego ekranu MediaStation (AD-32). Jeden stały wiersz wystarcza na oba stany |
 | UX-22 | (auto), 2026-12-24 | Ostrzeżenie o programie administratora stoi nad listą programów zawsze, a na stronie kafelka po wykryciu | Przed pierwszym uruchomieniem MediaStation nie wie, który program ma te prawa (AD-31) |

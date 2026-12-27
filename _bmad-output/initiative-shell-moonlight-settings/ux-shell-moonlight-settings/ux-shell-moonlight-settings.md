@@ -4,7 +4,7 @@ template: ux-system
 version: 1.0.0
 status: final
 created: 2026-12-23
-updated: 2026-12-26
+updated: 2026-12-27
 companions: [DESIGN.md, EXPERIENCE.md]
 sources:
   - ../initiative-shell-moonlight-settings.md
@@ -114,7 +114,7 @@ Nikt nie sprawdził tych punktów na maszynie. Pierwszy bilet, który ich dotyka
 
 - [ASSUMPTION: Pilot z kursorem wysyła lewy klik, gdy użytkownik naciska OK przy widocznym kursorze.] Bez tego H-6 pomaga tylko osobie z myszą.
 - [ASSUMPTION: Moonlight podaje komputery, stan pary i okładki tak, jak opisuje research.] Bez listy komputerów działa zapas z INV-4.
-- [ASSUMPTION: Na Vibepollo MediaStation odczyta działającą grę przez HTTPS, certyfikatem Moonlight (AD-29).] Spike 3.1 potwierdził połączenie w teście na loopbacku. Odpowiedź prawdziwego Vibepollo sprawdzi odbiór epiki. Do biletu 3.3 i po nieudanym odczycie obowiązuje [Nieznany stan gry](EXPERIENCE.md#nieznany-stan-gry).
+- [ASSUMPTION: Na Vibepollo MediaStation odczyta przez HTTPS, certyfikatem Moonlight, grę uruchomioną z tego urządzenia (AD-29).] Gry z innego urządzenia Vibepollo nie podaje. Spike 3.1 potwierdził połączenie w teście na loopbacku. Odpowiedź prawdziwego Vibepollo sprawdzi odbiór epiki, także przy cudzej grze. Do biletu 3.3 i po nieudanym odczycie obowiązuje [Nieznany stan gry](EXPERIENCE.md#nieznany-stan-gry).
 - [ASSUMPTION: Osiem funkcji wystarcza pilotom, które Windows widzi jako klawiaturę.]
 - [ASSUMPTION: Po przycisku na ekranie błędu konfiguracji pulpit widać około 3 s na komputerze klasy UM760.] Podstawa to czas startu z logów, ok. 2,7 s (AD-24).
 - [ASSUMPTION: Nowe okno strony WWW da się otworzyć na pełnym ekranie, a okno programu ze Sklepu da się rozpoznać (AD-31).] Sprawdza to sonda kafelków. Bez tego lista programów nie ma programów ze Sklepu.
