@@ -65,7 +65,7 @@ Autor i obca osoba naprawiają pilota, kanał i zepsutą konfigurację bez edycj
 - **E04-REQ-18 — Przerwana naprawa:** IF operacja na plikach przerwie się w dowolnym kroku, THEN następny start shall pokazać ekran błędu albo naprawiony dom, a nigdy wartości migracji.
 - **E04-REQ-19 — Lista odrzuconych:** WHEN pierwsza gotowość przyjdzie po naprawie z ekranu błędu, MediaStation shall usunąć odrzucenia z powodu configu i zostawić odrzucenia `notReady`.
 - **E04-REQ-20 — Folder i język:** MediaStation shall podawać na ekranie błędu folder, z którego naprawdę czyta konfigurację, w języku użytkownika, a gdy nie da się go odczytać, w języku Windows.
-- **E04-REQ-21 — Okres próbny:** WHILE wersja jest w okresie próbnym, MediaStation shall nie zmieniać plików w `config\` po akcji z ekranu błędu.
+- **E04-REQ-21 — Okres próbny:** WHILE plik próby tej wersji daje się odczytać i trwa okres próbny, MediaStation shall nie zmieniać plików w `config\` po akcji z ekranu błędu ani kończyć się kodem 19; IF pliku próby nie da się odczytać, THEN akcje shall działać jak poza okresem próbnym.
 
 ## Story Coverage Matrix
 
@@ -75,6 +75,7 @@ Autor i obca osoba naprawiają pilota, kanał i zepsutą konfigurację bez edycj
 | **S2** (bilet 4.2) | „Naucz pilota” przez osiem funkcji | E04-REQ-08, E04-REQ-02, E04-REQ-03, E04-REQ-09 | INV-2, INV-8 | OKR-1 |
 | **S3** (bilet 4.3) | Sekcja Wersja: sprawdzenie i kanał | E04-REQ-10 do E04-REQ-12 | INV-1, INV-5, INV-7, INV-8 | OKR-1 |
 | **S4** (bilet 4.4) | Ekran błędu konfiguracji z akcjami | E04-REQ-13 do E04-REQ-21 | INV-5, INV-7, INV-8 | OKR-1 |
+| **S5** (bilet 4.5) | Akcje ekranu błędu przy nieczytelnym pliku próby | E04-REQ-21 | INV-7, INV-8 | OKR-1 |
 
 ## Done when
 
@@ -119,4 +120,5 @@ Autor i obca osoba naprawiają pilota, kanał i zepsutą konfigurację bez edycj
   - Bilet 4.3: z 3.8 (lista sekcji, `settings`) i 3.9 (`preferences.json`).
   - Bilet 4.4: tylko Orchestrator, snapshot i `CompositionRoot` (3.2 i dalsze). Najbezpieczniejszy obok Moonlight.
   - Ocena: obie epiki mogą się budować obok siebie. Konflikty to dopisania w tych samych miejscach, a nie zmiana tej samej reguły. Nie scalaj jednocześnie biletu z sekcją (4.1, 4.3) i 3.8; drugi z nich bierze `master` i bramkę od nowa.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): bilet 4.5 zamyka DW-635. E04-REQ-21 ma nową treść według AD-24, „Plik próby a akcje z ekranu błędu”.
 - Bez dowodu z żywego biegu: `live_run` jest `false`. Fizycznego pilota i desktop sprawdza użytkownik w akceptacji epiki na UM760.

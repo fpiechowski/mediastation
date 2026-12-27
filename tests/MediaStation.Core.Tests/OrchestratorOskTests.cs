@@ -472,7 +472,7 @@ public class OrchestratorOskTests
         Assert.Contains(result.Commands, command => command is ShowShell);
         var routing = Assert.Single(result.Commands.OfType<SetInputRouting>());
         AssertRouting(routing, InputMode.Shell, null, PointerPolicy.Blocked);
-        Assert.Equal([home], result.Actions);
+        Assert.Equal([home with { FromAppId = Netflix }], result.Actions);
         Assert.Equal(AppLifecycleState.Background, StateOf(result.Snapshot!, Netflix));
         Assert.Equal(new OskTrace(OskTraceKind.Closed, 1, Netflix, OskReasons.Exit) with { Action = OskCloseAction.Home }, result.Osk);
     }

@@ -6730,8 +6730,9 @@ location: `tools/publish-release.ps1` (kopia `docs/user/`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
 severity: medium
 reason: E05-REQ-06 każe kopiować `docs/user/` przy każdym wydaniu stabilnym. Poprawka zamkniętej linii (na przykład 0.3.1 po 0.4.0) nadpisuje więc publiczne strony starszą wersją i usuwa nowsze strony do następnego wydania stabilnego. Dziś folderu `docs/user/` nie ma. Naprawa: decyzja o wymaganiu (AD-33), na przykład kopia tylko dla najwyższej wersji stabilnej.
-owner: backlog
+owner: epic-osobne-repo-wydan
 status: open
+Update: 2026-12-27 (auto), Winston: reguła jest w AD-33. Bilet 5.4.
 
 ### DW-627: zamiana strony docs/user na folder może zepsuć kopię dokumentacji
 origin: przegląd diffu biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6758,8 +6759,9 @@ location: `.github/workflows/release.yml` (krok „Publish the release”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-tag-publikuje-wydanie-takze-w-publicznym-repo-z-wydaniami-plan.md`
 severity: medium
 reason: Sekret jest w env jednego kroku, ale ten krok biegnie w jobie, który wcześniej wykonał `npm ci`, testy i budowę. Przejęty pakiet może wpisać własne `gh` do `GITHUB_PATH` albo zmienić skrypt na dysku i przejąć token repo, z którego aplikacje biorą aktualizacje. Naprawa: osobny job publikacji (`needs:`) na czystym runnerze, z paczką jako artefaktem i z sekretem w chronionym środowisku. To zmienia kształt workflowu (AD-20, AD-33) i listę 11 kroków w `ReleaseWorkflowTests`.
-owner: backlog
+owner: epic-osobne-repo-wydan
 status: open
+Update: 2026-12-27 (auto), Winston: reguła jest w AD-33. Bilet 5.4. Bez chronionego środowiska: w planie Free nie działa ono w prywatnym repo.
 
 ### DW-630: pierwsza kopia dużej dokumentacji może przekroczyć limit zapisów GitHuba
 origin: niezależny przegląd biletu 5.1, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6813,7 +6815,35 @@ location: `src/MediaStation.App/Config/ConfigRecoverySource.cs` (`Read`), `src/M
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-ekran-bedu-konfiguracji-naprawia-konfiguracje-jednym-przycis-plan.md`
 severity: low
 reason: Gdy `probation.json` jest niepoprawny, a config zepsuty, dziecko odrzuca każdą akcję z powodem `probationUnreadable`, także `retry`. Supervisor działa wtedy bez okresu próbnego i usuwa ten plik dopiero po gotowości, a ekran błędu gotowości nie daje. Stan trwa więc do ręcznej naprawy configu. Przyciski wyglądają na czynne, a powód jest tylko w logu (`intentIgnored`). To podwójna awaria, bo zapis pliku próby jest atomowy. Naprawa wymaga decyzji w AD-24: albo nieczytelny plik nie blokuje akcji ekranu błędu (tak samo rozumie go supervisor), albo snapshot niesie powód blokady i ekran go pokazuje.
-owner: backlog
+owner: epic-pilot-wersja-i-naprawa, ticket 4.5 [2026-12-27 (auto), Sofia]
+status: open
+Update 2026-12-27 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): AD-24, nieczytelny plik próby nie blokuje akcji (decyzja Winstona). Wpis zamknie ticket 4.5. Poprzedni właściciel: backlog.
+
+### DW-636: nieudany start okna Moonlight nie daje tekstu na ekranie komputera
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs` (`OnOpenMoonlight`), `src/MediaStation.Core/Contracts/ShellMoonlight.cs`, `web/shell/src/ComputerScreen.tsx`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: medium
+reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Failed`) albo wpis jest `Unavailable`. Ekran się wtedy nie zmienia. Komunikat `moonlight` nie niesie stanu tego wpisu, a jego kafelek jest domyślnie ukryty, gdy istnieje `apps.json`. Dla niesparowanego komputera to jedyny przycisk na ekranie. Przy `Unavailable` nie ma też wpisu w logu. Decyzja UX już jest: UX-49 (EXPERIENCE, „Okno Moonlight się nie otworzyło”, `master` z 2026-12-27) daje teksty dla nieudanego startu i dla braku Moonlight, mówi, kiedy linia znika, i obejmuje też nagłówek podstrony „Dodaj komputer”. Zostaje wykonanie: stan wpisu w `moonlight`, linia na ekranie, teksty `pl` i `en` i `IgnoredIntent` przy `Unavailable`. Ticket 3.8 potrzebuje kryterium z UX-49.
+owner: 3.8
+status: open
+
+### DW-637: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: medium
+reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
+owner: 3.11
+status: open
+
+### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
+origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` (`Save`), `web/shell/src/ComputerScreen.tsx` (`Cover`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
+severity: low
+reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
+owner: 3.11
 status: open
 
 ### DW-NEW-2.12-1: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać

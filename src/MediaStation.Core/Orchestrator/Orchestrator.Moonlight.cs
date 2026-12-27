@@ -8,8 +8,8 @@ using MediaStation.Core.Moonlight;
 namespace MediaStation.Core.Orchestrator;
 
 /// <summary>
-/// When the Orchestrator asks the computers of Moonlight for their state (AD-29): a round to all of them each 20 seconds while the Shell draws them, no
-/// application is in <c>Foreground</c> and the screen is on.
+/// When the Orchestrator asks the computers of Moonlight for their state (AD-29): a round to all of them each 20 seconds while the Shell draws them (the
+/// <c>Game</c> tab or the screen of a computer), no application is in <c>Foreground</c> and the screen is on.
 /// </summary>
 public static class MoonlightPolicy
 {
@@ -29,8 +29,8 @@ public static class MoonlightPolicy
 /// <summary>The settled state of a computer changed (<c>computerStateChanged</c> in the log); <see cref="From"/> is <c>null</c> for its first answer.</summary>
 public sealed record ComputerStateChange(string AppId, ComputerState? From, ComputerState To);
 
-// The computers that Moonlight knows (AD-29). This file holds their list, the one read condition and the round timer, and the read of the store. The
-// catalog port only reads the store and asks one computer; no address comes here.
+// The computers that Moonlight knows (AD-29). This file holds their list, the one read condition and the round timer, the read of the store, the read of
+// the games of the computer on the screen and the `moonlight` message. The catalog port only reads the store and one computer; no address comes here.
 public sealed partial class Orchestrator
 {
     private readonly bool _moonlightCatalog;
@@ -60,12 +60,23 @@ public sealed partial class Orchestrator
 
     private MoonlightStoreError? _storeErrorToLog;
 
-    // With every computer tile hidden, no view shows a computer, so nothing asks the network (AD-29).
+    // The last `moonlight` message; none before the first computer.
+    private ShellMoonlight? _moonlight;
+
+    // With every computer tile hidden, the Game tab shows no computer, so nothing asks the network (AD-29). The screen of a computer shows its computer.
     private bool ComputersShow =>
-        _computers.Exists(computer => !IsHidden(computer.Known.HostId))
-        && !_screenOff
-        && _view is { View: ShellView.Home, Tab: AppCategory.Game }
+        !_screenOff
+        && _view switch
+        {
+            { View: ShellView.Home, Tab: AppCategory.Game } => _computers.Exists(computer => !IsHidden(computer.Known.HostId)),
+            { View: ShellView.Computer } => ViewedComputer is not null,
+            _ => false,
+        }
         && !_apps.Exists(app => app.State == AppLifecycleState.Foreground);
+
+    // The computer of the screen that the Shell draws, or null for every other view.
+    private Computer? ViewedComputer =>
+        _view is { View: ShellView.Computer, HostId: { } hostId } ? _computers.Find(computer => computer.Known.HostId == hostId) : null;
 
     /// <summary>Whether the user hid the tile, or it is the internal tile without a choice.</summary>
     private bool IsChosenHidden(Preferences preferences, string appId) => preferences.IsHidden(appId, byDefault: appId == _internalMoonlightId);
@@ -75,10 +86,72 @@ public sealed partial class Orchestrator
 
     private bool IsComputer(string appId) => _computers.Exists(computer => computer.Known.HostId == appId);
 
+    // The screen of a computer that was not drawn before reads its games (AD-29, "Gry przy otwarciu ekranu komputera").
     private OrchestratorResult OnViewChanged(ViewChanged view)
     {
+        var before = ViewedComputer;
         _view = view;
+        if (ViewedComputer is { } computer && !ReferenceEquals(computer, before))
+        {
+            computer.GamesDue = true;
+        }
+
         return OrchestratorResult.None;
+    }
+
+    // "Check again" and "Try again" of the screen of a computer: only this computer, at once, and the next round keeps its time (AD-29). A failed or denied
+    // list is read again. A question that runs gets no second one.
+    private OrchestratorResult OnRefreshHosts(RefreshHosts refresh)
+    {
+        if (!ComputersShow || ViewedComputer is not { } computer || computer.Known.HostId != refresh.HostId)
+        {
+            return Ignored(nameof(RefreshHosts), refresh.HostId, "the screen of this computer is not drawn");
+        }
+
+        if (computer.ListState is ComputerListState.Failed or ComputerListState.ListDenied)
+        {
+            computer.GamesDue = true;
+        }
+
+        var before = computer.Project();
+        computer.Checking = true;
+        var commands = new List<Command>();
+        if (computer.AskCmdId == 0)
+        {
+            computer.AskCmdId = NextCmdId();
+            commands.Add(new AskMoonlightComputers(computer.AskCmdId, [computer.Known.HostId]));
+        }
+
+        return new OrchestratorResult(commands, computer.Project() == before ? null : Snapshot());
+    }
+
+    private OrchestratorResult OnMoonlightGamesRead(MoonlightGamesRead read)
+    {
+        // A late answer of a computer that left, or of an older read, changes nothing.
+        var computer = _computers.Find(candidate => candidate.Known.HostId == read.HostId);
+        if (computer is null || computer.GamesCmdId == 0 || computer.GamesCmdId != read.CmdId)
+        {
+            return OrchestratorResult.None;
+        }
+
+        var before = computer.Project();
+        computer.GamesCmdId = 0;
+        var status = read.Status;
+        if (status == MoonlightGamesStatus.Ok)
+        {
+            var (games, denied) = MoonlightGameList.Accept(read.Games);
+            if (denied)
+            {
+                status = MoonlightGamesStatus.Denied;
+            }
+            else
+            {
+                computer.Known = computer.Known with { Games = games };
+            }
+        }
+
+        computer.LastGamesRead = status;
+        return computer.Project() == before ? OrchestratorResult.None : new OrchestratorResult([], Snapshot());
     }
 
     private OrchestratorResult OnDisplayStateChanged(DisplayStateChanged display)
@@ -269,9 +342,15 @@ public sealed partial class Orchestrator
         }
 
         var states = TakeComputerStateChanges();
+        if (_moonlightCatalog)
+        {
+            PlanGames(commands, states);
+        }
+
+        var moonlight = TakeMoonlight();
         var storeError = _storeErrorToLog;
         _storeErrorToLog = null;
-        if (commands.Count == 0 && !changed && states.Count == 0 && storeError is null)
+        if (commands.Count == 0 && !changed && states.Count == 0 && storeError is null && moonlight is null)
         {
             return result;
         }
@@ -280,9 +359,57 @@ public sealed partial class Orchestrator
         {
             Commands = commands.Count == 0 ? result.Commands : [.. result.Commands, .. commands],
             Snapshot = changed ? Snapshot() : result.Snapshot,
+            Moonlight = moonlight,
             ComputerStateChanges = states,
             MoonlightStoreUnreadable = storeError,
         };
+    }
+
+    // The read of the games of the computer on the screen (AD-29): it waits for the read condition, a paired computer whose last answer did not miss and
+    // the end of a read that runs. So "Check again" does not read a computer that is off before it answers. A computer that answers again after "off" or
+    // "unpaired" is read again.
+    private void PlanGames(List<Command> commands, IReadOnlyList<ComputerStateChange> states)
+    {
+        if (ViewedComputer is not { } computer)
+        {
+            return;
+        }
+
+        if (states.Any(change => change.AppId == computer.Known.HostId
+            && change.From is ComputerState.Off or ComputerState.Unpaired
+            && change.To == ComputerState.On))
+        {
+            computer.GamesDue = true;
+        }
+
+        if (!computer.GamesDue || computer.GamesCmdId != 0 || !ComputersShow || !computer.Known.Paired || computer.Answered == false)
+        {
+            return;
+        }
+
+        computer.GamesDue = false;
+        computer.GamesCmdId = NextCmdId();
+        commands.Add(new ReadMoonlightGames(computer.GamesCmdId, computer.Known.HostId));
+    }
+
+    // The `moonlight` message when its content changed; nothing before the first computer.
+    private ShellMoonlight? TakeMoonlight()
+    {
+        if (_moonlight is null && _computers.Count == 0)
+        {
+            return null;
+        }
+
+        var appId = _apps.Find(app => app.MoonlightAppMode)?.AppId;
+        var computers = _computers
+            .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, computer.ShownGames()))
+            .ToArray();
+        if (_moonlight is { } last && last.MoonlightAppId == appId && last.Computers.SequenceEqual(computers))
+        {
+            return null;
+        }
+
+        return _moonlight = new ShellMoonlight((_moonlight?.Rev ?? 0) + 1, appId, computers);
     }
 
     // Returns whether a tile changed (it now says that it is checked).
@@ -400,6 +527,45 @@ public sealed partial class Orchestrator
 
         public ComputerState? Logged { get; set; }
 
+        /// <summary>The screen of the computer waits for a read of its games.</summary>
+        public bool GamesDue { get; set; }
+
+        /// <summary>The <c>cmdId</c> of the read of the games that runs, or 0.</summary>
+        public long GamesCmdId { get; set; }
+
+        /// <summary>How the last read of the games ended, or <c>null</c> before the first one.</summary>
+        public MoonlightGamesStatus? LastGamesRead { get; set; }
+
+        public ComputerListState ListState => GamesCmdId != 0
+            ? ComputerListState.Reading
+            : LastGamesRead switch
+            {
+                null => ComputerListState.None,
+                MoonlightGamesStatus.Ok => ComputerListState.Ready,
+                MoonlightGamesStatus.Denied => ComputerListState.ListDenied,
+                // A build without a reader: the known games are the list.
+                MoonlightGamesStatus.NoReader when Known.Games.Count > 0 => ComputerListState.Ready,
+                _ => ComputerListState.Failed,
+            };
+
+        // The games of the screen: without the hidden ones and the false entry, with cleaned titles. Made again only after a new list.
+        private IReadOnlyList<MoonlightGame>? _shownOf;
+        private IReadOnlyList<ShellGame> _shown = [];
+
+        public IReadOnlyList<ShellGame> ShownGames()
+        {
+            if (!ReferenceEquals(_shownOf, Known.Games))
+            {
+                _shownOf = Known.Games;
+                _shown = MoonlightGameList.Accept(Known.Games).Games
+                    .Where(game => !game.Hidden)
+                    .Select(game => new ShellGame(game.Id, MoonlightGameList.CleanTitle(game.Title), game.Cover is { } file ? new ImageRef(ImageHost.Images, file) : null))
+                    .ToArray();
+            }
+
+            return _shown;
+        }
+
         // A computer that does not answer is off, paired or not.
         public ComputerState? Settled => Answered switch
         {
@@ -415,8 +581,10 @@ public sealed partial class Orchestrator
                 return new ComputerSnapshot(ComputerState.Checking, null);
             }
 
+            // A hidden game can run too, so its title comes from the whole list; a title with no visible character is no title.
             var game = state == ComputerState.On && Game.Kind == RunningGameKind.Game
-                ? new ComputerGame(Known.Games.FirstOrDefault(candidate => candidate.Id == Game.GameId)?.Title)
+                ? new ComputerGame(Known.Games.FirstOrDefault(candidate => candidate.Id == Game.GameId) is { } running
+                    && MoonlightGameList.CleanTitle(running.Title) is { Length: > 0 } title ? title : null)
                 : null;
             return new ComputerSnapshot(state, game);
         }

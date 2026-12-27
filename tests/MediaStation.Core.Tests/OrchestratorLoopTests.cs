@@ -294,6 +294,39 @@ public class OrchestratorLoopTests
         Assert.Equal(AppLifecycleState.Failed, published.Last().Apps.Single(app => app.AppId == "netflix").State);
     }
 
+    // AD-29: the loop publishes the message of the screen of a computer, after the settings of the same step.
+    [Fact]
+    public void The_computers_of_a_step_are_published()
+    {
+        const string host = "host-00000000-0000-4000-8000-000000000001";
+        var commands = new ConcurrentQueue<Command>();
+        var published = new ConcurrentQueue<ShellMoonlight>();
+        var config = TwoApps() with { Computers = [new MoonlightComputer(host, "TEST-PC-1", true, [])] };
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(config, new FakeTimeProvider(T0), moonlightCatalog: true),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    commands.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            new RecordingLog(),
+            publishMoonlight: published.Enqueue);
+        loop.Start();
+        TestWait.Until(() => commands.OfType<ReadMoonlightStore>().Any(), () => "no read of the store");
+
+        loop.Post(new ViewChanged(ShellView.Computer, HostId: host));
+        TestWait.Until(
+            () => published.Any(message => message.Computers.Any(computer => computer.ListState == ComputerListState.Reading)),
+            () => "no message with a read of the games");
+
+        Assert.Equal(host, Assert.Single(published.First().Computers).HostId);
+        Assert.Contains(commands, command => command is ReadMoonlightGames);
+    }
+
     // E03-REQ-03 and E03-REQ-05: an unreadable store and a new state of a computer go to the log with codes and the appId only.
     [Fact]
     public void An_unreadable_store_and_a_state_of_a_computer_are_logged_without_names()
@@ -2145,7 +2178,7 @@ public class OrchestratorLoopTests
         loop.Post(marker);
         WaitFor(() => actions.Count >= 2);
 
-        Assert.Equal([right, marker], actions.ToArray());
+        Assert.Equal([right, marker with { FromAppId = "netflix" }], actions.ToArray());
     }
 
     [Fact]

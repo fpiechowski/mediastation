@@ -6,7 +6,7 @@ parent: epic-instalator
 covers: [E06-REQ-14, E06-REQ-15]
 okrs: [OKR-3]
 invariants: [INV-5, INV-8]
-after: [4]
+after: [4, '5.4']
 refined: true
 hitl: false
 risk: medium
