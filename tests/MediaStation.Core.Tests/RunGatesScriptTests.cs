@@ -459,110 +459,142 @@ public class RunGatesScriptTests
         }
     }
 
-    // Backlog-37 (AD-20, "Czas bramki", DW-410): the time of the step on the runner of the CI run 48989339342, attempt 2 (job 150704529165), in seconds. A pure check has no value: the test takes 0 for it, the worst case.
-    private static readonly Dictionary<string, double> RunnerSeconds = new(StringComparer.Ordinal)
-    {
-        ["dotnet-test"] = 558.3,
-        ["dotnet-list-desktop"] = 4.1,
-        ["npm-ci"] = 8.1,
-        ["npm-contracts"] = 6.0,
-        ["npm-build-shell"] = 7.1,
-        ["npm-typecheck"] = 6.0,
-        ["npm-test"] = 58.7,
-        ["npm-test-edge"] = 302.2,
-        ["selftests"] = 706.9,
-        ["coverage-map"] = 8.6,
-    };
+    // Ticket 5.2 (E05-REQ-09, AD-20 "Czas bramki"): the limits come from the times of the gate on two cores, in the table of docs/release.md ("Gate time on two cores").
+    // The table is the only source of the numbers: a limit of the script or of a workflow that does not follow from it is a red test.
+    private const string TimeSection = "## Gate time on two cores";
+
+    private const string JobRow = "job (sum of the steps)";
 
     [Fact]
-    public void Every_step_has_its_own_time_limit_and_the_default_upper_bound_keeps_the_timeout_of_the_job_minus_30_minutes()
+    public void The_table_of_the_times_on_two_cores_has_every_step_and_every_pure_check_in_both_editions()
+    {
+        var expected = new List<string>();
+        foreach (var step in ExpectedSteps)
+        {
+            expected.Add(step);
+
+            // The report names a pure check `<check> [5.1|7]`; the pure checks run after the step selftests.
+            if (step == "selftests")
+            {
+                expected.AddRange(ExpectedPureChecks.SelectMany(check => new[] { check + " [5.1]", check + " [7]" }));
+            }
+        }
+
+        var (steps, _) = MeasuredTimes();
+
+        Assert.Equal(expected, steps.Select(row => row.Step).ToList());
+        Assert.All(steps, row => Assert.True(row.Seconds > 0, $"the time of {row.Step} must be above 0 s"));
+    }
+
+    [Fact]
+    public void Each_step_and_each_pure_check_has_the_limit_of_its_time_on_two_cores()
+    {
+        var expected = ExpectedLimits();
+        var (steps, _) = MeasuredTimes();
+
+        foreach (var row in steps)
+        {
+            var name = RowOfTheScript(row.Step);
+            Assert.True(row.LimitMinutes == expected[name], $"docs/release.md gives {row.Step} a limit of {row.LimitMinutes} min; 2 times the time, rounded up to full 5 min (at least 5), is {expected[name]} min.");
+        }
+
+        var rows = ScriptLimits();
+        Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), rows.Keys.Order(StringComparer.Ordinal));
+        foreach (var (name, limit) in rows)
+        {
+            Assert.True(limit == expected[name], $"tools/run-gates.ps1 gives {name} a limit of {limit} min; the measurement gives {expected[name]} min.");
+        }
+    }
+
+    [Fact]
+    public void The_upper_bound_of_a_step_is_the_largest_limit_and_at_most_the_job_minus_30_minutes()
     {
         var script = ReadScript();
-        var limits = StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
-            .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}")))
-            .ToArray();
-
-        // 10 steps and 7 pure checks, each one with a limit in (0, 30]: the default bound is 30 min, and the rule of AD-20 allows at most the timeout of the job minus 30 min (60 min at the 90 min of backlog-38, DW-410).
-        Assert.Equal(ExpectedSteps.Length + ExpectedPureChecks.Length, limits.Length);
-        foreach (var (name, limit) in limits)
-        {
-            Assert.True(limit.Success, $"the row {name} has no LimitMinutes.");
-            var minutes = double.Parse(limit.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-            Assert.True(minutes is > 0 and <= 30, $"the limit of {name} is {minutes} min; it must be above 0 and at most 30.");
-        }
-
-        // The upper bound (the parameter) is at most the timeout of each workflow minus 30 (backlog-38: both workflows have 90 min, so the rule allows up to 60 min and the bound stays 30), and the limit of a step is the smaller of the row and the parameter.
         var bound = double.Parse(Regex.Match(script, @"\[double\]\$StepTimeoutMinutes = (\d+(?:\.\d+)?),").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        foreach (var workflow in new[] { "ci.yml", "release.yml" })
-        {
-            var timeout = TimeoutMinutesOf(workflow);
-            Assert.True(bound <= timeout - 30, $"-StepTimeoutMinutes defaults to {bound}, but {workflow} has timeout-minutes {timeout}: the bound must be at most {timeout - 30} (AD-20).");
-            Assert.True(timeout == 90, $"{workflow} has timeout-minutes {timeout}; the user decision of 2026-12-13 (backlog-38) is 90.");
-        }
+        var largest = ExpectedLimits().Values.Max();
 
+        Assert.True(bound == largest, $"-StepTimeoutMinutes defaults to {bound}; the largest limit of a step is {largest} min.");
+        Assert.True(bound <= ExpectedJobMinutes() - 30, $"-StepTimeoutMinutes defaults to {bound}; it must be at most the timeout of the job minus 30 min ({ExpectedJobMinutes() - 30}, AD-20).");
         Assert.Contains("$limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)", script, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void The_step_selftests_has_a_time_limit_of_30_min()
+    public void Both_jobs_have_twice_the_gate_on_two_cores_plus_15_minutes()
     {
-        // Backlog-61 (DW-535): on a loaded ALDER the gate stopped the step at 25 min with no failed check.
-        // The limit in use is the smaller of the row and -StepTimeoutMinutes, so the default of the parameter must be 30 too.
-        var row = Assert.Single(StepLines(), line => line.Contains("Name = 'selftests'", StringComparison.Ordinal));
+        var (steps, job) = MeasuredTimes();
+        var expected = ExpectedJobMinutes();
 
-        Assert.Equal("30", Regex.Match(row, @"LimitMinutes = (\d+(?:\.\d+)?) \}").Groups[1].Value);
-        Assert.Equal("30", Regex.Match(ReadScript(), @"\[double\]\$StepTimeoutMinutes = (\d+(?:\.\d+)?),").Groups[1].Value);
+        Assert.True(Math.Abs(job.Seconds - steps.Sum(row => row.Seconds)) < 0.5, $"the row '{JobRow}' gives {job.Seconds} s; the sum of the steps is {steps.Sum(row => row.Seconds)} s.");
+        Assert.True(job.LimitMinutes == expected, $"docs/release.md gives the job {job.LimitMinutes} min; 2 times the sum plus 15 min, rounded up to full 10, is {expected} min.");
+        Assert.True(expected <= 360, $"GitHub stops a job after 360 min; the measurement needs {expected} min.");
+        foreach (var workflow in new[] { "ci.yml", "release.yml" })
+        {
+            var timeout = TimeoutMinutesOf(workflow);
+            Assert.True(timeout == expected, $"{workflow} has timeout-minutes {timeout}; the measurement gives {expected}.");
+        }
     }
 
-    [Fact]
-    public void A_gate_with_one_hung_step_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public void A_gate_with_hung_steps_ends_before_the_timeout_of_the_job_on_two_cores(int hungSteps)
     {
-        // The timeout of the job is read from both workflows (the smaller value; the other test pins it at 90 min, backlog-38).
-        // The worst step is selftests: 54 + 2206 + (1800 - 706.9 + 15) = 3368.1 s, about 56 min.
-        var worst = WorstGateSecondsOnTheRunner(1);
-        var jobSeconds = JobTimeoutSeconds();
+        // The setup takes at most the 15 min of the rule of the job limit. A hung step takes its limit instead of its time, plus 15 s to stop its process tree;
+        // the worst case is the steps with the most seconds between their limit and their time (DW-493).
+        const double beforeGate = 15 * 60;
+        const double stopTree = 15;
+        var (steps, _) = MeasuredTimes();
+        var limits = ScriptLimits();
+        var extra = steps.Select(row => (limits[RowOfTheScript(row.Step)] * 60) - row.Seconds + stopTree)
+            .OrderByDescending(seconds => seconds)
+            .Take(hungSteps)
+            .Sum();
+        var worst = beforeGate + steps.Sum(row => row.Seconds) + extra;
+        var jobSeconds = new[] { "ci.yml", "release.yml" }.Min(TimeoutMinutesOf) * 60;
 
-        Assert.Equal(3368, Math.Round(worst));
-        Assert.True(worst < jobSeconds, $"one hung step would end the gate after {worst:0} s on the runner; the job has {jobSeconds} s.");
+        Assert.True(worst < jobSeconds, $"{hungSteps} hung step(s) would end the gate after {worst:0} s on two cores; the job has {jobSeconds} s.");
     }
 
-    [Fact]
-    public void A_gate_with_two_hung_steps_ends_before_the_timeout_of_the_job_on_the_runner_of_the_CI_run_48989339342()
-    {
-        // DW-493, backlog-38: the two worst steps (selftests 1800 s limit, dotnet-test 1200 s limit) hang one after the other: 54 + 2206 + (1800 - 706.9 + 15) + (1200 - 558.3 + 15) = 4024.8 s, about 67.1 min.
-        // That is more than the 3600 s of the earlier job limit of 60 min and less than the 5400 s of 90 min. The test reads the limit of the job from both workflows.
-        var worst = WorstGateSecondsOnTheRunner(2);
-        var jobSeconds = JobTimeoutSeconds();
+    private sealed record GateTime(string Step, double Seconds, int LimitMinutes);
 
-        Assert.Equal(4025, Math.Round(worst));
-        Assert.True(worst < jobSeconds, $"two hung steps would end the gate after {worst:0} s on the runner; the job has {jobSeconds} s.");
+    // The rows of the table of the section of docs/release.md; the last row is the job.
+    private static (GateTime[] Steps, GateTime Job) MeasuredTimes()
+    {
+        var text = File.ReadAllText(Path.Combine(FindRepoRoot(), "docs", "release.md")).Replace("\r\n", "\n", StringComparison.Ordinal);
+        var start = text.IndexOf(TimeSection + "\n", StringComparison.Ordinal);
+        Assert.True(start >= 0, $"docs/release.md has no section '{TimeSection}'.");
+        var end = text.IndexOf("\n## ", start + TimeSection.Length, StringComparison.Ordinal);
+        var rows = Regex.Matches(end < 0 ? text[start..] : text[start..end], @"(?m)^\| ([^|\n]+?) \| (\d+(?:\.\d+)?) \| (\d+) \|$")
+            .Select(match => new GateTime(
+                match.Groups[1].Value,
+                double.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),
+                int.Parse(match.Groups[3].Value, System.Globalization.CultureInfo.InvariantCulture)))
+            .ToArray();
+        Assert.True(rows.Length > 1 && rows[^1].Step == JobRow, $"the table of '{TimeSection}' must end with the row '{JobRow}'.");
+        return (rows[..^1], rows[^1]);
     }
+
+    // `check-checks-module [7]` is the row of the pure check `check-checks-module` of the script.
+    private static string RowOfTheScript(string reportName) => Regex.Replace(reportName, @" \[(5\.1|7)\]$", string.Empty);
+
+    // 2 times the time, rounded up to full 5 min, at least 5 min; a pure check takes the slower of its two editions.
+    private static Dictionary<string, int> ExpectedLimits() => MeasuredTimes().Steps
+        .GroupBy(row => RowOfTheScript(row.Step), StringComparer.Ordinal)
+        .ToDictionary(group => group.Key, group => Math.Max(5, (int)Math.Ceiling(2 * group.Max(row => row.Seconds) / 300) * 5), StringComparer.Ordinal);
+
+    // 2 times the sum of the steps plus 15 min for the setup, the package and the publication, rounded up to full 10 min.
+    private static int ExpectedJobMinutes() => (int)Math.Ceiling(((2 * MeasuredTimes().Steps.Sum(row => row.Seconds) / 60) + 15) / 10) * 10;
+
+    private static Dictionary<string, int> ScriptLimits() => StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
+        .ToDictionary(
+            line => Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value,
+            line => int.Parse(Regex.Match(line, @"LimitMinutes = (\d+) \}").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture),
+            StringComparer.Ordinal);
 
     private static int TimeoutMinutesOf(string workflow)
     {
         var text = File.ReadAllText(Path.Combine(FindRepoRoot(), ".github", "workflows", workflow));
         return int.Parse(Regex.Match(text, @"(?m)^    timeout-minutes: (\d+)\s*$").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    // The timeout of the job in seconds: the smaller value of ci.yml and release.yml.
-    private static int JobTimeoutSeconds() => new[] { "ci.yml", "release.yml" }.Min(TimeoutMinutesOf) * 60;
-
-    // The rule of the plan of backlog-37: the time before the gate (54 s), the gate of the run (2206 s), and for each hung step the time that it still takes up to its limit instead of its own time, plus 15 s
-    // to stop the process tree. The worst steps are the ones with the most seconds between their limit and their time on the runner.
-    private static double WorstGateSecondsOnTheRunner(int hungSteps)
-    {
-        const double beforeGate = 54;
-        const double gate = 2206;
-        const double stopTree = 15;
-        var rows = StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
-            .Select(line => (Name: Regex.Match(line, "(?:Name|Check) = '([^']+)'").Groups[1].Value, Limit: double.Parse(Regex.Match(line, @"LimitMinutes = (\d+(?:\.\d+)?) \}").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)))
-            .ToArray();
-
-        var extra = rows.Select(row => (row.Limit * 60) - RunnerSeconds.GetValueOrDefault(row.Name, 0) + stopTree)
-            .OrderByDescending(seconds => seconds)
-            .Take(hungSteps)
-            .Sum();
-        return beforeGate + gate + extra;
     }
 
     [Fact]

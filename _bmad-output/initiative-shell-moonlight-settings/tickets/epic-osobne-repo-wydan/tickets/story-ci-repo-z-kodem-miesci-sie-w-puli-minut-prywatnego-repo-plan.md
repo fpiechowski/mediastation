@@ -3,8 +3,8 @@ title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'c3a04610b9356b04cf6f99a97e17504536308011'
 route: full
 route_source: pinned
 risk: medium
