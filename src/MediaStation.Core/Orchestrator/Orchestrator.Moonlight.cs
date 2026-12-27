@@ -365,8 +365,9 @@ public sealed partial class Orchestrator
         };
     }
 
-    // The read of the games of the computer on the screen (AD-29): it waits for the read condition, a paired computer that is not off and the end of a
-    // read that runs. A computer that answers again after "off" or "unpaired" is read again.
+    // The read of the games of the computer on the screen (AD-29): it waits for the read condition, a paired computer whose last answer did not miss and
+    // the end of a read that runs. So "Check again" does not read a computer that is off before it answers. A computer that answers again after "off" or
+    // "unpaired" is read again.
     private void PlanGames(List<Command> commands, IReadOnlyList<ComputerStateChange> states)
     {
         if (ViewedComputer is not { } computer)
@@ -381,7 +382,7 @@ public sealed partial class Orchestrator
             computer.GamesDue = true;
         }
 
-        if (!computer.GamesDue || computer.GamesCmdId != 0 || !ComputersShow || !computer.Known.Paired || computer.Project().State == ComputerState.Off)
+        if (!computer.GamesDue || computer.GamesCmdId != 0 || !ComputersShow || !computer.Known.Paired || computer.Answered == false)
         {
             return;
         }

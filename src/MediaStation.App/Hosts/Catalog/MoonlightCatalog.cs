@@ -331,6 +331,9 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
             {
                 string? cover = null;
                 var (failed, image) = await CoverOfAsync(game, token).ConfigureAwait(false);
+
+                // The end of MediaStation is no result: the memory stays as it is.
+                _closing.Token.ThrowIfCancellationRequested();
                 if (failed)
                 {
                     lost.Add(game.Id);
@@ -390,7 +393,8 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         }
     }
 
-    // A cover that fails is no failed list. Failed says that the computer can have a cover that this read did not get.
+    // A cover that fails is no failed list. Failed says that the computer can have a cover that this read did not get. A reader can also end at the limit
+    // with no picture and no exception.
     private static async Task<(bool Failed, byte[]? Image)> CoverOfAsync(ListedGame game, CancellationToken limit)
     {
         if (game.Cover is not { } cover)
@@ -400,7 +404,8 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
 
         try
         {
-            return (false, await Task.Run(() => cover(limit), limit).WaitAsync(limit).ConfigureAwait(false));
+            var image = await Task.Run(() => cover(limit), limit).WaitAsync(limit).ConfigureAwait(false);
+            return (image is not { Length: > 0 } && limit.IsCancellationRequested, image);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

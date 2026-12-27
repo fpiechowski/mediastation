@@ -267,6 +267,14 @@ describe('the Moonlight window (E03-REQ-09)', () => {
     expect(after.computer).not.toBeNull();
   });
 
+  it('its Home and its end keep the screen also when the computer answered in the meantime', () => {
+    const changed = update(opened(), {});
+
+    expect(changed.computer!.body).toBe('grid');
+    expect(home_(changed, WHOLE).computer).not.toBeNull();
+    expect(request(changed, WHOLE).computer).not.toBeNull();
+  });
+
   it('any other Home closes the screen and focuses the tile of the computer', () => {
     expect(home_(opened(), 'other')).toMatchObject({ computer: null, focusedAppId: HOST });
     expect(home_(opened(), null).computer).toBeNull();

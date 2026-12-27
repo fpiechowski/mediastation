@@ -105,6 +105,57 @@ public sealed class MoonlightCatalogGamesTests : IDisposable
         Assert.Equal(known, Assert.Single(Remembered()).Cover);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_known_cover_stays_when_the_limit_of_the_read_ends_its_download(bool readerEndsWithNothing)
+    {
+        var catalog = Catalog();
+        _reader.Games = [Listed(1, "A")];
+        var known = Assert.Single(Read(catalog).Games).Cover;
+        Assert.NotNull(known);
+        using var asked = new ManualResetEventSlim();
+        _reader.Games = [Hanging(1, asked, readerEndsWithNothing)];
+        catalog.ReadGames(new ReadMoonlightGames(++_cmdId, Host));
+        Assert.True(asked.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
+
+        _time.Advance(TimeSpan.FromSeconds(30));
+
+        Assert.Equal(known, Assert.Single(Next<MoonlightGamesRead>().Games).Cover);
+        Assert.Equal(known, Assert.Single(Remembered()).Cover);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_end_of_MediaStation_during_a_download_leaves_the_memory_as_it_was(bool readerEndsWithNothing)
+    {
+        var catalog = Catalog();
+        _reader.Games = [Listed(1, "A"), Listed(2, "B")];
+        Read(catalog);
+        var before = File.ReadAllBytes(Memory);
+        using var asked = new ManualResetEventSlim();
+        _reader.Games = [Hanging(1, asked, readerEndsWithNothing), new(3, "TEST-GAME-3", false, null)];
+        catalog.ReadGames(new ReadMoonlightGames(++_cmdId, Host));
+        Assert.True(asked.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
+
+        catalog.Dispose();
+
+        Assert.Equal(MoonlightGamesStatus.Failed, Next<MoonlightGamesRead>().Status);
+        Assert.Equal(before, File.ReadAllBytes(Memory));
+        Assert.DoesNotContain(_log.Entries, entry => entry.Msg == "moonlightGamesReadFailed");
+    }
+
+    [Fact]
+    public void A_game_that_Moonlight_hides_keeps_its_mark_in_the_answer_and_in_the_memory()
+    {
+        var catalog = Catalog();
+        _reader.Games = [new(1, "TEST-GAME-1", true, null), new(2, "TEST-GAME-2", false, null)];
+
+        Assert.Equal([true, false], Read(catalog).Games.Select(game => game.Hidden));
+        Assert.Equal([true, false], Remembered().Select(game => game.Hidden));
+    }
+
     [Fact]
     public void A_cover_that_never_comes_ends_at_the_limit_of_the_read()
     {
@@ -247,6 +298,20 @@ public sealed class MoonlightCatalogGamesTests : IDisposable
 
     private static ListedGame Listed(int id, string picture) =>
         new(id, $"TEST-GAME-{id}", false, _ => Task.FromResult<byte[]?>(Encoding.ASCII.GetBytes(picture)));
+
+    // A cover whose download never ends: it ignores the limit, or it ends at the limit with no picture and no exception.
+    private static ListedGame Hanging(int id, ManualResetEventSlim asked, bool endsWithNothing) =>
+        new(id, $"TEST-GAME-{id}", false, async cancel =>
+        {
+            var end = new TaskCompletionSource<byte[]?>();
+            if (endsWithNothing)
+            {
+                cancel.Register(() => end.TrySetResult(null));
+            }
+
+            asked.Set();
+            return await end.Task;
+        });
 
     private string[] Files() => Directory.Exists(Images) ? [.. Directory.GetFiles(Images).Select(Path.GetFileName).Order()!] : [];
 

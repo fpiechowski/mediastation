@@ -215,9 +215,12 @@ public class OrchestratorComputerScreenTests
         Assert.Equal(ComputerState.Off, Shown(A).State);
 
         var refresh = Step(new RefreshHosts(A));
+        Assert.DoesNotContain(refresh.Commands, command => command is ReadMoonlightGames);
         var on = Answer(Ask(refresh), A);
 
-        Assert.Equal(A, Assert.Single(refresh.Commands.Concat(on.Commands).OfType<ReadMoonlightGames>()).HostId);
+        var read = Assert.Single(on.Commands.OfType<ReadMoonlightGames>());
+        Assert.Equal(A, read.HostId);
+        Assert.DoesNotContain(GamesRead(read, MoonlightGamesStatus.Ok, Game(1)).Commands, command => command is ReadMoonlightGames);
     }
 
     [Fact]
@@ -417,6 +420,20 @@ public class OrchestratorComputerScreenTests
         var during = Step(new OpenMoonlight());
         Assert.Equal(nameof(OpenMoonlight), during.IgnoredIntent!.Intent);
         Assert.Empty(during.Commands);
+    }
+
+    [Fact]
+    public void Open_Moonlight_restarts_a_failed_client_whose_tile_stays_hidden()
+    {
+        Start();
+        var start = Assert.Single(Step(new OpenMoonlight()).Commands.OfType<StartApp>());
+        Step(new CommandFailed(start.CmdId, ErrorCode.Unexpected));
+
+        var stop = Assert.Single(Step(new OpenMoonlight()).Commands.OfType<StopApp>());
+        var restarted = Step(new CommandCompleted(stop.CmdId));
+
+        Assert.Equal(WholeApp, Assert.Single(restarted.Commands.OfType<StartApp>()).AppId);
+        Assert.DoesNotContain(_snapshot.Apps, app => app.AppId == WholeApp);
     }
 
     // The entry of the whole application is hidden, so its state comes from the settings message.
