@@ -362,7 +362,15 @@ Drugie scalenie (etap dev #3), ran on ALDER (płyta B760 Pro RS/D4). Commit scal
 
 **`ThreadPoolMinThreads`:** `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` git scalił bez konfliktu. Liczba ustawień: 1.
 
-**Testy, przegląd i bramka:** brak. Konflikt był tylko w `_bmad-output/`. Pełnej bramki ten etap nie puścił, bo Epic Lead puszcza ją przy scalaniu. Liczby bramki wyżej dotyczą `fcc6b57b`, nie tego commita.
+**Przegląd i bramka po scaleniu:** brak. Konflikt był tylko w `_bmad-output/`. Pełnej bramki ten etap nie puścił, bo Epic Lead puszcza ją przy scalaniu. Liczby bramki wyżej dotyczą `fcc6b57b`, nie tego commita.
+
+**DW-610** (Epic Lead, decyzja Initiative Leada, 2026-12-27 (auto)), po scaleniu:
+
+- `git log master..ticket/4.4-ekran-bledu-konfiguracji-naprawia-konfiguracje -- '*RemovedProfileTests*'` nie pokazał żadnego commita. Etap zrobił więc najmniejszą równoważną zmianę.
+- `tests/MediaStation.Core.Tests/RemovedProfileTests.cs`: `WaitFor` czeka przez `TestWait.Until` (limit 30 s, krok 10 ms) zamiast własnego limitu 10 s. Inne czekania z `Patience` zostały bez zmian.
+- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&FullyQualifiedName~RemovedProfileTests"`, pod mutexem bramki, ran on ALDER: kod 0, build przeszedł, 18/18, brak pominiętych. Log: `%TEMP%\mediastation-briefs\5.1-dev-3-test-1.log`.
+- Pełnego biegu testów ten etap nie zrobił (decyzja Initiative Leada przez Epic Leada, 2026-12-27 (auto)). Da go bramka scalenia Epic Leada.
+- Wpisu `DW-610` w `deferred-work.md` etap nie zmienił.
 
 ### Liczby wcześniejszych bramek (Ticket Lead, 2026-12-27)
 
