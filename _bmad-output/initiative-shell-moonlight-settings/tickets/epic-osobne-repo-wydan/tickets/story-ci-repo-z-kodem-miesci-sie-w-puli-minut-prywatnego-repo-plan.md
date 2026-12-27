@@ -3,7 +3,7 @@ title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: in-review
+status: in-progress
 baseline_revision: 'c3a04610b9356b04cf6f99a97e17504536308011'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - .github/workflows/ci.yml
@@ -101,19 +101,19 @@ deferred:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/find-green-ci-run.ps1` -- NOWY skrypt według Design Notes -- jedno miejsce decyzji o pominięciu bramki, które da się uruchomić w teście
-- [ ] `.github/workflows/release.yml` -- dodaj `actions: read`, krok `ci` tuż przed bramką i `if` bramki (Design Notes); popraw nagłówek i komentarz bramki -- E05-REQ-08
-- [ ] `tests/MediaStation.Core.Tests/FindGreenCiRunScriptTests.cs` -- NOWY: weź `run` prawdziwego kroku `ci` z `release.yml` i uruchom go z zaślepką `gh` w tymczasowym repo git. Pokryj każdy wiersz E05-REQ-08. Sprawdź też argumenty zapytania (SHA z `HEAD`, plik `ci.yml`), zawartość `GITHUB_OUTPUT` i brak tokena na wyjściu -- dowód bez GitHuba
-- [ ] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły: dokładne uprawnienia, krok `ci` (dokładne klucze, env i `run`) tuż przed bramką, dokładne `if` bramki. Zepsute kopie: bramka bez `if`, z `if: false`, z odwróconym warunkiem; krok `ci` nieobecny, po bramce, z dodatkowym kluczem; brak `actions: read`; `actions: write`; `concurrency` -- bramka nie zniknie po cichu
-- [ ] `.github/workflows/ci.yml` -- wyzwalacze, filtr i `concurrency` (Design Notes); popraw nagłówek -- E05-REQ-07, DW-417
-- [ ] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- reguły `Triggers` (dokładne listy, równe w obu zdarzeniach), `Concurrency` (dokładna grupa) i `Filter` (Design Notes), z wierszami macierzy E05-REQ-07 -- filtr nie ukryje pliku, który czyta test
-- [ ] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- dodaj sekcję „Gate time on two cores” z tabelą, szacunkami z Design Notes, zdaniem „Estimate, not measured yet” i poleceniem pomiaru; ustaw limity ze wzorów -- pomiar potrzebuje limitów, które go nie zatrzymają
-- [ ] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- czytaj tabelę z `docs/release.md` w miejsce `RunnerSeconds`. Sprawdź: tabela ma każdy krok i każdy czysty check w obu edycjach; limity w skrypcie, `-StepTimeoutMinutes` i `timeout-minutes` obu workflowów są równe wzorom; jeden i dwa zawieszone kroki kończą się przed limitem joba. Usuń stałe 30 i 90 -- E05-REQ-09
+- [x] `tools/find-green-ci-run.ps1` -- NOWY skrypt według Design Notes -- jedno miejsce decyzji o pominięciu bramki, które da się uruchomić w teście
+- [x] `.github/workflows/release.yml` -- dodaj `actions: read`, krok `ci` tuż przed bramką i `if` bramki (Design Notes); popraw nagłówek i komentarz bramki -- E05-REQ-08
+- [x] `tests/MediaStation.Core.Tests/FindGreenCiRunScriptTests.cs` -- NOWY: weź `run` prawdziwego kroku `ci` z `release.yml` i uruchom go z zaślepką `gh` w tymczasowym repo git. Pokryj każdy wiersz E05-REQ-08. Sprawdź też argumenty zapytania (SHA z `HEAD`, plik `ci.yml`), zawartość `GITHUB_OUTPUT` i brak tokena na wyjściu -- dowód bez GitHuba
+- [x] `tests/MediaStation.Core.Tests/ReleaseWorkflowTests.cs` -- reguły: dokładne uprawnienia, krok `ci` (dokładne klucze, env i `run`) tuż przed bramką, dokładne `if` bramki. Zepsute kopie: bramka bez `if`, z `if: false`, z odwróconym warunkiem; krok `ci` nieobecny, po bramce, z dodatkowym kluczem; brak `actions: read`; `actions: write`; `concurrency` -- bramka nie zniknie po cichu
+- [x] `.github/workflows/ci.yml` -- wyzwalacze, filtr i `concurrency` (Design Notes); popraw nagłówek -- E05-REQ-07, DW-417
+- [x] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- reguły `Triggers` (dokładne listy, równe w obu zdarzeniach), `Concurrency` (dokładna grupa) i `Filter` (Design Notes), z wierszami macierzy E05-REQ-07 -- filtr nie ukryje pliku, który czyta test
+- [x] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- dodaj sekcję „Gate time on two cores” z tabelą, szacunkami z Design Notes, zdaniem „Estimate, not measured yet” i poleceniem pomiaru; ustaw limity ze wzorów -- pomiar potrzebuje limitów, które go nie zatrzymają
+- [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- czytaj tabelę z `docs/release.md` w miejsce `RunnerSeconds`. Sprawdź: tabela ma każdy krok i każdy czysty check w obu edycjach; limity w skrypcie, `-StepTimeoutMinutes` i `timeout-minutes` obu workflowów są równe wzorom; jeden i dwa zawieszone kroki kończą się przed limitem joba. Usuń stałe 30 i 90 -- E05-REQ-09
 - [ ] Pomiar (bez zmiany w repo) -- wykonaj „Pomiar” z Design Notes i wpisz raport do `## Implementation Notes` -- E05-REQ-09
 - [ ] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- zastąp szacunki zmierzonymi czasami, policz limity od nowa, wpisz zapas obok liczb, usuń zdanie o szacunku i popraw opisy limitów -- E05-REQ-09
-- [ ] `docs/release.md` -- opisz nowe CI (wyzwalacze, filtr, pominięcie bramki, kolejność: push, zielony bieg, tag), kontrolę ustawień przed tagiem i sekcję „Publish without the workflow” (Design Notes); usuń „about 19 minutes” i „5 to 25 minutes” -- E05-REQ-08, E05-REQ-10
+- [x] `docs/release.md` -- opisz nowe CI (wyzwalacze, filtr, pominięcie bramki, kolejność: push, zielony bieg, tag), kontrolę ustawień przed tagiem i sekcję „Publish without the workflow” (Design Notes); usuń „about 19 minutes” i „5 to 25 minutes” -- E05-REQ-08, E05-REQ-10
 - [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-20 wpisz tylko nowe wartości limitów, z datą, `(auto)` i odesłaniem do pomiaru -- decyzja Sofii w Notes biletu
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-417: `status: done` z datą i linia Update -- bilet zamyka ten wpis
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-417: `status: done` z datą i linia Update -- bilet zamyka ten wpis
 
 **Acceptance Criteria:**
 - E05-REQ-07: WHEN zmiana dotyczy tylko `_bmad-output/**` poza `DESIGN.md` albo tylko `docs/user/**`, the system shall nie wybrać żadnego pliku w filtrze `ci.yml`.
@@ -193,9 +193,42 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: in-progress
 
-Etap planu, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4), baza `23c9a7e1539fc675b259679d615b6f6bb08f8bfe`. Kodu nie zmieniono i nie było żadnego biegu testów. Pomiar bramki należy do etapu dev.
+Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4), baza `c3a04610`. Praca stoi przed pomiarem bramki na 2 rdzeniach: czeka na zgodę Epic Leada (decyzja Initiative Leada, 2026-12-27 (auto)). Wszystko inne jest gotowe i zacommitowane.
+
+**Zmiana:** `ci.yml` biegnie na push `master` i `release/**` i na pull request, z filtrem ścieżek i `concurrency`. `release.yml` pomija bramkę tylko po zielonym biegu `ci.yml` tego samego commita. Limity kroków i jobów wynikają z tabeli w `docs/release.md`; tabela ma dziś szacunki.
+
+**Pliki:**
+- `.github/workflows/ci.yml` -- wyzwalacze, filtr, `concurrency`, `timeout-minutes: 350`.
+- `.github/workflows/release.yml` -- `actions: read`, krok `ci`, `if` bramki, `timeout-minutes: 350`.
+- `tools/find-green-ci-run.ps1` -- nowy skrypt: szuka zielonego biegu `ci.yml`.
+- `tools/run-gates.ps1` -- tylko limity, domyślny `-StepTimeoutMinutes` i ich opisy.
+- `tools/cut-release.ps1` -- z pomocy usunięty czas bramki (poprawka z przeglądu, poza listą zadań).
+- `docs/release.md` -- nowe CI, czas bramki na 2 rdzeniach, publikacja bez workflowu.
+- `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `ReleaseWorkflowTests.cs`, `RunGatesScriptTests.cs`, `FindGreenCiRunScriptTests.cs` (nowy).
+- `deferred-work.md` -- DW-417 zamknięty, nowy DW-NEW-5.2-1.
+
+**Przegląd** (34 wiersze w `## Review Triage Log`; high 0):
+- Naprawione: ścieżki z prefiksem albo interpolacją w regule `Filter` (jedyny wpis `medium`); `.mjs`, `.mts`, `.js` w regule; glob i `{name}` w ścieżce; `docs/release.md`: commit bez biegu, `--event push`, zablokowane minuty, stary lokalny tag, warunek stopu i stare `artifacts`; czas bramki w `cut-release.ps1`.
+- Czeka na pomiar: liczba biegów na miesiąc w `docs/release.md`.
+- Odłożone: DW-NEW-5.2-1 (zawieszony krok trzyma mutex bramki dłużej).
+- Odrzucone: powody przy każdym wierszu `[reject]` w logu.
+- `followup_review_recommended: true`: filtr ścieżek, grupa `concurrency` i zapytanie o bieg nigdy nie biegną na GitHubie w teście. Liczby poprawek: high 0, medium 1.
+
+**Weryfikacja:**
+- Testy z filtrem z `## Verification` pod mutexem: 286/0 (`%TEMP%\mediastation-briefs\5.2-dev-test-2.log`, treść `e9a8bf7c`) i 291/0 po poprawkach (`5.2-dev-test-3.log`, treść `5c5743a6`), kod 0. Żaden test nie był czerwony.
+- `run-gates.ps1 -SelfTest` w 5.1 i w 7 na `15ed48e4`: `SELFTEST PASS (55 cases)`, kod 0.
+- `tools/package.ps1` w świeżym klonie `5c5743a6`: kod 0.
+- `git diff 23c9a7e1 -- tools/run-gates.ps1`: tylko limity, domyślny parametr i opisy.
+- Pełna bramka `-Ref ticket-5.2` na `15ed48e4`: `GATE PASS`, kod 0, `DOTNET passed=7984 failed=0 skipped=0 desktopExcluded=110` (`%TEMP%\mediastation-briefs\5.2-dev-gate.log`). Suma kroków na wszystkich rdzeniach: 2686 s, w tym `selftests` 1287 s, `npm-test-edge` 400 s, `dotnet-test` 209 s. To nie jest pomiar na 2 rdzeniach.
+- Live: not-applicable, live checks off.
+
+**Ryzyka i braki:**
+- E05-REQ-09 nie jest spełnione: nie ma pomiaru, limity są z szacunków.
+- AD-20 ma stare wartości limitów (90 min, 30 min); wpisuje je krok po pomiarze.
+- Zadania otwarte: pomiar, zastąpienie szacunków, AD-20.
+- GitHub nie biegnie w żadnym teście.
 
 ## Design Notes
 
