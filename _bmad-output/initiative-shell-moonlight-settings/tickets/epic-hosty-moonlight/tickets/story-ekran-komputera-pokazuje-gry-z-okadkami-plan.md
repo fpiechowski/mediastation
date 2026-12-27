@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: ['DW-NEW-3.4-1', 'DW-NEW-3.4-2', 'DW-NEW-3.4-3']
+deferred: ['DW-636', 'DW-637', 'DW-638']
 ---
 
 <intent-contract>
@@ -331,7 +331,7 @@ Ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 Commit scalenia: `d24709ea` (rodzice: gałąź `bcde4f0e`, `master` `ba01ba17`). Baza `0cff1566` jest przodkiem `HEAD`.
 
 **Konflikty** (jeden plik; lista w `%TEMP%\mediastation-briefs\3.4-dev-2-conflicts.txt`):
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały wpisy na końcu pliku. Zostały obie. Najpierw stoją wpisy `master` (DW-626 do DW-634) bez zmian, potem wpisy gałęzi `DW-NEW-3.4-1` do `DW-NEW-3.4-3`. Ostatnia linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały wpisy na końcu pliku. Zostały obie. Najpierw stoją wpisy `master` (DW-626 do DW-634) bez zmian, potem wpisy gałęzi `DW-636` do `DW-638`. Ostatnia linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
 
 Pozostałe pliki wspólne scaliły się same: `CompositionRoot.cs`, dwa pliki `.csproj`, `CompositionRootStartupOrderTests.cs`, `MoonlightCatalogTests.cs`, `MoonlightPrivacyTests.cs`, `OrchestratorLoopTests.cs` i architektura. Ich kod różni się od `master` tylko zmianami 3.4. Kod 2.7 zostaje, a linie `TestWait` z `master` zostają. `git diff --stat ba01ba17 d24709ea` dla `Hosts/Moonlight`, `Hosts/Programs`, `Hosts/Native` i `config` daje pusty wynik. `git diff --numstat` dla `CompositionRoot.cs` daje `4 3`.
 
@@ -360,7 +360,7 @@ Ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home).
 Commit scalenia: `0695ea7e` (rodzice: gałąź `6b686b59`, `master` `dc0e7b91`). Baza `0cff1566` jest przodkiem `HEAD`. Commit poprawek z przeglądu: `bcadc93a`.
 
 **Konflikty** (pięć plików; lista w `%TEMP%\mediastation-briefs\3.4-dev-3-conflicts.txt`). Obie strony zostały: kod `master` (4.4) bez zmian, a 3.4 dodaje swoje części.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: najpierw stoi DW-635 z `master` bez zmian, potem wpisy gałęzi `DW-NEW-3.4-1` do `DW-NEW-3.4-3`. Linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: najpierw stoi DW-635 z `master` bez zmian, potem wpisy gałęzi `DW-636` do `DW-638`. Linia `status: open` była wspólna, więc teraz ma ją każdy z dwóch bloków.
 - `src/MediaStation.App/Shell/ShellMessageGate.cs`: komentarz klasy z `master` (`configRecovery`) z dodanymi `refreshHosts` i `openMoonlight`.
 - `tests/MediaStation.Core.Tests/CoreMessageContractTests.cs`: lista nazw z `master` (`configRecovery`, `repairConfig`, `requestRestart`) z dodanymi `refreshHosts`, `openMoonlight`, `readMoonlightGames` i `moonlightGamesRead`, w kolejności `MessageTypes.All`.
 - `web/shell/src/App.tsx`: oba importy; obsługa akcji z `master` (ekran błędu konfiguracji) z `performance.now()` z 3.4 w `applyAction`.
@@ -373,8 +373,8 @@ Commit scalenia: `0695ea7e` (rodzice: gałąź `6b686b59`, `master` `dc0e7b91`).
 | # | Znalezisko | Trasa |
 | --- | --- | --- |
 | 1 | Snapshot w `computerNav.test.ts` nie ma `configRecovery`, które 4.4 czyni wymaganym; `typecheck` by nie przeszedł | patch |
-| 2 | `DW-NEW-3.4-1` mówi, że brakuje decyzji UX, a `master` przyniósł UX-49 | patch: nowy opis wpisu |
-| 3 | Ticket 3.8 nie ma kryterium z UX-49 | defer: `DW-NEW-3.4-1` (właściciel 3.8) |
+| 2 | `DW-636` mówi, że brakuje decyzji UX, a `master` przyniósł UX-49 | patch: nowy opis wpisu |
+| 3 | Ticket 3.8 nie ma kryterium z UX-49 | defer: `DW-636` (właściciel 3.8) |
 | 4 | Plan nie ma zapisu tego scalenia | patch: ta sekcja |
 | 5 | Żaden test nie łączy ekranu błędu konfiguracji z ekranem komputera | patch: nowy przypadek w `App.test.tsx` |
 | 6 | Snapshot `configError` nie zamyka ekranu komputera w stanie fokusu | reject: `_configErrors` ustawia tylko konstruktor `Orchestrator`, więc ekran błędu nie pojawia się w trakcie pracy |
@@ -446,9 +446,9 @@ Razem 27 znalezisk. Te same znaleziska z kilku soczewek stoją w jednym wierszu.
 - `[low]` Gap: powrót z okna Moonlight po zmianie komunikatu w siatkę nie miał testu. Dodany przypadek w `computerNav.test.ts`.
 
 **Defer** (`_bmad-output/initiative-mediastation-mvp/deferred-work.md`):
-- `[medium]` Adversarial, Edge, Gap (`also_consider`): nieudany start okna Moonlight nie daje tekstu, a `Unavailable` nie daje wpisu w logu: DW-NEW-3.4-1, właściciel 3.8. Potrzebna decyzja UX.
-- `[medium]` Adversarial ×2, Edge ×2: wolna okładka zatrzymuje listę i następne okładki: DW-NEW-3.4-2, właściciel 3.11.
-- `[low]` Adversarial ×2: format i rozmiar okładki oraz koszt dużej siatki: DW-NEW-3.4-3, właściciel 3.11.
+- `[medium]` Adversarial, Edge, Gap (`also_consider`): nieudany start okna Moonlight nie daje tekstu, a `Unavailable` nie daje wpisu w logu: DW-636, właściciel 3.8. Potrzebna decyzja UX.
+- `[medium]` Adversarial ×2, Edge ×2: wolna okładka zatrzymuje listę i następne okładki: DW-637, właściciel 3.11.
+- `[low]` Adversarial ×2: format i rozmiar okładki oraz koszt dużej siatki: DW-638, właściciel 3.11.
 
 **Reject:**
 - `[low]` Adversarial, Edge, Gap: nieudany zapis nowego obrazka kasuje znaną okładkę. Matryca (E03-REQ-04) mówi wprost: „Zapis nieudany: okładka `null`”. Ten sam obrazek nie wymaga zapisu, więc dotyczy to tylko zmienionej okładki, a następny odczyt zapisuje ją jeszcze raz.

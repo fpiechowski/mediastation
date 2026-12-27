@@ -6815,7 +6815,7 @@ reason: Gdy `probation.json` jest niepoprawny, a config zepsuty, dziecko odrzuca
 owner: backlog
 status: open
 
-### DW-NEW-3.4-1: nieudany start okna Moonlight nie daje tekstu na ekranie komputera
+### DW-636: nieudany start okna Moonlight nie daje tekstu na ekranie komputera
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs` (`OnOpenMoonlight`), `src/MediaStation.Core/Contracts/ShellMoonlight.cs`, `web/shell/src/ComputerScreen.tsx`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
@@ -6824,7 +6824,7 @@ reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Fa
 owner: 3.8
 status: open
 
-### DW-NEW-3.4-2: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
+### DW-637: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
@@ -6833,7 +6833,7 @@ reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w j
 owner: 3.11
 status: open
 
-### DW-NEW-3.4-3: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
+### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` (`Save`), `web/shell/src/ComputerScreen.tsx` (`Cover`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-ekran-komputera-pokazuje-gry-z-okadkami-plan.md`
