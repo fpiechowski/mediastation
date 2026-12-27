@@ -262,6 +262,14 @@ Live (not-applicable: live checks off):
 - To samo z grą uruchomioną z innego urządzenia: zapisz wynik i wersję Vibepollo (ryzyko 1). `not-applicable`, powód `live checks off`.
 - Po odczycie `certutil -user -key -csp "Microsoft Software Key Storage Provider"` na UM760 nie ma `MediaStation.MoonlightClient`. `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-27
+
+- Commit scalenia: `1fef7119` (`git merge --no-edit master`, `master` na `e2ab1eec`, z arch-13 `eaa15df5`).
+- Konflikt: tylko AD-29 w `architecture-mediastation.md`, linie „Działająca gra” i „Odczyt przez HTTPS”.
+- Rozwiązanie: „Działająca gra” z `master` z dopisanym `[zbudowane, ticket 3.3, 2026-12-26 (auto); droga HTTPS]`; „Odczyt przez HTTPS” z 3.3; przy „Reguła zera po HTTPS” dopisany `[zbudowane, ticket 3.3, 2026-12-27 (auto)]`. Po usunięciu znaczników 3.3 plik jest równy `master`.
+- `deferred-work.md` scalił się sam: wpisy `master` bez zmian, doszło 9 linii `DW-NEW-3.3-1`.
+- Przed commitem: 0 plików `U`, `git diff --check` bez uwag, 0 znaczników konfliktu.
+
 ## Auto Run Result
 
 Status: ready-for-dev
