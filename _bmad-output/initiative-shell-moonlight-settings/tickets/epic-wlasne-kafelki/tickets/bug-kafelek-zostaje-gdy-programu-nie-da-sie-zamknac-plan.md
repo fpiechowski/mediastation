@@ -345,6 +345,59 @@ Te punkty są best-effort w akceptacji epiki na UM760 (retrospektywa, U6).
 
 Poprawka po niezależnym przeglądzie (2026-12-28 (auto)): pierwszych trzech punktów nie da się wykonać z programem, który wymaga administratora. Start z kafelka pada (błąd 740), a przejęcie takiego programu nie widzi. Próba, którą da się wykonać, to program, który sam uruchamia swoją kopię z prawami. Dziś jego kafelek znika, a okno zostaje (DW-NEW-2.12-5, DW-609).
 
+### Merge of master 2026-12-28
+
+Etap dev #2 (auto), ran on ALDER (płyta i model `B760 Pro RS/D4`, Windows 11 Home).
+
+**Commity merge.**
+
+- `0acfbe49`: `17aa3edd` i `master` `d1a7d881`.
+- `73cfc0c9`: `8fa12422` i `master` `61bf92ff`. Gdy etap czekał na mutex, `master` przesunął się o 23 commity (backlog-65).
+
+**Konflikty.**
+
+| Merge | Plik | Rozstrzygnięcie |
+| --- | --- | --- |
+| `0acfbe49` | `deferred-work.md` | Obie strony zostały. Najpierw DW-639 z `master` bez zmian, potem DW-NEW-2.12-1 do 6 z gałęzi. Zmiana DW-608 z gałęzi została. |
+| `0acfbe49` | `NativeAdoptionProcessTests.cs` | Konflikt tylko w `using`. Zostały wszystkie trzy wiersze. W pliku jest zmiana backlog-66 (prawa administratora) i nowy test 2.12. |
+| `73cfc0c9` | `deferred-work.md` | Najpierw DW-640 do 643 z `master` bez zmian, potem DW-NEW-2.12-1 do 6. |
+
+Po każdym rozstrzygnięciu `git diff --name-only --diff-filter=U` nic nie wypisał, `git diff --cached --check` dał kod 0, a `git grep` nie znalazł znaczników.
+
+**Przegląd.** Skill `bmad-review`, soczewki `adversarial` (A) i `edge-case-hunter` (E), na `git show --remerge-diff 0acfbe49`. Wynik: 10 znalezisk A i 1 znalezisko E. Drugi merge ma konflikt tylko w `_bmad-output/`, więc nie ma przeglądu.
+
+| Znaleziska | Trasa | Co |
+| --- | --- | --- |
+| A2, E1, A3, A4 | patch | Token z włączonym `SeDebugPrivilege` omija DACL procesu potomnego. Runner CI może mieć taki token. Test wyłącza przywilej przez `Process.LeaveDebugMode()` i pomija błąd 1300 (token nie ma przywileju). |
+| A1 | patch | Czekanie, które ma rzucić wyjątek, ma limit `TestWait.HangGuard`. |
+| A5 | patch | `resolution` wpisu DW-608 wskazuje DW-NEW-2.12-5 i DW-609. |
+| A6 | patch | DW-NEW-2.12-6 ma `source_spec`. |
+| A7 | reject | Asercja w delegacie startu: test i tak pada, gorszy jest tylko komunikat. |
+| A8 | reject | `Facts[0]` nie ma asercji: ten test sprawdza stop, a prawa procesu sprawdza test obok. |
+| A9 | reject | Sprzątanie czeka na `Ct`: ten sam wzór ma test obok, a skutek jest tylko po anulowaniu. |
+| A10 | reject | Pełna bramka na scalonym drzewie biegnie przy scaleniu biletu (decyzja użytkownika, 2026-12-28). |
+
+Poprawki są w `8fa12422`. Nowych odroczeń nie ma. Nikt nie uruchomił testu z tokenem, który ma przywilej, bo sesja na ALDER nie ma praw administratora. Pierwszy taki przebieg to CI.
+
+**Weryfikacja.** Jeden proces pod mutexem bramki. Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet build MediaStation.slnx` (`2.12-dev-2-build-1.log`) | 0 | `8fa12422` | 0 błędów; 19 ostrzeżeń, żadne w plikach, które zmienia gałąź |
+| `dotnet test tests/MediaStation.Core.Tests` z filtrem dziesięciu klas i `Category!=Desktop` (`2.12-dev-2-test-1.log`) | 0 | `8fa12422` | 1646/1646 |
+| `dotnet test --filter "Category!=Desktop"` (`2.12-dev-2-test-2.log`) | 0 | `8fa12422` | 8257/8257, pominięte 0 |
+
+`src/` i `tests/` są takie same w `8fa12422` i `73cfc0c9`.
+
+Nie uruchomiono:
+
+- Checków `web/` i `tools/`. Po `73cfc0c9` poza `_bmad-output/` od `master` różnią się tylko `src/` i `tests/`, więc `web/` i `tools/` są takie jak na `master`.
+- Polecenia `git diff --stat bc39de1c …` z listy wyżej. Ma sens tylko przed scaleniem `master`.
+- `tools/run-gates.ps1`. Pełna bramka biegnie przy scaleniu.
+- Punktów `Live`: `not-applicable`, `live checks off`.
+
+Pierwszy przebieg testów czekał na mutex od 07:03 i skończył się, gdy Ticket Lead przerwał sesję, żeby bramka `backlog-65` poszła pierwsza. Nie uruchomił builda ani testów. Drugi przebieg ruszył o 07:37 i wziął mutex o 09:01.
+
 ## Auto Run Result
 
 Status: built
