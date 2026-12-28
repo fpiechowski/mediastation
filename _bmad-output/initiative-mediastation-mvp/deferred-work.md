@@ -4533,6 +4533,7 @@ Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALD
 Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-493).
 Update 2026-12-13 (auto), Dev backlog-38, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja użytkownika 2026-12-13 (user): `timeout-minutes` = 90 w obu workflowach; `-StepTimeoutMinutes` zostaje 30 (reguła dopuszcza teraz do 60). Wzorem DW-493 mieści się 6 zawieszonych kroków w najgorszej kolejności (5102,6 s), 7 nie (5417,6 s). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`); tekst AD-20 (60 min) aktualizuje Winston.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): od ticketu 5.2 `timeout-minutes` obu workflowów to 290 min, a `-StepTimeoutMinutes` 125 min; zawieszony krok kończy bramkę przed limitem joba (`RunGatesScriptTests`). Budżet całego biegu zostaje otwarty.
 
 ### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest` i, od ticketu 2.9 (`94dfe47`), także w `release.yml`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -4603,10 +4604,11 @@ source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-bramka-i-ci/ep
 severity: low (tylko czas i koszt biegów; bramka biegnie ok. 15 min na ALDER)
 reason: Wyzwalacze `push` na wszystkich gałęziach i `pull_request` dają dwa biegi na jeden commit w PR. `CiWorkflowTests` nie dopuszcza `concurrency`. Możliwa poprawka: `concurrency` z `cancel-in-progress` albo `push` tylko dla `master` plus `pull_request`; zmiana wymaga decyzji w AD-20 i w teście. Decyzja razem z DW-413, po zmierzeniu czasu bramki na runnerze (DW-410).
 owner: epic-bramka-i-ci (Epic Lead decyduje po odbiorze U1)
-status: open
+status: done 2026-12-27
 Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja w AD-20 zapadła („Zmiany CI po pierwszym biegu na GitHubie”): pełny bieg bramki ma każda głowa pushu na `master` i każda głowa PR. `ci.yml` dostaje `push` tylko na `master` plus `pull_request` oraz `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`; test workflowu dopuszcza tylko to wyrażenie. `release.yml` nigdy nie dostaje `concurrency` z anulowaniem. Kiedy ticket biegnie, decyduje Epic Lead po U1; ticket nie potrzebuje nowej decyzji architektury. Status i właściciel bez zmian.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
 Update 2026-12-26 (auto), Sofia (podział epic-osobne-repo-wydan), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → bilet 5.2 epic-osobne-repo-wydan (był: `backlog`). Status bez zmian.
+Update 2026-12-27 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bilet 5.2 epic-osobne-repo-wydan. `ci.yml` ma `push` tylko na `master` i `release/**` z filtrem ścieżek oraz `pull_request`, a `concurrency` z grupą `ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}` i `cancel-in-progress: true`. Pilnują tego reguły `Triggers`, `Concurrency` i `Filter` w `CiWorkflowTests`. Zamknięty.
 
 ### DW-418: Stare pliki ze starego biegu mogą wejść do liczenia bramki: czyszczenie folderów TRX i self-testów biegnie z `ErrorActionPreference = Continue`, a `Get-TrxCounts` czyta TRX rekursywnie.
 origin: retro epic-bramka-i-ci, D10 i A7, 2026-12-03 (auto), Sofia; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5341,10 +5343,11 @@ Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/
 origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1:283` (`ReadAllText` pliku `npm-test.out.tmp`); test `MediaStation.Core.Tests.RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once`, przypadek `step-timeout`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-mapa-pokrycia-pole-run-jako-lista-wywoan-schemat-i-test-mapy.md`
-severity: low
+severity: medium
 reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-gates-selftest-...\step-timeout\gate\npm-test.out.tmp' because it is being used by another process`. Po przekroczeniu czasu bramka zatrzymuje drzewo procesów i od razu czyta plik wyjścia; proces może go jeszcze trzymać. Ticket 6.4 nie zmienia `tools/run-gates.ps1` ani tego testu (zmienia tylko `tools/test-coverage-map.ps1` i `tools/coverage-map.schema.md`), więc to nie jego regres. Chwiejność pod obciążeniem. Naprawa: czytać plik z ponowieniem albo po `WaitForExit` procesów drzewa.
 owner: backlog
 status: open
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam odczyt zatrzymał całą bramkę w CI. W biegu 52231283453 limit 30 min zatrzymał `selftests`, a `Read-LogText` (`tools/run-gates.ps1:289`) nie mógł czytać `selftests.out.tmp`, bo trzymał go inny proces. Bramka skończyła się wyjątkiem: bez linii `FAIL selftests`, bez raportu i bez `GATE FAIL`. Waga rośnie do medium.
 
 ### DW-495: Kody powodów `lock`, `busy`, `not-selected` i `no-profile` znaczą w części checków coś innego niż w AD-22
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5793,10 +5796,11 @@ severity: medium
 evidence: reguła ticketu backlog-37: limit kroku to ok. 2 razy jego czas na runnerze, co najmniej 5 i najwyżej 30 min (`tools/run-gates.ps1:188-189`). Bieg `ci.yml` 49750872416 na `1b431986` (2026-12-16, `GATE PASS`): krok `selftests` trwał 1055,5 s, czyli 70 % limitu 1500 s (1,42 razy). Po tym commicie self-test skryptu żywego biegu urósł (tickety 6.17 i 6.24; 227 przypadków w planie 6.17, 232 w planie 6.24). Na ALDER krok `selftests` trwał 1214,7 s w 6.17 i 1053,1 s w 6.24. Bieg CI z całą epiką jeszcze nie był (`origin/master` jest 61 commitów za `master`, 2026-12-22).
 reason: wolny runner może zatrzymać zielony krok na limicie i dać `FAIL selftests` z `GATE FAIL` bez regresji. Reguła „ok. 2 razy” (ok. 35 min) nie mieści się w górnej granicy 30 min. Naprawa: najpierw DW-525 (ok. 300 s mniej). Gdy krok dalej trwa na runnerze ponad ok. połowę limitu: `LimitMinutes` kroku `selftests` do 30 min albo podział kroku na dwa (np. self-test skryptu biegu osobno). Limit ponad 30 min wymaga też wyższego `-StepTimeoutMinutes` (najwyżej 60 przy `timeout-minutes: 90`, AD-20). Verify: pierwszy bieg `ci.yml` po pushu `master` daje czas kroku `selftests` i jego stosunek do limitu.
 owner: backlog
-status: open
+status: done 2026-12-28
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket backlog-61 (MED-176, DW-535) podnosi limit kroku `selftests` do 30 min. Wpis zostaje otwarty, bo jego dowód to czas kroku w biegu `ci.yml` po pushu `master`.
 Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `fecb0458` ustawia `LimitMinutes = 30` w kroku `selftests` (`tools/run-gates.ps1`). Jeden zawieszony krok kończy teraz bramkę na runnerze po ok. 56 min, dwa po ok. 67 min. Wpis zostaje otwarty.
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bilet 5.2 ustawił limit kroku `selftests` na 125 min, `-StepTimeoutMinutes` 125 i `timeout-minutes: 290`. Ryzyko tego wpisu się spełniło: w biegu 52231283453 (2026-12-28) limit 30 min zatrzymał `selftests` na runnerze.
 
 ### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
 origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5866,6 +5870,7 @@ owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga żywego `/ProfilesGate` i billboardu, a `live_run` jest `false`, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, D5), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): trzecie założenie bez sprawdzenia na prawdziwych stronach: przedrostki języka mają trzy reguły. `tools/cdp.mjs` (ok. :86) porównuje dokładną ścieżkę z `allowedPaths`; `tools/drift-probe-screens.mjs` (ok. :38, :50) i `tools/drift-probe-capture.mjs` (ok. :45, :51) zdejmują przedrostek; `tools/live-run/probe.ps1` (ok. :25) przyjmuje `/pl/` i `/pl/login`. Przekierowanie kroku na `/pl/browse` albo `/pl-en/title/…` da `error left-allowed-paths`, czyli `fail error`, a nie `drift` ani `no-session` (unverified: prawdziwe przekierowania pokaże pierwszy żywy bieg). Naprawa razem z tym wpisem: jedna reguła przedrostka dla klienta, planu, przechwycenia i pozycji. Właściciel i status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bieg z bramą profili w kroku `browse` nie otwiera już `/ProfilesGate` po wyborze profilu ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); test `gate REQ-01, REQ-02, REQ-09` w `tools/drift-probe-capture.test.mjs`, fixture i fałszywy serwer CDP, bez konta). Otwarte: bieg bez bramy (test `gate REQ-03, REQ-09`), `settled` i przedrostki języka. Po kliknięciu na bramie `/browse` bez dwóch równych odczytów nie przechodzi z `settled: false`: to `error profile-gate other-page` (AD-23). Status bez zmiany.
 
 ### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6125,6 +6130,7 @@ reason: zły seed daje `error devices-page-unknown` (strona zapisana jako `unexp
 owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga pomiaru (krok użytkownika 4 w Notes epiki), a ticket 7.10 go nie robi. Właściciel: `user` (pierwszy pomiar), potem ticket naprawczy (`backlog`). Status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): pomiar uznaje za bieżące urządzenie także wiersz z `data-uia` `device-list+<model>+current-device-badge+ANNOUNCE`, z dowolnym modelem ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); testy `gate REQ-11` i `gate REQ-02, REQ-11` w `tools/drift-probe-capture.test.mjs`, syntetyczna strona). Otwarte do pomiaru użytkownika: ścieżka, wiersze, oba znaczniki i reguła `occupiesScreen` na prawdziwej stronie. Status bez zmiany.
 
 ### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6460,7 +6466,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-usta
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
 owner: epic-instalator, ticket 6.2
-status: open
+status: closed
+resolution: 2026-12-28 (auto), Dev 6.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/install.ps1` woła `MediaStation.exe --register` bez `--autostart`, a tryb zachowuje `Enabled` wyzwalacza „at logon” (commit `5a550579`). Dowód: `InstallScriptTests.A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off` i `RegisterModeTests.The_start_with_windows_stays_unless_the_argument_sets_it`. Bieg na żywo `not-applicable` (live checks off).
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
 ### DW-598: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
@@ -6489,7 +6496,8 @@ severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”. Rzadkie granice w otwartym shadow DOM: DW-645.
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6565,7 +6573,8 @@ severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-656 i DW-609.
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6845,12 +6854,178 @@ reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skró
 owner: 3.11
 status: open
 
+### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
+origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Install/InstallDefaults.cs` (`ShutdownEventName`), `src/MediaStation.App/Setup/ShutdownMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gdy folder A ma własne procesy, `--shutdown` z A ustawia event, więc supervisor i aplikacja z folderu B w tej samej sesji też się kończą. Zabicie dotyczy tylko procesów z A. Może się to zdarzyć na komputerze z dwiema instalacjami, na przykład instalacja kontroli obok prawdziwej. Przegląd 6.2 dodaje: `--shutdown` kasuje event po końcu procesów z A. Supervisor z B, który sprawdza event dopiero po końcu swojego dziecka, może go już nie zobaczyć i wznowić aplikację albo policzyć nieudany start. Naprawa wymaga zmiany AD-32 (nazwa eventu zależna od katalogu instalacji) i zasady przejścia dla wersji ze starą nazwą.
+owner: backlog
+status: open
+
+### DW-650: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs` (`Read`), `src/MediaStation.App/Setup/RegisterMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: `--register` czyta tylko `Enabled` wyzwalacza „at logon”. Gdy całe zadanie jest wyłączone, a wyzwalacz włączony, nowe zadanie jest włączone i MediaStation znowu startuje z Windows. Ustawienia pokazują przed tym „Wyłączone” (`ScheduledTaskTrigger.Read`) i radzą zainstalować ponownie. E06-REQ-04 mówi dosłownie o `Enabled` wyzwalacza, więc kod jest zgodny z wymaganiem, a przypadku wyłączonego zadania nie opisuje ani wymaganie, ani AD-32. Potrzebna jest decyzja w AD-32 (Winston). Propozycja: zadanie zostaje włączone, żeby działał `--launch`, a jego wyzwalacz jest wtedy wyłączony. `docs/release.md` opisuje dzisiejsze zachowanie.
+owner: backlog
+status: open
+
+### DW-651: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/CompositionRoot.cs` (`ShutdownListener`), `src/MediaStation.App/Supervise/SuperviseMode.cs`, `tools/check-install.ps1`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: Połączenie eventu z aplikacją i supervisorem pilnują tylko testy tekstu źródeł. Gdy aplikacja nie skończy się w 15 s, `--shutdown` ją zabija i też daje kod 0, więc porażki zwykłego zamknięcia nie widać po kodzie. Drugie ryzyko (niesprawdzone): po końcu supervisora, czyli procesu zadania, Harmonogram może zakończyć inne procesy jego joba, także Edge i Moonlight (przesłanka DW-356, pomiar w DW-401). AD-32 każe im działać dalej. Naprawa: próba na runnerze uruchamia aplikację przez zadanie z programem zastępczym, woła `--shutdown` i sprawdza kod 0, `superviseShutdown`, wpis `stop` z kodem 0, brak `shutdownKill` i działający program. Prawdziwe Edge i Moonlight sprawdza akceptacja epika na UM760.
+owner: epic-instalator, ticket 6.5
+status: open
+
 ### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu
 origin: przegląd etapu dev #2 ticketu backlog-66, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/probe-moonlight.ps1` (`Get-ProbeTreeIds`, `Stop-ProbeTree`, odczyt dzieci w self-teście około wiersza 1262), `tools/run-gates.ps1` (zatrzymanie drzewa około wiersza 236–257)
 source_spec: `_bmad-output/backlog/bug-ci-jest-czerwone-test-adopcji-zakada-brak-praw-administrator-plan.md`
 severity: medium
 reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-moonlight.ps1` czyta listę procesów raz, z `-ErrorAction SilentlyContinue`. Gdy odczyt zawiedzie albo nie ma w nim dziecka, dziecko żyje dalej i nic tego nie mówi. Atrapa w self-teście liczy dzieci tylko po `ParentProcessId`, więc po ponownym użyciu pid może policzyć obcy, starszy proces i dać czerwony przypadek. `run-gates.ps1` też zatrzymuje drzewo z jednego odczytu (błąd odczytu przerywa tam skrypt, więc zostaje tylko lista bez dziecka). Brak czasu startu w atrapie daje czerwień w reprodukcji na `probe-tiles.ps1`: 5 razy na 1738 iteracji, z obcymi procesami `msedge`, `chrome` i MSBuild. Objaw jest taki sam jak w czerwonej bramce ticketu backlog-66, ale log bramki nie podaje procesu, więc przyczyna tamtej czerwieni jest wnioskiem. Naprawa: wzór z `Stop-ProbeTree` i `Start-ProbeStandIn` w `tools/probe-tiles.ps1`.
+owner: backlog
+status: open
+
+### DW-640: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Po kliknięciu narzędzie czyta stronę do terminu 30 s i sprawdza naruszenie przed oceną ostatniego odczytu. Gdy strona limitu albo konta w użyciu w tym czasie przekieruje poza `allowedPaths`, wynik to `error profile-gate left-paths`, a nie `could-not-run limit`. Zwykły krok ma odwrotną regułę: strona limitu, którą Netflix potem wysyła na `/`, zostaje `limit`. Rozstrzyga obserwacja na koncie, czy taka strona przekierowuje.
+owner: backlog
+status: open
+
+### DW-641: `/browse` po kliknięciu na bramie może się ustalić przed pojawieniem się kart
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Dobry stan z AD-23 to ścieżka `/browse`, `nav-home`, brak bramy i dwa równe odczyty. Szkielet strony przed wczytaniem rzędów może to spełnić. Krok `modal` nie znajduje wtedy karty i bieg kończy się `error no-card`, choć kliknięcie przeszło. Rozstrzyga pierwszy bieg z bramą na koncie.
+owner: backlog
+status: open
+
+### DW-642: na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/cdp.mjs` (`clickFirstProfile`), AD-19 „jedno kliknięcie na bramie profili”
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium
+reason: Zmierzone w Edge headless na fixture: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a `DOM.getContentQuads` i mysz liczą od okna. Bez przewinięcia punkt jest ten sam. Gdy brama jest przewinięta o więcej niż kafelek, metoda odmawia bez kliknięcia (przypadek L3 w `web/page/edge/cdp-profile-click.edge.test.ts`), więc każdy taki bieg kończy się `error profile-gate`. Gdy przewinięcie jest mniejsze niż pół kafelka, punkt 5 przechodzi na innym miejscu kafelka i nie widzi elementu, który leży nad klikanym punktem. Świeżo otwarta brama nie powinna być przewinięta, ale na koncie nikt tego nie sprawdził. Naprawa zmienia zamkniętą tabelę AD-19 (inna para `x`, `y` w `DOM.getNodeForLocation` albo nowe polecenie odczytu przewinięcia), więc najpierw decyduje Winston.
+owner: backlog
+status: open
+
+### DW-643: teksty po backlog-65 dalej mówią, że `account-read` nie wysyła żadnego `Input.*`
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs:9`, `tools/drift-probe-screens.mjs:19`; `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-19, AD-23, „do zbudowania, backlog-65”)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: low
+reason: Dwa komentarze modułu ekranów mówią, że tryb nie wysyła żadnego `Input.*`. Od backlog-65 jedno wejście wysyła `clickFirstProfile`. AD-19 i AD-23 dalej opisują kliknięcie jako „do zbudowania”, a bramę jako `error unexpected-screen`. Oba pliki są poza listą zmian ticketu. Naprawa: poprawić dwa komentarze i stan w architekturze (Winston) po scaleniu.
+
+### DW-644: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
+origin: ticket 2.13 (Dev), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, ok. linia 375)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: `dotnet test --filter "Category!=Desktop"` na `11140476` (log `%TEMP%\mediastation-briefs\2.13-dev-test-2.log`): 1 z 7987 testów czerwony, `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (host Windows PowerShell 5.1): „the run changed the real `C:\Users\fpiec\AppData\Local\MediaStation`: changed drift-probe/20261227T200601Z, …, changed live-runs/tree/.agents/skills, …”. Test porównuje cały prawdziwy folder danych przed biegiem i po nim, a w tym czasie pisał do niego inny proces (foldery z 21:04–21:06 czasu lokalnego), nie ten test. Branch 2.13 nie zmienia `tests/`, `tools/` ani `src/`. Naprawa: porównanie tylko tych ścieżek, które `install.ps1` może zapisać, albo pominięcie `drift-probe` i `live-runs`.
+owner: backlog
+status: open
+
+### DW-645: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia
+origin: niezależny przegląd 2.13 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`listen`, `onFocusIn`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: low
+reason: listenery wchodzą do shadow root dopiero przy `focusin`, który przez niego przechodzi. (1) Element dostaje fokus, a `attachShadow` woła później: przejście z niego do pola w nowym roocie nic nie wysyła, więc klawiatura się nie otwiera. (2) Komponent ma na swoim roocie wcześniejszy listener capture ze `stopImmediatePropagation()`: zmiana fokusu wewnątrz tego roota nic nie wysyła. (3) Fokus przechodzi z przycisku w roocie na element `contenteditable`, który ma ten root: Chromium nie daje `focusin`, więc `true` nie idzie. Przed ticketem 2.13 te przypadki też nie działały. Klawiaturę otwiera i zamyka przycisk „Klawiatura”. Naprawa: na `window` w capture `pointerdown` i `keydown` dodać listenery do otwartych rootów ze ścieżki i od `activeElement` w dół, a po `pointerup` i `keyup` sprawdzić `activeElement`.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-646: strona, która w `blur` pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe `textFocus{false}`
+origin: niezależny przegląd 2.13 (adversarial), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`onFocusOut`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: handler `blur` przenosi fokus na inne pole (np. formularz wraca do błędnego pola), więc `focusin` nowego pola przychodzi przed `focusout` starego. Stary `focusout` nie ma pola w `relatedTarget`, a `activeElement` nie jest jego celem, więc obserwator wysyła `false`, choć pole ma fokus: `[true, true, false]`. Klawiatura zamyka się nad aktywnym polem. Wada istniała przed ticketem 2.13 (tak samo na `bc39de1c`). Ticket 2.13 naprawił ją tylko dla pola w shadow root, bo zwykłe pola miały działać bez zmian (BUG-07, także Netflix). Naprawa: w `onFocusOut` nie wysyłać `false`, gdy `activeElementOf(document)` jest polem, z testem Netflixa.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-647: zawieszony krok bramki trzyma mutex dłużej, niż inne bramki i sesje czekają
+origin: przegląd etapu dev biletu 5.2, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (`$stepTable`, `$pureCheckTable`, `-MutexWaitMinutes`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
+severity: medium
+reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 125 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Limit `selftests` (125 min) jest dłuższy niż czekanie drugiej bramki na mutex, więc ta kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `merge_checks` w `_bmad/custom/fp-lead-core.toml`) mówią o limicie tła „90 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
+owner: backlog
+status: open
+
+### DW-648: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 8 razy w miesiącu
+origin: przegląd etapu dev #2 biletu 5.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym repo”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
+severity: medium
+reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Czas `selftests` w szacunku to dolna granica (limit zatrzymał ten krok), więc biegów może być mniej. Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33. Druga droga: szerszy filtr ścieżek w `ci.yml`. Zmiana tylko w `.agents/**`, `_bmad/**`, `AGENTS.md` albo `skills-lock.json` uruchamia dziś pełny bieg; najpierw trzeba sprawdzić, czy żaden self-test nie czyta tych plików.
+owner: backlog
+status: open
+
+### DW-652: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: `StopCoreAsync` wyjmuje sesję z mapy przed stopem, a po nieudanym stopie oddaje ją dopiero na końcu. Drugi `StopApp` w tym czasie nie widzi sesji i wysyła `ProcessExited` oraz `CommandCompleted`, więc usunięcie albo ukrycie kafelka się uda, choć program może działać. Orchestrator wysyła taki stop dopiero po terminie `Stopping`, więc trzeba do tego stopu dłuższego niż termin (krótki `stoppingTimeout`, DW-614). Układ jest starszy niż 2.12. Wniosek jest z kodu; nikt tego nie uruchomił. Naprawa: pamiętać trwający stop aplikacji i odpowiadać drugiemu jego wynikiem. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał dwa układy z tej samej przyczyny. Stop, który przyjdzie, gdy start zamyka poprzedni proces (`RegisterForStartAsync`), bierze nową sesję bez procesu i zgłasza koniec. Gdy w czasie nieudanego stopu nowy start zarejestruje swoją sesję, `Retain` zapomina stary proces bez wpisu w logu.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-653: po restarcie MediaStation program z prawami administratora może nie zostać przejęty
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`Open`), `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: pamięć o programie, który przeżył stop, ginie po restarcie MediaStation. Gdy przejęcie (2.11) nie znajdzie albo nie otworzy takiego programu, usunięcie kafelka się uda, choć program działa. Niezależny przegląd 2.12 (2026-12-28 (auto), ran on ALDER) sprawdził proces, który daje tylko odczyt stanu: WMI (`ProcessCommandLines.All`) nie podaje jego ścieżki ani linii poleceń, więc przejęcie go pomija. Tak samo wyglądają `ctfmon` i `uihost`. Próba z prawdziwym programem administratora na UM760: uruchom go ręcznie jako administrator, uruchom MediaStation od nowa i usuń jego kafelek.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-654: nikt nie sprawdził na żywo stopu programu z prawami administratora
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `WaitOrReadExitAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-653). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-656).
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-655: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `ExitCode`, `WaitOrReadExitAsync`, `KillTree`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: gdy Windows odmawia pełnych praw, .NET nie trzyma uchwytu i przy każdym odczycie otwiera proces po numerze PID. Są trzy skutki. Gdy Windows użyje numeru ponownie między dwoma odczytami (250 ms), host nie zobaczy końca, a następny stop może trafić w obcy proces. Kodu wyjścia nie da się odczytać (`null`, sprawdzone na ALDER), więc zwykłe zamknięcie takiego programu na pierwszym planie daje `Failed`, zgodnie z AD-10. Na .NET 11.0.1 `Process.HasExited` daje `true` przy odmowie odczytu, a na .NET 10 rzuca wyjątek, więc po zmianie wersji nieznany stan znów byłby końcem. Naprawa: otworzyć raz uchwyt z `PROCESS_QUERY_LIMITED_INFORMATION` i `SYNCHRONIZE`, trzymać go do końca sesji, na nim czekać i z niego czytać kod.
+owner: backlog
+status: open
+
+### DW-656: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`, `RegisterForStartAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-653). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-657: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
+origin: bramka niezależnego przeglądu 2.12 na `40071be8`, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-window`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
 owner: backlog
 status: open
 

@@ -1222,8 +1222,8 @@ public class MoonlightHostTests
         var stoppedAt = rig.Time.GetUtcNow();
 
         rig.Port.Stop(new StopApp(2, AppId));
-        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
-        await rig.Settled(4);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
 
         Assert.True(rig.Time.GetUtcNow() - stoppedAt >= MoonlightHost.StopBudget);
         var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
@@ -1231,7 +1231,7 @@ public class MoonlightHostTests
         Assert.Equal(MoonlightHost.Src, warning.Src);
         Assert.Equal(process.Id, warning.Data!["pid"]);
         Assert.Equal(5.0, warning.Data["timeoutSeconds"]);
-        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal([new CommandFailed(2, ErrorCode.Unexpected)], rig.Posted.Skip(2));
     }
 
     [Fact]
@@ -2500,19 +2500,20 @@ public class MoonlightHostTests
         var process = await rig.StartAttached(1);
         process.IgnoreKill = true;
         var deadline = rig.Time.GetUtcNow() + TimeSpan.FromSeconds(10);
-        var exitedAt = DateTimeOffset.MaxValue;
+        var failedAt = DateTimeOffset.MaxValue;
         rig.Forward = message =>
         {
-            if (message is ProcessExited)
+            if (message is CommandFailed)
             {
-                exitedAt = rig.Time.GetUtcNow();
+                failedAt = rig.Time.GetUtcNow();
             }
         };
 
         rig.Port.Stop(new StopApp(2, AppId));
-        rig.Time.StepUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 2 }), deadline, () => $"log: {string.Join(", ", rig.Log.Messages())}.");
+        rig.Time.StepUntil(() => rig.Posted.Any(m => m is CommandFailed { CmdId: 2 }), deadline, () => $"log: {string.Join(", ", rig.Log.Messages())}.");
 
-        Assert.True(exitedAt < deadline, $"ProcessExited came {exitedAt - deadline} after the deadline");
+        Assert.True(failedAt < deadline, $"CommandFailed came {failedAt - deadline} after the deadline");
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
         var killTimedOut = Assert.Single(rig.Log.Entries, e => e.Level >= LogLevel.Warn);
         Assert.Equal("processKillTimedOut", killTimedOut.Msg);
         Assert.InRange((double)killTimedOut.Data!["timeoutSeconds"]!, 0.001, 4.999);
@@ -3181,6 +3182,9 @@ public class MoonlightHostTests
 
         public volatile bool IgnoreKill;
 
+        /// <summary>The close of the main window (a stop before the window is attached) does not end the process.</summary>
+        public volatile bool IgnoreMainClose;
+
         /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
         public Exception? KillThrows { get; set; }
 
@@ -3218,7 +3222,10 @@ public class MoonlightHostTests
         public void CloseMainWindow()
         {
             Interlocked.Increment(ref _closeCalls);
-            Exit();
+            if (!IgnoreMainClose)
+            {
+                Exit();
+            }
         }
 
         /// <summary>Runs when the tree is killed (a client that waits for the end of <c>quit</c> exits with it).</summary>

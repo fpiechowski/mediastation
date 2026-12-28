@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Installs a MediaStation package (AD-13) into <InstallRoot>\<version>\ and registers the "at logon" task that runs `--supervise`.
+    Installs a MediaStation package (AD-13) into <InstallRoot>\<version>\ and lets the new version register itself (AD-32).
 
 .DESCRIPTION
     Kept for the first install and for repair (AD-13); later versions arrive through the supervisor. Steps, each of them
@@ -11,18 +11,12 @@
       2. Extracts to <InstallRoot>\.<version>.partial-<guid>, then renames it to <InstallRoot>\<version>. A version that is
          already installed is not extracted again ("already installed"): a running version is never overwritten. A failure
          removes the partial folder.
-      3. Makes sure the data root folders config\, data\, profiles\ and logs\ exist under the data root (AD-17: outside
-         the version folder, so a new version keeps them). The data root is -DataRoot, or %LOCALAPPDATA%\MediaStation
-         without it. Only missing folders are created, and nothing is written inside them.
-      4. Writes <InstallRoot>\install.json (AD-17, beside the version folders, so the supervisor and its child read it from
-         `..\install.json`): schemaVersion 1, dataRoot only when -DataRoot was given, and taskName. The file is written to a
-         temporary file and moved over the old one, so it is never half written; an install without -DataRoot rewrites
-         it without dataRoot (a repair). A failure exits 1 before the task is touched.
-      5. Registers the task <TaskName> (replacing a task of the same name, which repairs it): trigger at logon of the
-         current user, the user's own interactive session without elevation, action <InstallRoot>\<version>\MediaStation.exe
-         with the argument `--supervise` and nothing else, working directory = the version folder. No time limit (the
-         default 72 h would kill the kiosk), normal priority 4 (the default 7 is below normal and the child inherits it),
-         no battery condition, a second start while it runs is ignored.
+      3. Runs <InstallRoot>\<version>\MediaStation.exe --register --task-name <TaskName> [--data-root <DataRoot>] and waits
+         for it. The program makes the data folders, writes install.json beside the version folders, writes the "Apps" entry
+         and the Start menu shortcut (only for the default install folder and task) and registers the "at logon" task that
+         runs `--supervise`. The task is its last step. A start with Windows that the user turned off stays off.
+         An exit code other than 0 fails the install; 2 means that the package is older than --register.
+    The script does not close a running MediaStation and does not stop an older version.
 
     It never touches a task of another name.
     Exit code 0 = installed (or already installed), 1 = error with the reason on stderr. Windows PowerShell 5.1 and PowerShell 7.
@@ -117,50 +111,31 @@ else {
     }
 }
 
-# --- 3. Data root folders (AD-17) ---
+# --- 3. Register (AD-32): the program makes the data folders, install.json, the entry, the shortcut and the task ---
 
-$dataRootFolder = if ($dataRootGiven) { $DataRoot } else { Join-Path $env:LOCALAPPDATA 'MediaStation' }
+# The rules of CommandLineToArgvW: a value with white space or a quote goes in quotes; a backslash is special only before a quote.
+function ConvertTo-Argument {
+    param([string]$Value)
+    if ($Value -ne '' -and $Value -notmatch '[\s"]') { return $Value }
+    $escaped = $Value -replace '(\\*)"', '$1$1\"'
+    $escaped = $escaped -replace '(\\+)$', '$1$1'
+    return '"' + $escaped + '"'
+}
+
+$arguments = @('--register', '--task-name', $TaskName)
+if ($dataRootGiven) { $arguments += @('--data-root', $DataRoot) }
+# One string: Start-Process joins an array without quotes in both editions.
+$argumentList = ($arguments | ForEach-Object { ConvertTo-Argument $_ }) -join ' '
 try {
-    foreach ($name in @('config', 'data', 'profiles', 'logs')) {
-        $folder = Join-Path $dataRootFolder $name
-        if (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-            [void](New-Item -ItemType Directory -Path $folder -Force)
-            Write-Step "created $folder"
-        }
-    }
+    $process = Start-Process -FilePath $exePath -ArgumentList $argumentList -Wait -PassThru -NoNewWindow
 }
-catch { Stop-Install "creating the data root folders under $dataRootFolder failed: $($_.Exception.Message)" }
-
-# --- 4. install.json beside the version folders (AD-17) ---
-
-$installJson = Join-Path $InstallRoot 'install.json'
-$installJsonTmp = "$installJson.tmp"
-try {
-    $record = [ordered]@{ schemaVersion = 1 }
-    if ($dataRootGiven) { $record['dataRoot'] = $DataRoot }
-    $record['taskName'] = $TaskName
-    $json = $record | ConvertTo-Json
-    [System.IO.File]::WriteAllText($installJsonTmp, $json, (New-Object System.Text.UTF8Encoding($false)))
-    Move-Item -LiteralPath $installJsonTmp -Destination $installJson -Force
-    Write-Step "wrote $installJson"
+catch { Stop-Install "starting $exePath --register failed: $($_.Exception.Message)" }
+if ($process.ExitCode -eq 2) { Stop-Install "$exePath refused --register with exit code 2: the package is older than this script, or an argument is wrong" }
+if ($process.ExitCode -ne 0) {
+    # The program has no console: its log names the step that failed (registerFailed).
+    $logsOwner = if ($dataRootGiven) { $DataRoot.TrimEnd('\') } else { "$env:LOCALAPPDATA\MediaStation" }
+    Stop-Install "$exePath --register failed with exit code $($process.ExitCode); see registerFailed in the log files in $logsOwner\logs"
 }
-catch {
-    if (Test-Path -LiteralPath $installJsonTmp) { Remove-Item -LiteralPath $installJsonTmp -Force -ErrorAction SilentlyContinue }
-    Stop-Install "writing $installJson failed: $($_.Exception.Message)"
-}
-
-# --- 5. The "at logon" task ---
-
-try {
-    $user = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $action = New-ScheduledTaskAction -Execute $exePath -Argument '--supervise' -WorkingDirectory $versionDir
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
-    $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -Priority 4 `
-        -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -MultipleInstances IgnoreNew
-    [void](Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Force)
-    Write-Step "registered task '$TaskName': at logon of $user runs $exePath --supervise"
-}
-catch { Stop-Install "registering task '$TaskName' failed: $($_.Exception.Message)" }
+Write-Step "registered task '$TaskName': runs $exePath --supervise"
 
 exit 0

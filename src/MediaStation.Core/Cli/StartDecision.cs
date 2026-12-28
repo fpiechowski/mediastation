@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using MediaStation.Core.Config;
 using MediaStation.Core.Logging;
 
@@ -55,6 +56,18 @@ public abstract record StartDecision
     /// </summary>
     public sealed record CheckConfig(string? Directory) : StartDecision;
 
+    /// <summary>
+    /// <c>--register</c> (AD-32). App runs it before <c>install.json</c> of the regular start, the log and the mutex (see <see cref="TryGetSetup"/>);
+    /// this arm and the two below keep the setup modes from falling through to <see cref="Run"/>.
+    /// </summary>
+    public sealed record Register(CliMode.Register Options) : StartDecision;
+
+    /// <summary><c>--shutdown</c> (AD-32); see <see cref="Register"/>.</summary>
+    public sealed record Shutdown : StartDecision;
+
+    /// <summary><c>--launch</c> (AD-32); see <see cref="Register"/>.</summary>
+    public sealed record Launch : StartDecision;
+
     /// <summary>Zakończenie procesu z wpisem logu <paramref name="Msg"/> i kodem <paramref name="Code"/>.</summary>
     public sealed record Exit(
         ExitCode Code,
@@ -66,7 +79,8 @@ public abstract record StartDecision
     /// Rozstrzyga start bez I/O: <paramref name="tryAcquireInstance"/> (mutex w App) jest wołane wyłącznie po
     /// poprawnym parse, więc złe argumenty nie blokują się na działającej instancji. Never called for
     /// <see cref="CliMode.Supervise"/> (AD-2: the supervisor holds no mutex, so that its child can take it), <see cref="CliMode.ApplyVersion"/> (the running child holds it),
-    /// <see cref="CliMode.Version"/> and <see cref="CliMode.CheckConfig"/> (both are read-only queries that work beside a running instance).
+    /// <see cref="CliMode.Version"/> and <see cref="CliMode.CheckConfig"/> (both are read-only queries that work beside a running instance), and for
+    /// <see cref="CliMode.Register"/>, <see cref="CliMode.Shutdown"/> and <see cref="CliMode.Launch"/> (AD-32: they work on a running installation).
     /// </summary>
     public static StartDecision Decide(IReadOnlyList<string> args, Func<bool> tryAcquireInstance)
     {
@@ -102,6 +116,21 @@ public abstract record StartDecision
         if (mode is CliMode.CheckConfig checkConfig)
         {
             return new CheckConfig(checkConfig.Directory);
+        }
+
+        if (mode is CliMode.Register register)
+        {
+            return new Register(register);
+        }
+
+        if (mode is CliMode.Shutdown)
+        {
+            return new Shutdown();
+        }
+
+        if (mode is CliMode.Launch)
+        {
+            return new Launch();
         }
 
         if (!tryAcquireInstance())
@@ -143,6 +172,19 @@ public abstract record StartDecision
     }
 
     /// <summary>
+    /// True when the first argument selects a setup mode (<c>--register</c>, <c>--shutdown</c>, <c>--launch</c>; AD-32), also with a wrong shape:
+    /// <paramref name="parsed"/> is then <see cref="CliParseResult.Invalid"/>. App checks it in <c>Start</c> right after <c>--check-config</c>, before it reads
+    /// <c>install.json</c>, so a bad <c>install.json</c> does not stop a repair, and a wrong argument list ends with no write at all.
+    /// </summary>
+    public static bool TryGetSetup(IReadOnlyList<string> args, [NotNullWhen(true)] out CliParseResult? parsed)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        parsed = args.Count > 0 && args[0] is CliArgs.RegisterFlag or CliArgs.ShutdownFlag or CliArgs.LaunchFlag ? CliArgs.Parse(args) : null;
+        return parsed is not null;
+    }
+
+    /// <summary>
     /// True only for the exact argument list <c>["--version"]</c>. App checks it first in <c>Start</c>, before it reads
     /// <c>install.json</c>, so the version query has no side effect (no log entry, no mutex, no window).
     /// </summary>
@@ -157,7 +199,7 @@ public abstract record StartDecision
     /// True only for the main mode (<see cref="CliMode.Run"/>: no arguments, the supervised child and a start without a supervisor).
     /// App then calls <c>DisableProcessWindowsGhosting</c> once, before the first window of the process (AD-8, AD-15; DW-31): a shell that does
     /// not answer for about 5 s then gets no <c>dwm</c> ghost window on top of it, so the low-level keyboard hook still sees Home. The other
-    /// modes (supervise, calibrate, smoke, apply-version, version, check-config) and invalid arguments never open the shell, so they leave the API alone.
+    /// modes (supervise, calibrate, smoke, apply-version, version, check-config, register, shutdown, launch) and invalid arguments never open the shell, so they leave the API alone.
     /// </summary>
     public static bool DisablesWindowGhosting(IReadOnlyList<string> args)
     {

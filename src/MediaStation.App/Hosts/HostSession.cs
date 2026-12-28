@@ -22,7 +22,10 @@ internal class HostSession
     /// <summary>Handle of the attached window for the graceful close; 0 while the window is not found yet.</summary>
     public long Hwnd;
 
-    /// <summary>The session is being closed (Stop, restart or window timeout): the watcher does not report <see cref="MediaStation.Core.Contracts.ProcessExited"/>.</summary>
+    /// <summary>
+    /// The session is being closed (Stop, restart or window timeout): no fact of its window goes out, and the watcher does not report
+    /// <see cref="MediaStation.Core.Contracts.ProcessExited"/> unless the host kept the session after a failed stop (ticket 2.12).
+    /// </summary>
     public volatile bool Stopping;
 
     /// <summary>Closing was requested from outside (Stop or restart), not by the window timeout.</summary>

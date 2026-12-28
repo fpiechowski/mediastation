@@ -20,7 +20,8 @@
          at-logon trigger of the current user, one action <version>\MediaStation.exe with the argument `--supervise` and the
          version folder as working directory, an interactive limited principal, no time limit and priority 4.
       3. Second install of the same version (same -DataRoot): exit 0, "already installed", the exe keeps its (back-dated) timestamp,
-         install.json still correct.
+         install.json still correct. There is no run without -DataRoot: `--register` takes the default data root from Windows, not from
+         LOCALAPPDATA, so it would work in the data of the user (InstallScriptTests in MediaStation.App.Tests covers that install).
       4. Run A: Start-ScheduledTask. The supervisor S (`--supervise`) and one child C from the same folder with
          `Win32_Process.ParentProcessId` = S, no other child of S and no WebView2Loader.dll in S; the log of `<tmp>\data\logs` (from the start of the
          check) has S's `start` (`args` = ["--supervise"], the package version), C's `start` (no args, same version) and
@@ -436,7 +437,6 @@ $unique = "$stamp-$PID"
 $localApp = [Environment]::GetFolderPath('LocalApplicationData')
 $tmp = Join-Path $localApp "Temp\ms-check-install-$unique"
 $taskName = "MediaStation-Check-$unique"
-$defaultTaskName = "$taskName-default"
 $version = "0.0.0-check.$stamp"
 $userDataRoot = Join-Path $localApp 'MediaStation'
 $dataRoot = Join-Path $tmp 'data'
@@ -546,23 +546,6 @@ try {
     if (-not (($again.Output -join "`n") -match 'already installed')) { $found.Add('the second install.ps1 did not say "already installed"') }
     if ((Get-Item -LiteralPath $exePath).LastWriteTimeUtc -ne $old) { $found.Add('the second install.ps1 replaced MediaStation.exe') }
     foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $installRoot 'install.json') -DataRoot $dataRoot -TaskName $taskName)) { $found.Add($problem) }
-
-    # The default install, without -DataRoot (the one the user will run): install.json without dataRoot, and the folders in the default data root,
-    # which here sits under a LOCALAPPDATA of the check's own so that nothing is written to the data of the user. Its own task, removed at once.
-    $defaultLocal = Join-Path $tmp 'default-local'
-    $defaultRoot = Join-Path $tmp 'install-default'
-    $savedLocal = $env:LOCALAPPDATA
-    try {
-        $env:LOCALAPPDATA = $defaultLocal
-        $default = Invoke-ToolScript (Join-Path $PSScriptRoot 'install.ps1') @('-Package', $zip, '-InstallRoot', $defaultRoot, '-TaskName', $defaultTaskName)
-    }
-    finally { $env:LOCALAPPDATA = $savedLocal }
-    if ($default.ExitCode -ne 0) { $found.Add("the install.ps1 without -DataRoot exit $($default.ExitCode)") }
-    foreach ($problem in (Get-InstallJsonProblems -Path (Join-Path $defaultRoot 'install.json') -DataRoot '' -TaskName $defaultTaskName)) { $found.Add("install without -DataRoot: $problem") }
-    foreach ($name in $DataFolders) {
-        if (-not (Test-Path -LiteralPath (Join-Path $defaultLocal "MediaStation\$name") -PathType Container)) { $found.Add("install without -DataRoot: no $name\ in the default data root") }
-    }
-    if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false }
     Complete-Step -Failures $failures -Name '3 reinstall' -Found $found
     Save-StepResult -Id '3' -Found $found
 
@@ -681,11 +664,6 @@ finally {
         {
             if ($null -ne (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
                 try { Unregister-ScheduledTask -TaskName $taskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task: $($_.Exception.Message)") }
-            }
-        },
-        {
-            if ($null -ne (Get-ScheduledTask -TaskName $defaultTaskName -ErrorAction SilentlyContinue)) {
-                try { Unregister-ScheduledTask -TaskName $defaultTaskName -Confirm:$false } catch { $stepFound.Add("could not remove the test task of the default install: $($_.Exception.Message)") }
             }
         },
         {

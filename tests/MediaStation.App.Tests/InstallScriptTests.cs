@@ -1,58 +1,60 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
 using MediaStation.Core.Install;
 
-namespace MediaStation.Core.Tests;
+namespace MediaStation.App.Tests;
 
 /// <summary>
-/// Ticket 5.5 (AD-17, AD-18): runs the real <c>tools/install.ps1</c> in PowerShell 7 and in Windows PowerShell 5.1 on a small zip with an empty
-/// <c>MediaStation.exe</c>. Each run goes through a driver script that replaces the five task commands with its own functions and gives the child process a
-/// <c>LOCALAPPDATA</c> in a temporary folder, so no run touches the real Task Scheduler, the real install folders or the real data root. The driver also
-/// replaces every other command of the <c>ScheduledTasks</c> module, <c>schtasks</c> and <c>schtasks.exe</c> with a stub that stops the process with exit code 99.
+/// Ticket 5.5 and 6.2 (AD-17, AD-18, AD-32): runs the real <c>tools/install.ps1</c> in PowerShell 7 and in Windows PowerShell 5.1 on a small zip with an
+/// empty <c>MediaStation.exe</c>. Each run goes through a driver script that replaces <c>Start-Process</c> with its own function and gives the child
+/// process a <c>LOCALAPPDATA</c> in a temporary folder. That function records the call and runs the exe of this test project in its place
+/// (<see cref="RegisterStandIn"/>): the real <c>--register</c> on the folder of the test, with a fake Task Scheduler. So no run touches the real Task
+/// Scheduler, the real install folders, the real data root, the registry or the Start menu. The driver replaces every command of the
+/// <c>ScheduledTasks</c> module, <c>schtasks</c> and <c>schtasks.exe</c> with a stub that stops the process with exit code 99.
 /// After each run the tests compare the whole tree (entries, sizes, write times) of the real data root and of the default install root under the real
-/// <c>LOCALAPPDATA</c> with the tree from before the run, so a leak fails the test and names the entry. The tests check the
-/// files and folders of the install and read <c>install.json</c> with the reader of the app (<see cref="DataRootResolution"/>). What a stub cannot show, the shape of
-/// the registered task, stays in the live checks. These tests start no check, no app, no browser and no window.
+/// <c>LOCALAPPDATA</c> with the tree from before the run, so a leak fails the test and names the entry. The shape of the registered task is in
+/// <see cref="RegisterModeTests"/> and in the live checks. These tests start no check, no app, no browser and no window.
 /// </summary>
 public class InstallScriptTests
 {
     private const string Version = "0.0.0-test.1";
     private static readonly string[] DataFolders = ["config", "data", "profiles", "logs"];
-    private static readonly string[] TaskCommands =
-    [
-        "New-ScheduledTaskAction", "New-ScheduledTaskTrigger", "New-ScheduledTaskPrincipal", "New-ScheduledTaskSettingsSet", "Register-ScheduledTask",
-    ];
-
     private static readonly TimeSpan Limit = TimeSpan.FromMinutes(2);
 
-    // The driver puts the five task commands in its own scope as functions. Every other command of the ScheduledTasks module, schtasks and schtasks.exe
-    // become one deny function that ends the process with exit code 99 ([Environment]::Exit, because install.ps1 catches exceptions of step 5 and turns them
-    // into exit code 1). The driver refuses to call install.ps1 when one of these names resolves to anything else (exit 99).
-    // It takes the arguments as a hashtable splat: a text array would pass -Package as a positional value.
+    // The driver puts Start-Process in its own scope as a function: it records the call and starts the stand-in of the program with the same
+    // argument line. Every command of the ScheduledTasks module, schtasks and schtasks.exe become one deny function that ends the process with exit
+    // code 99 ([Environment]::Exit, because install.ps1 catches exceptions and turns them into exit code 1). The driver refuses to call install.ps1
+    // when one of these names resolves to anything else (exit 99). The startup hook is set only around the stand-in, because PowerShell 7 is a .NET
+    // process too. It takes the arguments as a hashtable splat: a text array would pass -Package as a positional value.
     private const string Driver = """
-        param([string]$InstallScript, [string]$StubLog, [string]$Package, [string]$InstallRoot, [string]$DataRoot = '', [string]$TaskName)
+        param([string]$InstallScript, [string]$StubLog, [string]$Package, [string]$InstallRoot, [string]$DataRoot = '', [string]$TaskName,
+            [string]$StandInExe, [string]$StandInHook, [string]$StandInFolder, [string]$StandInExit = '')
         $ErrorActionPreference = 'Stop'
-        $five = 'New-ScheduledTaskAction', 'New-ScheduledTaskTrigger', 'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'Register-ScheduledTask'
         $module = @(Get-Command -Module ScheduledTasks -ErrorAction SilentlyContinue | ForEach-Object Name)
-        foreach ($n in $five) { if ($module -notcontains $n) { [Console]::Error.WriteLine("STUB GUARD: the ScheduledTasks module has no $n"); exit 99 } }
+        if ($module -notcontains 'Register-ScheduledTask') { [Console]::Error.WriteLine('STUB GUARD: the ScheduledTasks module is not there to deny'); exit 99 }
         function Write-StubRecord { param([string]$Command, $Bound)
             $p = [ordered]@{}
             foreach ($k in $Bound.Keys) { $p[$k] = [string]$Bound[$k] }
             $line = ([pscustomobject]@{ command = $Command; parameters = [pscustomobject]$p } | ConvertTo-Json -Compress -Depth 4)
             [System.IO.File]::AppendAllText($StubLog, $line + "`n")
         }
-        function New-ScheduledTaskAction { param($Execute, $Argument, $WorkingDirectory) Write-StubRecord 'New-ScheduledTaskAction' $PSBoundParameters; [pscustomobject]@{ stub = 'action' } }
-        function New-ScheduledTaskTrigger { param([switch]$AtLogOn, $User) Write-StubRecord 'New-ScheduledTaskTrigger' $PSBoundParameters; [pscustomobject]@{ stub = 'trigger' } }
-        function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) Write-StubRecord 'New-ScheduledTaskPrincipal' $PSBoundParameters; [pscustomobject]@{ stub = 'principal' } }
-        function New-ScheduledTaskSettingsSet { param($ExecutionTimeLimit, $Priority, [switch]$AllowStartIfOnBatteries, [switch]$DontStopIfGoingOnBatteries, $MultipleInstances) Write-StubRecord 'New-ScheduledTaskSettingsSet' $PSBoundParameters; [pscustomobject]@{ stub = 'settings' } }
-        function Register-ScheduledTask { param($TaskName, $Action, $Trigger, $Principal, $Settings, [switch]$Force) Write-StubRecord 'Register-ScheduledTask' $PSBoundParameters; [pscustomobject]@{ stub = 'task' } }
+        function Start-Process { param($FilePath, $ArgumentList, [switch]$Wait, [switch]$PassThru, [switch]$NoNewWindow)
+            Write-StubRecord 'Start-Process' $PSBoundParameters
+            $env:MEDIASTATION_TEST_REGISTER_STANDIN = $StandInFolder
+            $env:MEDIASTATION_TEST_REGISTER_EXE = $FilePath
+            $env:MEDIASTATION_TEST_REGISTER_EXIT = $StandInExit
+            $env:DOTNET_STARTUP_HOOKS = $StandInHook
+            try { Microsoft.PowerShell.Management\Start-Process -FilePath $StandInExe -ArgumentList $ArgumentList -Wait:$Wait -PassThru:$PassThru -NoNewWindow:$NoNewWindow }
+            finally { $env:DOTNET_STARTUP_HOOKS = $null }
+        }
         $deny = { [Console]::Error.WriteLine("STUB GUARD: install.ps1 called $($MyInvocation.MyCommand.Name), which the test does not allow"); [Environment]::Exit(99) }
-        $denied = @($module | Where-Object { $five -notcontains $_ }) + @('schtasks', 'schtasks.exe')
+        $denied = @($module) + @('schtasks', 'schtasks.exe')
         foreach ($n in $denied) { Set-Item -LiteralPath "function:script:$n" -Value $deny }
-        foreach ($name in @($module) + @('schtasks', 'schtasks.exe')) {
+        foreach ($name in @($denied) + @('Start-Process')) {
             $c = Get-Command $name | Select-Object -First 1
             if ($c.CommandType -ne 'Function' -or $c.ScriptBlock.File -ne $PSCommandPath) { [Console]::Error.WriteLine("STUB GUARD: $name resolves to $($c.CommandType) $($c.Source), not to a function of the driver"); exit 99 }
         }
@@ -72,7 +74,7 @@ public class InstallScriptTests
 
         var run = scene.Install(withDataRoot: true);
 
-        scene.AssertGoodInstall(run, withDataRoot: true, expectedRegistrations: 1);
+        scene.AssertGoodInstall(run, withDataRoot: true, expectedRuns: 1);
     }
 
     [Theory]
@@ -81,13 +83,13 @@ public class InstallScriptTests
     public void A_second_install_of_the_same_version_is_already_installed_and_keeps_the_exe(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRegistrations: 1);
+        scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRuns: 1);
         var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(scene.ExePath, old);
 
         var run = scene.Install(withDataRoot: true);
 
-        scene.AssertGoodInstall(run, withDataRoot: true, expectedRegistrations: 2);
+        scene.AssertGoodInstall(run, withDataRoot: true, expectedRuns: 2);
         Assert.True(
             run.Lines.Any(line => line.Contains("already installed", StringComparison.Ordinal)),
             scene.Describe("the second run must say that the version is already installed", run));
@@ -105,7 +107,7 @@ public class InstallScriptTests
 
         var run = scene.Install(withDataRoot: false);
 
-        scene.AssertGoodInstall(run, withDataRoot: false, expectedRegistrations: 1);
+        scene.AssertGoodInstall(run, withDataRoot: false, expectedRuns: 1);
     }
 
     [Theory]
@@ -114,7 +116,7 @@ public class InstallScriptTests
     public void An_install_over_an_installed_version_repairs_a_bad_install_json(string host, string edition)
     {
         using var scene = new Scene(host, edition);
-        scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRegistrations: 1);
+        scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRuns: 1);
         var old = new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(scene.ExePath, old);
         File.WriteAllText(scene.InstallJsonPath, "{\"schemaVersion\":2}", new UTF8Encoding(false));
@@ -123,7 +125,7 @@ public class InstallScriptTests
 
         var run = scene.Install(withDataRoot: true);
 
-        scene.AssertGoodInstall(run, withDataRoot: true, expectedRegistrations: 2);
+        scene.AssertGoodInstall(run, withDataRoot: true, expectedRuns: 2);
         Assert.True(
             run.Lines.Any(line => line.Contains("already installed", StringComparison.Ordinal)),
             scene.Describe("the repair run must say that the version is already installed", run));
@@ -132,21 +134,74 @@ public class InstallScriptTests
             scene.Describe($"the repair run must keep the exe, but its write time is {File.GetLastWriteTimeUtc(scene.ExePath):O}", run));
     }
 
-    // A command outside the five stubs (ticket 5.10): the copy of install.ps1 calls it after the registration, and the driver must end the process with exit code 99.
-    // The copy lives in the scene folder, so the file in the repo does not change. The check of the real roots in Install runs on this run too.
+    // DW-597 (E06-REQ-04): the script gives no --autostart, so a start with Windows that the user turned off stays off.
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off(string host, string edition)
+    {
+        using var scene = new Scene(host, edition);
+        scene.AssertGoodInstall(scene.Install(withDataRoot: true), withDataRoot: true, expectedRuns: 1);
+        var tasks = RegisterStandIn.ReadTasks(scene.Root);
+        tasks[scene.TaskName] = tasks[scene.TaskName] with { Enabled = false };
+        RegisterStandIn.WriteTasks(scene.Root, tasks);
+
+        var run = scene.Install(withDataRoot: true);
+
+        Assert.True(run.ExitCode == 0, scene.Describe("the second install must exit 0", run));
+        Assert.False(RegisterStandIn.ReadTasks(scene.Root)[scene.TaskName].Enabled, scene.Describe("the trigger must stay off", run));
+    }
+
+    // Both editions build one command line: a value with a space, a quote or a backslash at its end must reach the program as it was given.
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7")]
+    [InlineData("powershell", "Windows PowerShell 5.1")]
+    public void Values_with_spaces_quotes_and_an_end_backslash_reach_the_program_unchanged(string host, string edition)
+    {
+        using var scene = new Scene(host, edition);
+        scene.TaskName = "Stacja \"A\" " + Guid.NewGuid().ToString("N");
+        scene.DataRoot = Path.Combine(scene.Root, "dane stacji") + "\\";
+
+        var run = scene.Install(withDataRoot: true);
+
+        Assert.True(run.ExitCode == 0, scene.Describe("the install must exit 0", run));
+        Assert.Equal(["--register", "--task-name", scene.TaskName, "--data-root", scene.DataRoot], Assert.Single(scene.Calls()));
+    }
+
+    [Theory]
+    [InlineData("pwsh", "PowerShell 7", "22", "exit code 22")]
+    [InlineData("pwsh", "PowerShell 7", "2", "older than this script")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "22", "exit code 22")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "2", "older than this script")]
+    public void A_failure_of_the_program_fails_the_install_and_names_the_code(string host, string edition, string exit, string reason)
+    {
+        using var scene = new Scene(host, edition);
+        scene.StandInExit = exit;
+
+        var run = scene.Install(withDataRoot: true);
+
+        Assert.True(run.ExitCode == 1, scene.Describe("the install must exit 1", run));
+        Assert.True(
+            run.Lines.Any(line => line.Contains(reason, StringComparison.Ordinal)),
+            scene.Describe($"the output must say '{reason}'", run));
+        Assert.Single(scene.Calls());
+    }
+
+    // A command of the ScheduledTasks module or schtasks (ticket 5.10): the copy of install.ps1 calls it after it starts the program, and the driver
+    // must end the process with exit code 99. The copy lives in the scene folder, so the file in the repo does not change.
     [Theory]
     [InlineData("pwsh", "PowerShell 7", "Start-ScheduledTask -TaskName $TaskName")]
-    [InlineData("pwsh", "PowerShell 7", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
+    [InlineData("pwsh", "PowerShell 7", "Register-ScheduledTask -TaskName $TaskName")]
     [InlineData("pwsh", "PowerShell 7", "schtasks /Run /TN $TaskName")]
     [InlineData("pwsh", "PowerShell 7", "schtasks.exe /Run /TN $TaskName")]
     [InlineData("powershell", "Windows PowerShell 5.1", "Start-ScheduledTask -TaskName $TaskName")]
-    [InlineData("powershell", "Windows PowerShell 5.1", "Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false")]
+    [InlineData("powershell", "Windows PowerShell 5.1", "Register-ScheduledTask -TaskName $TaskName")]
     [InlineData("powershell", "Windows PowerShell 5.1", "schtasks /Run /TN $TaskName")]
     [InlineData("powershell", "Windows PowerShell 5.1", "schtasks.exe /Run /TN $TaskName")]
-    public void A_task_command_outside_the_five_stubs_stops_the_install_with_the_guard_code(string host, string edition, string line)
+    public void A_task_command_in_the_install_stops_it_with_the_guard_code(string host, string edition, string line)
     {
         using var scene = new Scene(host, edition);
-        var copy = scene.WriteInstallScriptCopyWithLineAfterRegistration(line);
+        var copy = scene.WriteInstallScriptCopyWithLineAfterTheStart(line);
         var name = line.Split(' ')[0];
 
         var run = scene.Install(withDataRoot: true, installScript: copy);
@@ -297,7 +352,7 @@ public class InstallScriptTests
             _edition = edition;
             _root = Path.Combine(Path.GetTempPath(), "install-script-" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(_root);
-            LocalAppData = Path.Combine(_root, "localappdata");
+            LocalAppData = Path.Combine(_root, RegisterStandIn.LocalAppDataFolder);
             InstallRoot = Path.Combine(_root, "install");
             DataRoot = Path.Combine(_root, "data");
             StubLog = Path.Combine(_root, "stub-log.jsonl");
@@ -311,15 +366,26 @@ public class InstallScriptTests
             }
         }
 
+        /// <summary>The folder of the scene; the stand-in keeps its account here.</summary>
+        public string Root => _root;
+
         public string LocalAppData { get; }
 
         public string InstallRoot { get; }
 
-        public string DataRoot { get; }
+        public string DataRoot { get; set; }
 
         public string StubLog { get; }
 
-        public string TaskName { get; }
+        public string TaskName { get; set; }
+
+        public string StandInExit { get; set; } = string.Empty;
+
+        public List<string[]> Calls()
+        {
+            var path = Path.Combine(_root, RegisterStandIn.CallsFile);
+            return File.Exists(path) ? [.. File.ReadAllLines(path).Select(line => JsonSerializer.Deserialize<string[]>(line)!)] : [];
+        }
 
         public string VersionDir => Path.Combine(InstallRoot, Version);
 
@@ -341,11 +407,11 @@ public class InstallScriptTests
             }
         }
 
-        // A copy of tools/install.ps1 in the scene folder, under the same file name, with one more line after the only line that registers the task.
+        // A copy of tools/install.ps1 in the scene folder, under the same file name, with one more line after the only line that starts the program.
         // The bytes of the file keep their BOM and their line endings. The file in the repo does not change.
-        public string WriteInstallScriptCopyWithLineAfterRegistration(string extraLine)
+        public string WriteInstallScriptCopyWithLineAfterTheStart(string extraLine)
         {
-            const string anchor = "Register-ScheduledTask -TaskName $TaskName";
+            const string anchor = "Start-Process -FilePath $exePath";
             var original = File.ReadAllBytes(Path.Combine(FindRepoRoot(), "tools", "install.ps1"));
             var hasBom = original.Length >= 3 && original[0] == 0xEF && original[1] == 0xBB && original[2] == 0xBF;
             var lines = new UTF8Encoding(false).GetString(original, hasBom ? 3 : 0, original.Length - (hasBom ? 3 : 0)).Split('\n').ToList();
@@ -397,7 +463,15 @@ public class InstallScriptTests
                 "-Package", _package,
                 "-InstallRoot", InstallRoot,
                 "-TaskName", TaskName,
+                "-StandInExe", Path.ChangeExtension(typeof(RegisterStandIn).Assembly.Location, ".exe"),
+                "-StandInHook", typeof(RegisterStandIn).Assembly.Location,
+                "-StandInFolder", _root,
             };
+            if (StandInExit.Length > 0)
+            {
+                arguments.AddRange(["-StandInExit", StandInExit]);
+            }
+
             if (withDataRoot)
             {
                 arguments.AddRange(["-DataRoot", DataRoot]);
@@ -440,7 +514,7 @@ public class InstallScriptTests
             $"{_edition}: {problem}. tools/install.ps1 exited with {run.ExitCode}.{Environment.NewLine}Output:{Environment.NewLine}{string.Join(Environment.NewLine, run.Lines)}";
 
         // The matrix rows (a), (b1), (b2) and (c) share this: the state after a good run, whichever run it is.
-        public void AssertGoodInstall(Run run, bool withDataRoot, int expectedRegistrations)
+        public void AssertGoodInstall(Run run, bool withDataRoot, int expectedRuns)
         {
             Assert.True(run.ExitCode == 0, Describe("the install must exit 0", run));
             Assert.True(File.Exists(ExePath), Describe($"the version folder must hold {ExePath}", run));
@@ -495,10 +569,10 @@ public class InstallScriptTests
                     .SequenceEqual(new[] { Version, "install.json" }, StringComparer.Ordinal),
                 Describe($"the install root must hold only {Version} and install.json (no .partial folder, no install.json.tmp), but it holds: {string.Join(", ", Directory.GetFileSystemEntries(InstallRoot).Select(Path.GetFileName))}", run));
 
-            AssertStubs(run, expectedRegistrations);
+            AssertStubs(run, expectedRuns, withDataRoot);
         }
 
-        private void AssertStubs(Run run, int expectedRegistrations)
+        private void AssertStubs(Run run, int expectedRuns, bool withDataRoot)
         {
             Assert.True(File.Exists(StubLog), Describe("the driver must write the stub log", run));
             var records = File.ReadAllLines(StubLog)
@@ -512,55 +586,32 @@ public class InstallScriptTests
                 })
                 .ToList();
 
-            var registrations = records.Where(record => record.Command == "Register-ScheduledTask").ToList();
-            Assert.True(registrations.Count == expectedRegistrations, Describe($"the stub log must hold {expectedRegistrations} Register-ScheduledTask record(s), but holds {registrations.Count}", run));
+            var starts = records.Where(record => record.Command == "Start-Process").ToList();
+            Assert.True(starts.Count == expectedRuns, Describe($"the stub log must hold {expectedRuns} start(s) of the program, but holds {starts.Count}", run));
             Assert.True(
-                registrations.All(record => record.Parameters.GetValueOrDefault("TaskName") == TaskName),
-                Describe($"each Register-ScheduledTask record must have the TaskName {TaskName}", run));
-            foreach (var command in TaskCommands)
-            {
-                Assert.True(records.Count(record => record.Command == command) == expectedRegistrations, Describe($"the stub log must hold {expectedRegistrations} record(s) of {command}", run));
-            }
+                starts.All(record =>
+                    record.Parameters.GetValueOrDefault("FilePath") == ExePath
+                    && record.Parameters.GetValueOrDefault("Wait") == "True"
+                    && record.Parameters.GetValueOrDefault("PassThru") == "True"),
+                Describe($"each start must run {ExePath} and wait for its exit code", run));
 
-            // The values that install.ps1 hands to the cmdlets (the stubs keep them as text). What Task Scheduler stores from them stays in the live check.
-            // The child runs as the user of this test process, and install.ps1 must give that user to the principal and to the trigger.
+            string[] arguments = withDataRoot
+                ? ["--register", "--task-name", TaskName, "--data-root", DataRoot]
+                : ["--register", "--task-name", TaskName];
+            var calls = Calls();
+            Assert.True(
+                calls.Count == expectedRuns && calls.All(call => call.SequenceEqual(arguments)),
+                Describe($"the program must get {string.Join(' ', arguments)} {expectedRuns} time(s), but got: {string.Join(" | ", calls.Select(call => string.Join(' ', call)))}", run));
+
             var user = System.Security.Principal.WindowsIdentity.GetCurrent().Name;
-            var principals = records.Where(record => record.Command == "New-ScheduledTaskPrincipal").ToList();
-            var triggers = records.Where(record => record.Command == "New-ScheduledTaskTrigger").ToList();
-            Assert.True(
-                principals.All(record =>
-                    record.Parameters.GetValueOrDefault("LogonType") == "Interactive"
-                    && record.Parameters.GetValueOrDefault("RunLevel") == "Limited"
-                    && record.Parameters.GetValueOrDefault("UserId") == user)
-                && triggers.All(record =>
-                    record.Parameters.GetValueOrDefault("AtLogOn") == "True"
-                    && record.Parameters.GetValueOrDefault("User") == user),
-                Describe($"each principal must be interactive and limited for {user}, and each trigger must be at logon of {user}", run));
-            var settings = records.Where(record => record.Command == "New-ScheduledTaskSettingsSet").ToList();
-            Assert.True(
-                settings.All(record =>
-                    record.Parameters.GetValueOrDefault("ExecutionTimeLimit") == "00:00:00"
-                    && record.Parameters.GetValueOrDefault("Priority") == "4"
-                    && record.Parameters.GetValueOrDefault("MultipleInstances") == "IgnoreNew"
-                    && record.Parameters.GetValueOrDefault("AllowStartIfOnBatteries") == "True"
-                    && record.Parameters.GetValueOrDefault("DontStopIfGoingOnBatteries") == "True"),
-                Describe("each settings set must have no time limit, priority 4, MultipleInstances IgnoreNew and the battery switches", run));
-            Assert.True(
-                registrations.All(record => record.Parameters.GetValueOrDefault("Force") == "True"),
-                Describe("each Register-ScheduledTask record must have -Force", run));
-            // Register-ScheduledTask must get the objects that the four other stubs return; a stub object as text is "@{stub=<kind>}".
-            Assert.True(
-                registrations.All(record =>
-                    record.Parameters.GetValueOrDefault("Action") == "@{stub=action}"
-                    && record.Parameters.GetValueOrDefault("Trigger") == "@{stub=trigger}"
-                    && record.Parameters.GetValueOrDefault("Principal") == "@{stub=principal}"
-                    && record.Parameters.GetValueOrDefault("Settings") == "@{stub=settings}"),
-                Describe("each Register-ScheduledTask record must get the action, the trigger, the principal and the settings of the other stubs", run));
+            var task = Assert.Single(RegisterStandIn.ReadTasks(_root));
+            Assert.Equal(TaskName, task.Key);
+            Assert.Equal(new StandInTask(ExePath, "--supervise", VersionDir, true, user), task.Value);
 
             // The host must be the edition that the theory row names: 7 or later for pwsh, 5 for powershell.
             var hosts = records.Where(record => record.Command == "PSHost").ToList();
             Assert.True(
-                hosts.Count == expectedRegistrations
+                hosts.Count == expectedRuns
                 && hosts.All(record => int.TryParse(record.Parameters.GetValueOrDefault("Major"), out var major) && (_host == "pwsh" ? major >= 7 : major == 5)),
                 Describe($"the driver must run in {_edition}, but the host records are: {string.Join(", ", hosts.Select(record => record.Parameters.GetValueOrDefault("Major")))}", run));
 

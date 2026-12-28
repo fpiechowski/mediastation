@@ -10,8 +10,31 @@ internal sealed class FakeScheduler
 {
     public const string TaskName = "MediaStation";
 
-    /// <summary>The registered task, or <c>null</c> when there is none.</summary>
-    public FakeDefinition? Task { get; set; } = FakeDefinition.Installed();
+    /// <summary>The registered tasks of the root folder by name.</summary>
+    public Dictionary<string, FakeDefinition> Tasks { get; } = new(StringComparer.OrdinalIgnoreCase) { [TaskName] = FakeDefinition.Installed() };
+
+    /// <summary>The task <see cref="TaskName"/>, or <c>null</c> when there is none.</summary>
+    public FakeDefinition? Task
+    {
+        get => Tasks.GetValueOrDefault(TaskName);
+        set
+        {
+            if (value is null)
+            {
+                Tasks.Remove(TaskName);
+            }
+            else
+            {
+                Tasks[TaskName] = value;
+            }
+        }
+    }
+
+    /// <summary>Thrown by each run on demand.</summary>
+    public Exception? RunFailure { get; set; }
+
+    /// <summary>The names of the tasks that were run on demand.</summary>
+    public List<string> Runs { get; } = [];
 
     /// <summary>Thrown by the next reads of the task: a service that does not answer.</summary>
     public Exception? ReadFailure { get; set; }
@@ -33,6 +56,12 @@ internal sealed class FakeScheduler
     public List<int> Threads { get; } = [];
 
     public object Create() => this;
+
+    public FakeDefinition NewTask(int flags)
+    {
+        Assert.Equal(0, flags);
+        return FakeDefinition.Empty();
+    }
 
     public void Connect()
     {
@@ -58,8 +87,8 @@ internal sealed class FakeFolder(FakeScheduler scheduler)
         }
 
         // What the real scripting object gives for a task that is not there.
-        return scheduler.Task is { } task && name == FakeScheduler.TaskName
-            ? new FakeTask(task)
+        return scheduler.Tasks.TryGetValue(name, out var task)
+            ? new FakeTask(scheduler, name, task)
             : throw new FileNotFoundException("The system cannot find the file specified.") { HResult = unchecked((int)0x80070002) };
     }
 
@@ -73,16 +102,27 @@ internal sealed class FakeFolder(FakeScheduler scheduler)
         scheduler.Registrations.Add((name, flags, user, password, logonType));
         if (!scheduler.IgnoreRegistration)
         {
-            scheduler.Task = definition.Clone();
+            scheduler.Tasks[name] = definition.Clone();
         }
     }
 }
 
-internal sealed class FakeTask(FakeDefinition registered)
+internal sealed class FakeTask(FakeScheduler scheduler, string name, FakeDefinition registered)
 {
     public bool Enabled => registered.Settings.Enabled;
 
     public FakeDefinition Definition => registered.Clone();
+
+    public void Run(object? parameters)
+    {
+        Assert.Null(parameters);
+        if (scheduler.RunFailure is { } failure)
+        {
+            throw failure;
+        }
+
+        scheduler.Runs.Add(name);
+    }
 }
 
 internal sealed class FakeDefinition
@@ -107,6 +147,22 @@ internal sealed class FakeDefinition
         Principal = new FakePrincipal { UserId = @"PC\user", RunLevel = 0 },
     };
 
+    /// <summary>A new definition, with the defaults of the scheduler that matter here.</summary>
+    public static FakeDefinition Empty() => new()
+    {
+        Actions = new([], type => new FakeAction { Type = type }),
+        Triggers = new([], type => new FakeTrigger { Type = type, Enabled = true }),
+        Settings = new FakeSettings
+        {
+            Enabled = true,
+            ExecutionTimeLimit = "PT72H",
+            Priority = 7,
+            DisallowStartIfOnBatteries = true,
+            StopIfGoingOnBatteries = true,
+        },
+        Principal = new FakePrincipal(),
+    };
+
     public FakeDefinition Clone() => new()
     {
         Actions = new([.. Actions.Items.Select(action => action.Clone())]),
@@ -116,13 +172,20 @@ internal sealed class FakeDefinition
     };
 }
 
-internal sealed class FakeCollection<T>(List<T> items)
+internal sealed class FakeCollection<T>(List<T> items, Func<int, T>? create = null)
 {
     public List<T> Items { get; } = items;
 
     public int Count => Items.Count;
 
     public T this[int index] => Items[index - 1];
+
+    public T Create(int type)
+    {
+        var item = create!(type);
+        Items.Add(item);
+        return item;
+    }
 }
 
 internal sealed class FakeAction
@@ -144,6 +207,8 @@ internal sealed class FakeTrigger
 
     public bool Enabled { get; set; }
 
+    public string UserId { get; set; } = string.Empty;
+
     public FakeTrigger Clone() => (FakeTrigger)MemberwiseClone();
 }
 
@@ -153,6 +218,16 @@ internal sealed class FakeSettings
 
     public int RestartCount { get; set; }
 
+    public string ExecutionTimeLimit { get; set; } = string.Empty;
+
+    public int Priority { get; set; }
+
+    public bool DisallowStartIfOnBatteries { get; set; }
+
+    public bool StopIfGoingOnBatteries { get; set; }
+
+    public int MultipleInstances { get; set; }
+
     public FakeSettings Clone() => (FakeSettings)MemberwiseClone();
 }
 
@@ -161,6 +236,8 @@ internal sealed class FakePrincipal
     public string UserId { get; set; } = string.Empty;
 
     public int RunLevel { get; set; }
+
+    public int LogonType { get; set; }
 
     public FakePrincipal Clone() => (FakePrincipal)MemberwiseClone();
 }

@@ -1,9 +1,9 @@
 # Release
 
 A tag `v<semver>` builds the install package and publishes it as a GitHub Release. The workflow is
-`.github/workflows/release.yml` (ticket 11.10, AD-13). It publishes on a tag. The gate on every push and every pull request
-is a different workflow, `.github/workflows/ci.yml` (AD-20). The release goes to this repository and, when it is set up, to a
-public releases repository (see "Repositories and settings", AD-33).
+`.github/workflows/release.yml` (ticket 11.10, AD-13). It publishes on a tag. The gate on a push of `master` or `release/*`
+and on a pull request is a different workflow, `.github/workflows/ci.yml` (AD-20, see "Continuous integration"). The release
+goes to this repository and, when it is set up, to a public releases repository (see "Repositories and settings", AD-33).
 
 A stable release contains only the features that the user accepted. `master` also holds features with no acceptance, so a
 release does not always come straight from `master`. On release day a release line `release/x.y` is cut from `master`, and the
@@ -103,7 +103,7 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    2. reverts each product merge that waits, newest first (`git revert -m 1 --no-commit`). It restores the process files
       (`_bmad*/`, `.agents/`, `AGENTS.md`, `docs/`), so they stay as on `master`. It makes one commit per merge, with the trailers
       `Release-Line: release/x.y`, `Release-At: <sha>` and `Reverts: <sha>`. It never reverts an infrastructure merge;
-   3. runs the gate. The default is `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (about 19 minutes on ALDER).
+   3. runs the gate. The default is `pwsh -NoProfile -File tools/run-gates.ps1 -Ref release-<x.y>` (the whole gate).
       `-GateCommand` sets another command. `-SkipGate` runs no gate: then run the gate yourself before the push;
    4. creates the branch `release/x.y` on the result (not with `-DryRun`). The branch is only a ref: there is no checkout.
 
@@ -131,7 +131,9 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
    ```
 
    `ci.yml` runs the gate on the push. `-CheckRemote` changes nothing. Its last line is `REMOTE OK release/0.4`,
-   `REMOTE MISSING: <what>` or `REMOTE ERROR: <reason>`.
+   `REMOTE MISSING: <what>` or `REMOTE ERROR: <reason>`. Wait until that run is green before the tag: then the release
+   workflow does not run the gate again. If the push started no run (see "Continuous integration"), do not wait: the
+   release workflow runs the gate.
 
 5. **Tag the candidate.** This is a manual step.
 
@@ -181,8 +183,20 @@ of the old line, revert the revert commit on that line.
 
 1. Make sure the commit to release is on `master` or on a `release/*` branch, and that the branch is pushed to the remote
    before the tag.
-2. Tag it with `v<major>.<minor>.<patch>`, or with a suffix for a prerelease, for example `v1.2.3` or `v1.2.3-rc.1`.
-3. Push the tag: `git push origin v1.2.3`.
+2. Wait until the `ci.yml` run of the pushed commit is green
+   (`gh run list --workflow ci.yml --event push --commit <sha> --repo <owner/name of the code repository>`). The release
+   workflow then does not run the gate again. Without a green run it runs the gate first. A commit has no run when its push
+   changes only files that start no run (see "Continuous integration"), or when it is below the head of its push.
+3. Check the settings of the code repository, because the workflow shows a settings error only at its last step:
+
+   ```powershell
+   gh variable list --repo <owner/name of the code repository>
+   gh secret list --repo <owner/name of the code repository>
+   gh repo view <RELEASES_REPO> --json visibility
+   ```
+
+4. Tag the commit with `v<major>.<minor>.<patch>`, or with a suffix for a prerelease, for example `v1.2.3` or `v1.2.3-rc.1`.
+5. Push the tag: `git push origin v1.2.3`.
 
 A tag that is not `v<major>.<minor>.<patch>[-<prerelease>]` stops the workflow in its first step. A tag on a commit that is not on
 `origin/master` or on an `origin/release/*` branch stops it in its second step. Push the branch first, then the tag. This
@@ -190,7 +204,8 @@ check stops mistakes only. It is not access control: a person who can push a `re
 
 If the tag was pushed before its branch, the workflow fails in step 2. Push the branch, then run the failed workflow again, or
 delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one atomic push, which
-the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`.
+the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`. That push runs the gate two times, in
+`ci.yml` and in the release workflow, because no green run exists yet. Do not use it when the minutes are limited.
 
 A tag without a suffix makes the **latest** release. The publish script sets it with `gh release edit --latest` when it makes the
 release visible, so the choice does not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.
@@ -207,19 +222,183 @@ It runs on a Windows runner, in this order:
 2. Checks that the commit of the tag is on `origin/master` or on an `origin/release/*` branch (`git merge-base --is-ancestor`). The
    checkout has the full history for this (`fetch-depth: 0`). A tag on any other commit stops the workflow here, before the gate.
 3. Sets up .NET (from `global.json`) and Node 24.
-4. Runs the gate: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same script that `ci.yml` calls, and the
-   same command repeats this step on a PC. The tests with the trait `Desktop` need a real desktop, so the gate leaves them out.
-   Each step of the gate has a time limit of its own (5 to 25 minutes): a step that hangs is stopped and reported as `FAIL <step>`.
-   When the job fails, is cancelled or reaches its time limit, the next step uploads the folder of the gate logs (the step logs, also
-   the partial log of a step that still runs, and the report) as the artifact `gate-logs-release-<attempt>`, kept for 7 days
-   (`actions/upload-artifact`, `if: failure() || cancelled()`). On the runner the folder is `runner.temp/mediastation-gate/release`.
-5. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
-6. Checks the package with `tools/check-release-package.ps1 -Manual`. A live check refuses to run outside `tools/live-run.ps1` unless a person passes `-Manual` (AD-21), and a tag build is a person's run: the user pushes the tag.
-7. Publishes the release with `tools/publish-release.ps1 -Version <version> -CodeRepo <owner/name of this repository> -AssetsDir artifacts`
+4. Looks for a green run of `ci.yml` of the same commit (`tools/find-green-ci-run.ps1`, with `actions: read`). Only a run of a
+   push counts: a run of a pull request tests the merge commit. With a green run, the log gives its number and the gate does not
+   run. In every other case, also when the request fails, the log gives the reason and the gate runs.
+5. Runs the gate, unless step 4 found a green run: `./tools/run-gates.ps1 -Ref release`. The gate is `tools/run-gates.ps1`, the same
+   script that `ci.yml` calls, and the same command repeats this step on a PC. The tests with the trait `Desktop` need a real
+   desktop, so the gate leaves them out. Each step of the gate has a time limit of its own (see "Gate time on two cores"): a step
+   that hangs is stopped and reported as `FAIL <step>`. When the job fails, is cancelled or reaches its time limit, the next step
+   uploads the folder of the gate logs (the step logs, also the partial log of a step that still runs, and the report) as the
+   artifact `gate-logs-release-<attempt>`, kept for 7 days (`actions/upload-artifact`, `if: failure() || cancelled()`). On the
+   runner the folder is `runner.temp/mediastation-gate/release`.
+6. Builds the package with `tools/package.ps1 -Version <version> -OutDir artifacts`.
+7. Checks the package with `tools/check-release-package.ps1 -Manual`. A live check refuses to run outside `tools/live-run.ps1` unless a person passes `-Manual` (AD-21), and a tag build is a person's run: the user pushes the tag.
+8. Publishes the release with `tools/publish-release.ps1 -Version <version> -CodeRepo <owner/name of this repository> -AssetsDir artifacts`
    (see "What the publish script does").
 
-If a repository that gets the release has a release or a draft of the tag already, step 7 fails and overwrites nothing. To repeat
+If a repository that gets the release has a release or a draft of the tag already, step 8 fails and overwrites nothing. To repeat
 a release, delete the release and the tag in each repository (see "Delete a test release"), then push the tag again.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` runs the gate (`./tools/run-gates.ps1 -Ref ci`) on a Windows runner. A private repository has a
+limited pool of Windows minutes in a month (AD-33), so the workflow starts only when a test can read the change:
+
+- It starts on a push of `master` or `release/*` and on a pull request. A push of another branch does not start it.
+- A change of only `_bmad-output/**` or `docs/user/**` does not start it, because no test reads these files. The exception is
+  `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md`, which the tests read. `CiWorkflowTests` fails when a
+  file of `tests/` or `web/`, or a Node script of `tools/`, names a path of the repository that the filter skips. It does not
+  read the PowerShell self-tests of `tools/`.
+- A newer run of the same pull request, or of the same commit, stops the older run (`concurrency`).
+- GitHub looks at the first 3000 changed files of a push. When a larger push starts no run, the release workflow runs the
+  gate itself.
+
+The gate on the development PC stays the condition of a merge, so a month with no minutes left stops only a release. Push the
+branch, wait for the green run and then push the tag: the release does not run the gate again. When there are no minutes, see
+"Publish without the workflow".
+
+## Gate time on two cores
+
+A runner of a private repository has 2 vCPU. **The times in this section are an estimate, not a measurement.** No run of the gate
+on two cores exists yet. `RunGatesScriptTests` reads the table and checks the limits of `tools/run-gates.ps1`, `ci.yml` and
+`release.yml` against it.
+
+The estimate:
+
+- **Base:** the longest time of each step in these runs:
+  - the `ci.yml` runs 49750872416 (2026-12-16), 51779111288 (2026-12-25), 51861799793 (2026-12-25), 52159626217 (2026-12-27, a
+    red run) and 52231283453 (2026-12-28, a red run), on the runners of the public repository (4 vCPU);
+  - the gates of the ticket merges of 2.7, 2.8, 3.2, 3.3, 3.4, 4.4, 5.1, 6.1, backlog-63, backlog-64 and backlog-66 on ALDER,
+    from 2026-12-26 to 2026-12-28 (20 logical processors). No step was longer there than in the runs of `ci.yml`.
+
+  The longest times are from these runs:
+  - 52231283453: `dotnet-test`, `npm-contracts`, `npm-typecheck`, `npm-test`, `npm-test-edge` and `selftests`. In this run the
+    limit of 30 min stopped `selftests`, so its 1801 s is the lowest possible value;
+  - 52159626217: `check-checks-module`, `check-run-entries`, `check-dpad-verdict` and `check-watch-keys-prompt [7]`;
+  - 51861799793: `npm-build-shell`;
+  - 49750872416: the other steps.
+- **Factor for 2 cores: 2.** A step that uses all the cores takes at most 2 times as long on half the cores, and work on one core
+  does not become slower. So 2 is the high end for the processor. The factor does not include the smaller memory of the private
+  runner (8 GB, not 16 GB). On 2 cores the gate can also become red, not only slower, when a test waits for a fixed time.
+- **Margin:** the rules of the limits below give each step 2 times its estimate, which is 4 times the longest time seen.
+  The margin of `selftests` is smaller and not known, because its longest run did not end.
+
+The first run of `ci.yml` in the private repository gives the real times. Then put these times in the table and calculate the
+limits again with the same rules.
+
+The rules of the limits:
+
+- A step: 2 times its time, rounded up to full 5 minutes, at least 5 minutes. A pure check runs in Windows PowerShell 5.1 and
+  in PowerShell 7 with one limit, so both rows take the limit of the slower one.
+- `-StepTimeoutMinutes`, the upper bound of a step: the largest limit of a step.
+- A job (`timeout-minutes` of `ci.yml` and `release.yml`): 2 times the sum of the steps plus 15 minutes, rounded up to full
+  10 minutes. The 15 minutes are the setup, the package and the publication. GitHub stops a job after 360 minutes.
+
+| Step | Time on two cores, estimate (s) | Limit (min) |
+|------|---------------------------------|-------------|
+| dotnet-test | 1421.8 | 50 |
+| dotnet-list-desktop | 6.8 | 5 |
+| npm-ci | 28.2 | 5 |
+| npm-contracts | 12 | 5 |
+| npm-build-shell | 18 | 5 |
+| npm-typecheck | 14.2 | 5 |
+| npm-test | 124.8 | 5 |
+| npm-test-edge | 1263.8 | 45 |
+| selftests | 3602 | 125 |
+| check-checks-module [5.1] | 480.4 | 20 |
+| check-checks-module [7] | 385.4 | 20 |
+| check-run-entries [5.1] | 84.2 | 5 |
+| check-run-entries [7] | 76.6 | 5 |
+| check-dpad-verdict [5.1] | 62.6 | 5 |
+| check-dpad-verdict [7] | 50.4 | 5 |
+| check-watch-keys-prompt [5.1] | 246.4 | 10 |
+| check-watch-keys-prompt [7] | 237.6 | 10 |
+| check-dpad-title-steps [5.1] | 13.2 | 5 |
+| check-dpad-title-steps [7] | 13.4 | 5 |
+| check-dpad-login-step [5.1] | 14.8 | 5 |
+| check-dpad-login-step [7] | 15.2 | 5 |
+| check-log-append [5.1] | 21.4 | 5 |
+| check-log-append [7] | 13 | 5 |
+| coverage-map | 17.8 | 5 |
+| job (sum of the steps) | 8224 | 290 |
+
+Each time in the table is 2 times the longest time of the step, so half of it is the time of the run. The job limit is
+2 × 8224 s + 15 min = 289.1 min, rounded up to 290 min. With these estimates one `ci.yml` run takes about 138 minutes (the sum
+of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 8 such runs. A full
+`selftests` step takes longer than its row, so a run can take more minutes than this.
+
+## Publish without the workflow
+
+When the minutes of the month are used up and the account has no payment method, GitHub blocks the runs until the next
+month. Build the package on a PC and publish it with the script that the workflow uses. Only the user does this, because it
+publishes a release. Run the commands in PowerShell 7, in a clean checkout, with `v1.2.3` as the example. Stop when a command
+fails.
+
+1. Check the settings of the code repository (see "Repositories and settings"):
+
+   ```powershell
+   gh variable list --repo <owner/name of the code repository>
+   gh secret list --repo <owner/name of the code repository>
+   gh repo view <RELEASES_REPO> --json visibility
+   ```
+
+2. Check that the tag is on `origin` and that its commit is on `origin/master` or on an `origin/release/*` branch. The publish
+   script does not check the tag in a private code repository.
+
+   ```powershell
+   git fetch --prune origin
+   git fetch origin +refs/tags/v1.2.3:refs/tags/v1.2.3
+   git branch -r --contains v1.2.3 --list origin/master 'origin/release/*'
+   ```
+
+   The second command fails when `origin` does not have the tag, and it replaces an old local tag of the same name. The last
+   command must print at least one branch.
+
+3. Cancel the run of the release workflow of this tag, if one still waits. A run that you start later finds the release and
+   overwrites nothing.
+
+   ```powershell
+   gh run list --workflow release.yml --repo <owner/name of the code repository>
+   gh run cancel <run id> --repo <owner/name of the code repository>
+   ```
+
+4. Switch the clean tree to the tag. Run the gate, unless this commit has a `GATE PASS` already:
+
+   ```powershell
+   git switch --detach v1.2.3
+   pwsh -NoProfile -File tools/run-gates.ps1 -Ref release
+   ```
+
+5. Build the package and check it. Remove an old folder `artifacts` first, because the publish script also uploads a setup file
+   that it finds there:
+
+   ```powershell
+   Remove-Item -Recurse -Force artifacts -ErrorAction SilentlyContinue
+   npm --prefix web ci
+   pwsh -NoProfile -File tools/package.ps1 -Version 1.2.3 -OutDir artifacts
+   pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest
+   pwsh -NoProfile -File tools/check-release-package.ps1 -Version 1.2.3 -Zip artifacts/MediaStation-1.2.3-win-x64.zip -Manual
+   ```
+
+6. Set the settings of the releases repository in this window only. GitHub does not show a saved secret, so take the token
+   from your password store, or make a new one. Keep `GH_TOKEN` empty: the script then uses your `gh` login for the code
+   repository.
+
+   ```powershell
+   $env:RELEASES_REPO = '<owner/name of the releases repository>'
+   $env:RELEASES_TOKEN = Read-Host -MaskInput 'RELEASES_TOKEN'
+   $env:GH_TOKEN = $null
+   ```
+
+   Without a releases repository, leave both variables empty.
+
+7. Publish. The `finally` block removes the two variables, also when the publication fails:
+
+   ```powershell
+   try { ./tools/publish-release.ps1 -Version 1.2.3 -CodeRepo <owner/name of the code repository> -AssetsDir artifacts }
+   finally { Remove-Item Env:RELEASES_REPO, Env:RELEASES_TOKEN -ErrorAction SilentlyContinue }
+   ```
 
 ## Repositories and settings
 
@@ -321,6 +500,30 @@ Or read the file property, which holds the same text:
 ```
 
 `FileVersion` is a number of four parts, so for `0.0.0-test.1` it is `0.0.0.0`. The version of the tag is in `ProductVersion`.
+
+## Register, shut down and launch an installation
+
+These three modes work on an installation. They open no window, they take no instance mutex and they work while MediaStation
+runs. `tools/install.ps1` uses `--register`. The exe is a `WinExe`, so redirect its output when you start it by hand.
+
+| Mode | What it does |
+|------|--------------|
+| `--register [--check] [--data-root <path>] [--task-name <name>] [--autostart on\|off]` | Makes or repairs the installation that holds the exe, in this order: the data folders, `install.json`, the "Apps" entry and the Start menu shortcut, the scheduled task. It writes the entry and the shortcut only for the default install folder together with the default task `MediaStation`. The task is the last step, so a failure before it leaves the task as it was. The data root must be a full path. Without `--data-root` the installation uses the default data root, and without `--task-name` the task `MediaStation`: give both again when you repair an installation that has its own. Without `--autostart`, the "at logon" trigger keeps its value, so a start with Windows that the user turned off in the settings stays off. A task that is disabled as a whole in Task Scheduler becomes enabled. `--check` writes nothing: it only says whether the task runs a newer version than this exe. |
+| `--shutdown` | Closes the MediaStation processes of the install folder of this exe. It sets a shutdown event, waits 15 s, and then ends the supervisor first and the other processes after it. It kills no process of another folder. The event is one per Windows session, so a MediaStation from another folder that runs in the same session also closes when this folder has processes. |
+| `--launch` | Runs the scheduled task, so the app starts under its supervisor. The Start menu shortcut uses it. It also works when the start with Windows is off. |
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The mode did its work. For `--register --check`: the task does not run a newer version. |
+| `1` | `--launch` only: there is no `install.json`, or the task did not start. |
+| `2` | The arguments are wrong. Nothing changed. An exe that is older than these modes gives the same code. |
+| `10` | `--launch` only: `install.json` is unreadable or invalid. Repair it with `install.ps1`. |
+| `20` | `--register --check` only: the task runs a newer version. Nothing changed. |
+| `21` | `--shutdown` only: a process of the install folder still runs, and the log names it. An unexpected error gives the same code, with the reason on stderr. |
+| `22` | `--register` only: a step failed, or `--check` cannot read the task. The reason is on stderr. A failed step is also in the `registerFailed` log entry, with the name of the step. `--check` writes no log. |
+
+The "Apps" entry has no uninstall command, so Windows may not show it until the installer adds one. After a self-update, the running app points the entry and the shortcut of the default
+installation at the new version folder, after the new version is ready.
 
 ## Check the configuration of a candidate
 

@@ -197,3 +197,8 @@ IApplicationActivationManager
 ApplicationActivationManager
 ACTIVATEOPTIONS
 DwmSetWindowAttribute
+IShellLinkW
+ShellLink
+IPersistFile
+SLGP_FLAGS
+STGM

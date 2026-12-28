@@ -26,6 +26,14 @@ public sealed class NamedReadinessEvent : IReadinessEvent, IDisposable
         _event = new EventWaitHandle(initialState: false, EventResetMode.ManualReset, name);
     }
 
+    /// <summary>An event that the caller opened; this object disposes it.</summary>
+    public NamedReadinessEvent(EventWaitHandle handle)
+    {
+        ArgumentNullException.ThrowIfNull(handle);
+
+        _event = handle;
+    }
+
     public void Reset() => _event.Reset();
 
     public bool IsSet => _event.WaitOne(0);
