@@ -6850,7 +6850,7 @@ severity: medium
 reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
 owner: 3.11
 status: done 2026-12-28
-resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`. Klient 6.2.0 pobiera brakujące okładki przed końcem `list` (następna wersja już nie, DW-NEW-3.11-3). Pierwszy odczyt dużej biblioteki może więc przekroczyć 30 s, a siatka zostaje wtedy z magazynu (ryzyko w planie 3.11).
+resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`. Klient 6.2.0 pobiera brakujące okładki przed końcem `list` (następna wersja już nie, DW-677). Pierwszy odczyt dużej biblioteki może więc przekroczyć 30 s, a siatka zostaje wtedy z magazynu (ryzyko w planie 3.11).
 
 ### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7197,7 +7197,7 @@ reason: Reszta z DW-617. `Load` czyta zablokowany plik 3 razy co 100 ms. Gdy blo
 owner: backlog
 status: open
 
-### DW-NEW-3.11-1: nowa gra z tytułem spoza strony kodowej ANSI ma `?` w nazwie i nie startuje
+### DW-675: nowa gra z tytułem spoza strony kodowej ANSI ma `?` w nazwie i nie startuje
 origin: przegląd diffu 3.11 (bmad-build-auto, `thorough`), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`KeepGames`, `Merged`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
@@ -7206,7 +7206,7 @@ reason: `list --csv` pisze w stronie kodowej ANSI, więc gubi znaki spoza niej, 
 owner: backlog
 status: open
 
-### DW-NEW-3.11-2: otwarcie ekranu komputera może obudzić uśpiony komputer
+### DW-676: otwarcie ekranu komputera może obudzić uśpiony komputer
 origin: niezależny przegląd 3.11 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`PlanGames`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
@@ -7215,7 +7215,7 @@ reason: `Moonlight.exe list` wysyła do znanego komputera pakiet Wake-on-LAN, za
 owner: backlog
 status: open
 
-### DW-NEW-3.11-3: następna wersja klienta podwaja cudzysłów w tytule i pobiera mniej okładek w czasie `list`
+### DW-677: następna wersja klienta podwaja cudzysłów w tytule i pobiera mniej okładek w czasie `list`
 origin: niezależny przegląd 3.11 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs` (`RowOf`), `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Merged`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
@@ -7224,7 +7224,7 @@ reason: Gałąź `master` moonlight-qt (odczyt 2026-12-28) różni się od 6.2.0
 owner: backlog
 status: open
 
-### DW-NEW-3.11-4: test L3 „reloads once on a page of a title” pada w bramce na `Invalid InterceptionId`
+### DW-678: test L3 „reloads once on a page of a title” pada w bramce na `Invalid InterceptionId`
 origin: pierwsza bramka merge 3.11, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/edge/netflix-errors.edge.test.ts`
 source_spec: `DW-566`
