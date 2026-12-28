@@ -3,7 +3,7 @@ title: 'MediaStation czyta prawdziwe komputery z magazynu Moonlight'
 type: feature
 ticket: '10'
 created: '2026-12-28'
-status: in-review
+status: built
 baseline_revision: 'a75f5e711a141bee17cf28f4cc238d8ec9f0f647'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md
@@ -224,6 +224,8 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 - `dotnet test --project <App.Tests> -p:SkipWebBuild=true --filter "FullyQualifiedName~Moonlight"` i Core z `~Moonlight|~CompositionRoot|~CiWorkflow` (`3.10-dev-targeted.log`, przed commitem) -- App kod 2, Core kod 0 (846/846). Czerwone w App: `With_only_the_right_to_read_the_store_is_read_and_stays_as_it_was` (błąd listy praw w teście) i dwa razy `A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http` (Implementation Notes, „Limit 5 s”). Po poprawce testów ten sam przebieg App: kod 0 (190/190).
 - `dotnet test --filter "Category!=Desktop"` -- kod 0, 9094/9094, 0 pominiętych, commit `dd3cedf86076d6e24d3b4a5c195a0f769fc531c7` (`3.10-dev-test-1.log`).
 - `git diff --name-only 34e5d716 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, pusty wynik, commit `dd3cedf8`.
+- Po poprawkach z przeglądu (testy w `c08b519c`, wpis przeglądu w `fd91f070`): `dotnet test --filter "Category!=Desktop"` -- kod 0, 9097/9097, 0 pominiętych, commit `fd91f07038cd392506dae7daef9ebf1615f4f850` (`3.10-dev-test-2.log`).
+- Ten sam `git diff --name-only 34e5d716 HEAD -- ...` -- kod 0, pusty wynik, commit `fd91f070`.
 
 **Live (not-applicable: live checks off):**
 - Start MediaStation na UM760: komputery z Moonlight stoją na zakładce Game, a ekran komputera pokazuje jego gry. Best-effort, przy odbiorze epiki.
@@ -234,6 +236,34 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, baza `34e5d716cc5bb7d163866061c33e98f51476c085`. Plan powstał z odczytu kodu, raportu sondy i publicznych źródeł Moonlight i Qt. Ten etap nie uruchomił buildu ani testów i nie zmienił kodu.
+Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28. Plan powstał z odczytu kodu, raportu sondy i publicznych źródeł Moonlight i Qt.
+
+**Zmiana.** MediaStation czyta komputery i gry z prawdziwego magazynu Moonlight w rejestrze (`HKCU`). Zmiana zamyka DW-617 i DW-618. Commity: `dd3cedf8` (kod i testy), `c08b519c` (testy po przeglądzie), `fd91f070` (wpis przeglądu) i commit z tym wynikiem.
+
+**Pliki.**
+- `src/MediaStation.App/Hosts/Catalog/MoonlightStoreReader.cs` -- nowy czytnik magazynu.
+- `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- `StoreRead.HasList`.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- limit 5 s na odczyt magazynu; brak tablicy i same złe komputery dają `Unreadable`.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` -- ponowienie odczytu pamięci i plik odłożony innej wersji schematu.
+- `src/MediaStation.App/CompositionRoot.cs` -- aplikacja daje katalogowi czytnik.
+- `tests/MediaStation.App.Tests/MoonlightStoreReaderTests.cs`, `MoonlightStoreCatalogTests.cs`, `MoonlightStoreFixture.cs`, `tests/fixtures/moonlight/store/hosts.json`, `README.md` i csproj -- testy i fixture.
+- `tests/MediaStation.App.Tests/MoonlightHttpsCatalogTests.cs`, `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs`, `CompositionRootStartupOrderTests.cs` -- zmienione i nowe testy.
+- `architecture-mediastation.md` -- dwa znaki `[zbudowane]` w AD-29; `deferred-work.md` -- DW-617 i DW-618 `done`.
+
+**Przegląd** (cztery soczewki, 28 znalezisk; wiersze w `## Review Triage Log`).
+- Poprawione: medium 1 wpis (testy stanów zapisu w trakcie, w tym kopia o rozmiarze 0), low 3 wpisy (forma `\u002B` w asercjach wycieku; test pliku bieżącej wersji; test z istniejącym plikiem odłożonym). Kod produkcyjny bez zmian.
+- Odłożone: 1 wpis low (AD-29 nie opisuje nowych zachowań).
+- Odrzucone jako `false` (5): kodowania `@Invalid`/`@Variant` (Qt nie pisze ich dla tych pól); szersze ponowienia (tak mówią Design Notes); brak asercji logu w E3 (pokrywają `OrchestratorLoopTests`); R8 bez testu (test istnieje); „pusta lista `Ok`” w katalogu, a nie w czytniku (tak ma być).
+- Odrzucone jako `low`: blokada pliku pamięci dłuższa niż próby, a potem nadpisanie (3 znaleziska; rzadkie, naprawa wymaga nowego stanu); luki plików odłożonych (2; rzadkie, naprawa dodaje złożoność); brak logu przyczyny i odrzuconych gier (2; to więcej niż prosta poprawka, a Core loguje stan magazynu); wątki zawieszonego czytnika (2; bardzo rzadkie, przyjęte w Design Notes); kolejność z produkcji w teście HTTPS (wartość z HTTP zostaje); ponawianie stanów trwałych (najwyżej 400 ms w tle); stare kafelki po resecie Moonlight (wymaga tego E3); powtarzane ostrzeżenie o adresie (bez danych, bez szkody); ślad kluczy testów w `HKCU` (wzorzec z repozytorium); brak próby na żywo (live checks off); klucz w `HKCU` zamiast `SetupHive` (hive odmawia praw na klucz); ścisłe `hidden` (tak pisze Qt).
+
+**Dalszy przegląd:** `followup_review_recommended: true`. Liczby poprawek same dają `false` (medium 1, low 3, high 0). Powód to zachowanie zmienionego kodu, którego nie uruchamia żaden test, self-test ani symulator: start aplikacji w `CompositionRoot.StartRun` daje czytnikowi `Registry.CurrentUser`, a katalog czyta wtedy prawdziwy magazyn Moonlight. To okablowanie sprawdza tylko kompilator i test tekstu źródła.
+
+**Weryfikacja.** `dotnet test --filter "Category!=Desktop"`: kod 0, 9097/9097, commit `fd91f070`. Diff chronionych ścieżek od `34e5d716`: pusty. Pełnej bramki etap dev nie uruchamia. Pozycje live: `not-applicable`, powód `live checks off`.
+
+**Ryzyka.**
+- Nikt nie sprawdził czytnika na żywym Moonlight: kodowanie Qt, kształt wartości i chwila zapisu pochodzą ze źródeł i z raportu sondy. Gdy jeden komputer nie ma ścisłego pola (na przykład `srvcert`), cały odczyt jest `Unreadable`, a ekran zachowuje stary stan i pokazuje kafelek Moonlight.
+- Start aplikacji z czytnikiem nie biegł w żadnej próbie (wyżej).
+- Testy U4 i tylko-do-odczytu używają klucza testowego w `HKCU\Software\MediaStation.Tests`, a nie prywatnego hive'a.
+- Zmieniłem jeden test z 3.3 (`A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http`), bo nowy limit 5 s trafiał w tę samą chwilę zegara co limit pytania.
