@@ -3,7 +3,7 @@ title: 'Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta'
 type: feature
 ticket: '11'
 created: '2026-12-28'
-status: in-review
+status: built
 baseline_revision: '2b14c43d56e8f1521146db5c5a5f00e3951d28c5'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach.md
@@ -234,6 +234,8 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 - `dotnet test --filter "Category!=Desktop"` -- kod 0, commit `b1dea6fb`: 9282 testy, 0 czerwonych, 0 pominiętych. Log: `%TEMP%\mediastation-briefs\3.11-dev-test-1.log`.
 - `git diff --name-only 3c4789d6704aa9db47a147a1e267368273832da9 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, commit `b1dea6fb`, pusty wynik.
 - Audyt macierzy: każdy wiersz L1–L9, C1–C5, M1–M5, F1, F2 i D1 ma test w `MoonlightListCsvTests`, `MoonlightListReaderTests`, `MoonlightListProcessTests` albo `MoonlightCatalogGamesTests`, i te testy są w zielonym przebiegu.
+- Po poprawkach z przeglądu: `dotnet test --filter "Category!=Desktop"` -- kod 0, commit `5198d07f`: 9284 testy, 0 czerwonych, 0 pominiętych. Log: `%TEMP%\mediastation-briefs\3.11-dev-test-2.log`.
+- Po poprawkach z przeglądu: to samo polecenie `git diff --name-only` -- kod 0, commit `5198d07f`, pusty wynik.
 
 **Średni rozmiar prawdziwych okładek:** ALDER nie ma danych z UM760, a agent nie uruchamia Moonlight. Rozmiar zmierzy odbiór na UM760 (`averageBytes` we wpisie `moonlightCoversSaved`).
 
@@ -252,6 +254,34 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap plan na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, gałąź `ticket/3.11-prawdziwa-lista-gier-i-wlasciwy-argument`. Plan powstał z odczytu kodu, raportu sondy i publicznych źródeł Moonlight 6.2.0. Testów ten etap nie uruchamiał, bo kod się nie zmienił.
+Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, gałąź `ticket/3.11-prawdziwa-lista-gier-i-wlasciwy-argument`.
+
+**Zmiana:** produkcja ma czytnik gier. `MoonlightListReader` uruchamia `Moonlight.exe list <uuid> --csv`, czyta CSV w stronie kodowej ANSI i okładki z lokalnych plików. Katalog łączy listę ze znanymi grami (tytuł, ukrycie, okładka) i sortuje ją jak Moonlight. `list`, `stream`, `quit` i adopcja dostają ten sam uuid. Okładką jest tylko PNG albo JPEG do 10 MB.
+
+**Pliki:**
+
+- `src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs` (nowy) -- parser CSV i strona kodowa ANSI.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightListProcess.cs` (nowy) -- proces `list` bez okna, zabicie drzewa po anulowaniu.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightListReader.cs` (nowy) -- czytnik portu i okładki z dysku.
+- `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` -- wyjątek z kodem błędu i komentarz portu.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` -- sygnatura i limit 10 MB.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- scalanie, kolejność, nowe wpisy logu.
+- `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- argumenty i start `list`.
+- `src/MediaStation.App/CompositionRoot.cs` -- czytnik w miejsce `games: null`.
+- `tests/MediaStation.Core.Tests/` -- `MoonlightListCsvTests.cs`, `MoonlightListProcessTests.cs`, `MoonlightListReaderTests.cs` (nowe), zmienione `MoonlightCatalogGamesTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CompositionRootStartupOrderTests.cs` i csproj.
+- `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link parsera.
+- `tests/fixtures/moonlight/` -- `sunshine/list.csv`, `vibepollo/list.csv`, `vibepollo/list-denied.csv`, `README.md`.
+- `architecture-mediastation.md` -- cztery znaczniki `[zbudowane]` w AD-29.
+- `deferred-work.md` -- zamknięte DW-637 i DW-638, nowy DW-NEW-3.11-1.
+
+**Przegląd:** `thorough`, 4 lensy, 28 uwag (7 medium, 16 low, 4 false, 1 maybe-false). Poprawione: 2 medium (testy filtra adresu i domyślnej strony kodowej) i 2 low (opisy DW-637 i DW-638). Odłożone: 7 uwag jako jeden wpis DW-NEW-3.11-1 (tytuł nowej gry spoza ANSI). Odrzucone: 14 low, 4 false i 1 maybe-false; każdy powód stoi w `## Review Triage Log`.
+
+**Dalszy przegląd:** zalecany (`true`), bo ten przebieg poprawił dwie uwagi medium. Niesprawdzone ryzyko: prawdziwy `list --csv` klienta 6.2.0 przez przekierowane strumienie (bajty ANSI, postać `Boxart URL`) i okablowanie w `CompositionRoot.StartRun` mają tylko fixture'y, test tekstu i kompilator. Nikt niezależny nie przejrzał też dwóch nowych testów.
+
+**Weryfikacja:** polecenia, kody wyjścia i commity stoją w `## Verification`. Ostatni przebieg: 9284 testy, 0 czerwonych. Testów web ten etap nie uruchamiał, bo nie zmienił `web/`, `src/MediaStation.Core` ani typów kontraktu. Pełna bramka biegnie przy scaleniu.
+
+**Live (not-applicable: live checks off):** punkty z listy w `## Verification`.
+
+**Ryzyka:** trzy ryzyka z `## Verification` zostają (nowa gra z `?`, pierwszy `list` ponad 30 s, okablowanie).
