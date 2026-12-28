@@ -153,6 +153,17 @@ public sealed class MoonlightCatalogTests : IDisposable
         Assert.InRange(clock.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
     }
 
+    // The store gives an IPv6 address with no brackets.
+    [Fact]
+    public void A_computer_answers_at_its_ipv6_address()
+    {
+        var computer = new FakeMoonlightHost(System.Net.IPAddress.IPv6Loopback) { Body = FakeMoonlightHost.Fixture("sunshine", "running") };
+        _owned.Add(computer);
+        var catalog = Catalog(new StoredComputer(Uuid1, "TEST-PC-1", [new("::1", computer.Port)], true, []));
+
+        Assert.True(Ask(catalog, Uuid1).Answered);
+    }
+
     [Fact]
     public void Any_error_of_a_question_is_no_answer_and_each_computer_gets_one_answer()
     {

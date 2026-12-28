@@ -48,90 +48,129 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
 
     public StoreRead Read()
     {
-        var (read, skipped) = ReadOnce();
+        var (read, notes) = ReadOnce();
         for (var attempt = 1; attempt < Attempts && CanPass(read); attempt++)
         {
             Task.Delay(Pause, _time).GetAwaiter().GetResult();
-            (read, skipped) = ReadOnce();
+            (read, notes) = ReadOnce();
         }
 
-        if (skipped > 0)
-        {
-            // Only the count: an address is in no log.
-            _log.Warn(MoonlightCatalogFile.Src, "moonlightStoreAddressSkipped", new Dictionary<string, object?> { ["count"] = skipped });
-        }
-
+        Log(read, notes);
         return read;
     }
+
+    // Only counts, the type of an exception and the fixed name of a part of the format: no value of the store is in a log.
+    private void Log(StoreRead read, Notes notes)
+    {
+        if (read.Status == MoonlightStoreStatus.Ok)
+        {
+            if (notes.SkippedAddresses > 0)
+            {
+                Warn("moonlightStoreAddressSkipped", "count", notes.SkippedAddresses);
+            }
+
+            if (notes.IgnoredGameLists > 0)
+            {
+                Warn("moonlightStoreGamesIgnored", "count", notes.IgnoredGameLists);
+            }
+        }
+        else if (read.Error == MoonlightStoreError.UnknownFormat)
+        {
+            Warn("moonlightStoreUnknownShape", "part", notes.BadPart);
+        }
+        else if (read.Error == MoonlightStoreError.ReadFailed)
+        {
+            Warn("moonlightStoreReadFailed", "reason", notes.Exception);
+        }
+    }
+
+    private void Warn(string msg, string name, object? value) => _log.Warn(MoonlightCatalogFile.Src, msg, new Dictionary<string, object?> { [name] = value });
 
     // What a save of Moonlight in progress can give: an unknown shape, a failed read or no array of computers. A denied key stays denied.
     private static bool CanPass(StoreRead read) =>
         read.Status == MoonlightStoreStatus.Ok ? !read.HasList : read.Error != MoonlightStoreError.AccessDenied;
 
-    // One attempt, with the number of addresses that it left out.
-    private (StoreRead Read, int Skipped) ReadOnce()
+    // One attempt, with its notes for the log.
+    private (StoreRead Read, Notes Notes) ReadOnce()
     {
+        var notes = new Notes();
         try
         {
             using var store = _root.OpenSubKey(KeyPath);
-            return store is null ? Unknown() : ReadStore(store);
+            return (store is null ? Unknown(notes, "store") : ReadStore(store, notes), notes);
         }
         catch (Exception ex) when (ex is SecurityException or UnauthorizedAccessException)
         {
-            return (StoreRead.Unreadable(MoonlightStoreError.AccessDenied), 0);
+            return (StoreRead.Unreadable(MoonlightStoreError.AccessDenied), notes);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return (StoreRead.Unreadable(MoonlightStoreError.ReadFailed), 0);
+            notes.Exception = ex.GetType().Name;
+            return (StoreRead.Unreadable(MoonlightStoreError.ReadFailed), notes);
         }
     }
 
     // Moonlight saves in this order: it writes hostsbackup with no games, removes hosts, writes hosts with its size last and removes hostsbackup. So a backup
     // with computers wins, as at the start of Moonlight.
-    private static (StoreRead Read, int Skipped) ReadStore(RegistryKey store)
+    private static StoreRead ReadStore(RegistryKey store, Notes notes)
     {
         var client = ClientOf(store);
         using var backup = store.OpenSubKey("hostsbackup");
         if (backup is not null && CountOf(backup) is { } saved && saved > 0)
         {
-            return ReadComputers(backup, saved, withGames: false, client);
+            return ReadComputers(backup, saved, withGames: false, client, notes);
         }
 
         using var hosts = store.OpenSubKey("hosts");
         if (hosts is null)
         {
             // A new Moonlight has neither array. Whether this can be true is for the catalog to say.
-            return backup is null ? (StoreRead.Ok([], client) with { HasList = false }, 0) : Unknown();
+            return backup is null ? StoreRead.Ok([], client) with { HasList = false } : Unknown(notes, "hosts");
         }
 
-        return CountOf(hosts) is { } count ? ReadComputers(hosts, count, withGames: true, client) : Unknown();
+        return CountOf(hosts) is { } count ? ReadComputers(hosts, count, withGames: true, client, notes) : Unknown(notes, "size");
     }
 
     // One computer that is not of the known shape makes the whole store unreadable: a computer that is left out would leave the memory.
-    private static (StoreRead Read, int Skipped) ReadComputers(RegistryKey array, long count, bool withGames, StoredClient? client)
+    private static StoreRead ReadComputers(RegistryKey array, long count, bool withGames, StoredClient? client, Notes notes)
     {
         var computers = new List<StoredComputer>();
-        var skipped = 0;
         for (var index = 1L; index <= count; index++)
         {
             using var key = array.OpenSubKey(index.ToString(CultureInfo.InvariantCulture));
-            if (key is null || ComputerOf(key, withGames, ref skipped) is not { } computer)
+            if (key is null)
             {
-                return Unknown();
+                return Unknown(notes, "computer");
+            }
+
+            if (ComputerOf(key, withGames, notes) is not { } computer)
+            {
+                return Unknown(notes, notes.BadPart);
             }
 
             computers.Add(computer);
         }
 
-        return (StoreRead.Ok(computers, client), skipped);
+        return StoreRead.Ok(computers, client);
     }
 
-    // Only the values that MediaStation uses are strict. A non-empty srvcert is the sign of the pairing.
-    private static StoredComputer? ComputerOf(RegistryKey key, bool withGames, ref int skipped)
+    // Only the values that MediaStation uses are strict; the notes get the name of the first bad one. A non-empty srvcert is the sign of the pairing.
+    private static StoredComputer? ComputerOf(RegistryKey key, bool withGames, Notes notes)
     {
-        if (TextOf(key, "uuid") is not { Length: > 0 } uuid
-            || TextOf(key, "hostname") is not { Length: > 0 } name
-            || TextOf(key, "srvcert") is not { } certificate)
+        notes.BadPart = "uuid";
+        if (TextOf(key, "uuid") is not { Length: > 0 } uuid)
+        {
+            return null;
+        }
+
+        notes.BadPart = "hostname";
+        if (TextOf(key, "hostname") is not { Length: > 0 } name)
+        {
+            return null;
+        }
+
+        notes.BadPart = "srvcert";
+        if (TextOf(key, "srvcert") is not { } certificate)
         {
             return null;
         }
@@ -139,8 +178,15 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
         var addresses = new List<StoredAddress>();
         foreach (var kind in AddressKinds)
         {
+            notes.BadPart = kind + "address";
+            if (TextOf(key, kind + "address") is not { } host)
+            {
+                return null;
+            }
+
+            notes.BadPart = kind + "port";
             var port = ValueOf(key, kind + "port");
-            if (TextOf(key, kind + "address") is not { } host || port is not (null or int))
+            if (port is not (null or int))
             {
                 return null;
             }
@@ -153,7 +199,7 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
             var number = port is int given && given != 0 ? given : StoredAddress.DefaultPort;
             if (number is < 0 or > 65535 || Uri.CheckHostName(host) == UriHostNameType.Unknown)
             {
-                skipped++;
+                notes.SkippedAddresses++;
             }
             else if (!addresses.Any(known => known.Port == number && string.Equals(known.Host, host, StringComparison.OrdinalIgnoreCase)))
             {
@@ -161,17 +207,28 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
             }
         }
 
+        IReadOnlyList<MoonlightGame>? games = withGames ? GamesOf(key) : [];
+        if (games is null)
+        {
+            notes.IgnoredGameLists++;
+        }
+
         var paired = certificate.Length > 0;
-        return new StoredComputer(uuid, name, addresses, paired, withGames ? GamesOf(key) : [], paired ? certificate : null);
+        return new StoredComputer(uuid, name, addresses, paired, games ?? [], paired ? certificate : null);
     }
 
-    // The games of one computer. A list of another shape is no list: the catalog then keeps the known games.
-    private static IReadOnlyList<MoonlightGame> GamesOf(RegistryKey computer)
+    // The games of one computer, or null for a list of another shape: the catalog then keeps the known games.
+    private static List<MoonlightGame>? GamesOf(RegistryKey computer)
     {
         using var apps = computer.OpenSubKey("apps");
-        if (apps is null || CountOf(apps) is not { } count)
+        if (apps is null)
         {
             return [];
+        }
+
+        if (CountOf(apps) is not { } count)
+        {
+            return null;
         }
 
         var games = new List<MoonlightGame>();
@@ -180,13 +237,13 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
             using var app = apps.OpenSubKey(index.ToString(CultureInfo.InvariantCulture));
             if (app is null || ValueOf(app, "id") is not int id || TextOf(app, "name") is not { } title)
             {
-                return [];
+                return null;
             }
 
             var hidden = TextOf(app, "hidden");
             if (hidden is not ("true" or "false"))
             {
-                return [];
+                return null;
             }
 
             games.Add(new MoonlightGame(id, title, hidden == "true"));
@@ -209,7 +266,8 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
         _ => null,
     };
 
-    // A text as Qt writes it: it wraps a byte array and a text with a zero, and it doubles a first "@". Null for another kind of value or no value.
+    // A text as Qt writes it: it wraps a byte array and doubles a first "@". "@String(" is its other wrapper; Qt writes a text with a zero as a binary
+    // value, which is no text here. Null for another kind of value or no value.
     private static string? TextOf(RegistryKey key, string name)
     {
         if (ValueOf(key, name) is not string text)
@@ -230,5 +288,22 @@ internal sealed class MoonlightStoreReader : IMoonlightStoreReader
 
     private static object? ValueOf(RegistryKey key, string name) => key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames);
 
-    private static (StoreRead Read, int Skipped) Unknown() => (StoreRead.Unreadable(MoonlightStoreError.UnknownFormat), 0);
+    private static StoreRead Unknown(Notes notes, string? part)
+    {
+        notes.BadPart = part;
+        return StoreRead.Unreadable(MoonlightStoreError.UnknownFormat);
+    }
+
+    // What one attempt tells the log.
+    private sealed class Notes
+    {
+        public int SkippedAddresses { get; set; }
+
+        public int IgnoredGameLists { get; set; }
+
+        /// <summary>The name of the key or value that is not of the known shape; it counts only for a read with an unknown format.</summary>
+        public string? BadPart { get; set; }
+
+        public string? Exception { get; set; }
+    }
 }

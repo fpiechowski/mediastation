@@ -105,7 +105,8 @@ internal static class MoonlightCatalogFile
 
     /// <summary>
     /// Writes the memory; a failed write leaves the old file and gives <c>warn moonlightCatalogWriteFailed</c> with the type of the exception. A file of
-    /// another schema version first goes to <c>moonlight-catalog.schema-&lt;n&gt;.json</c>; when it cannot go there, nothing is written.
+    /// another schema version first goes to <c>moonlight-catalog.schema-&lt;n&gt;.json</c>, and it stays there also when the write then fails; when it cannot
+    /// go there, nothing is written.
     /// </summary>
     public static bool Save(string path, CatalogMemory memory, ILog log)
     {

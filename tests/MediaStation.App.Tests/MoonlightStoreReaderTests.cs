@@ -52,6 +52,38 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         Assert.Empty(_time.Pauses);
     }
 
+    // The tests write the fixture under the constant of the reader, so only this test holds the real path (AD-29).
+    [Fact]
+    public void The_store_is_the_key_of_moonlight() =>
+        Assert.Equal(@"Software\Moonlight Game Streaming Project\Moonlight", MoonlightStoreReader.KeyPath);
+
+    [Fact]
+    public void Two_computers_come_in_their_order_each_with_its_own_values()
+    {
+        const string Host2 = @"hosts\2";
+        Set("hosts", "size", 2L, RegistryValueKind.QWord);
+        CopyComputer(Host1, Host2);
+        Set(Host2, "uuid", "00000000-0000-4000-8000-000000000002");
+        Set(Host2, "hostname", "TEST-PC-2");
+        Set(Host2, "localaddress", "192.0.2.2");
+        Set(Host2, "remoteaddress", "");
+        Set(Host2, "srvcert", "@ByteArray()");
+        Set(Host2 + @"\apps", "size", 1L, RegistryValueKind.QWord);
+        Set(Host2 + @"\apps\1", "id", 2001, RegistryValueKind.DWord);
+        Set(Host2 + @"\apps\1", "name", "TEST-GAME-7");
+        Set(Host2 + @"\apps\1", "hidden", "false");
+
+        var read = Read();
+
+        Assert.Equal(MoonlightStoreStatus.Ok, read.Status);
+        Assert.Equal([(MoonlightStoreFixture.Uuid, MoonlightStoreFixture.Name, true), ("00000000-0000-4000-8000-000000000002", "TEST-PC-2", false)],
+            read.Computers.Select(computer => (computer.Uuid, computer.Name, computer.Paired)));
+        Assert.Equal(6, read.Computers[0].Games.Count);
+        Assert.Equal([new StoredAddress("192.0.2.2", 47989)], read.Computers[1].Addresses);
+        Assert.Equal([new MoonlightGame(2001, "TEST-GAME-7", false)], read.Computers[1].Games);
+        Assert.Null(read.Computers[1].ServerCertificatePem);
+    }
+
     // R2
     [Fact]
     public void A_size_as_a_dword_gives_the_same_result()
@@ -219,6 +251,7 @@ public sealed class MoonlightStoreReaderTests : IDisposable
 
         Assert.Equal(MoonlightStoreStatus.Ok, read.Status);
         Assert.Empty(Assert.Single(read.Computers).Games);
+        AssertOnlyEntry("moonlightStoreGamesIgnored", "count", 1);
     }
 
     // R10: the two texts are what the code of ticket 3.3 accepts.
@@ -279,6 +312,7 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         Root.DeleteSubKeyTree(MoonlightStoreReader.KeyPath);
 
         AssertUnreadable(MoonlightStoreError.UnknownFormat, Read());
+        AssertOnlyEntry("moonlightStoreUnknownShape", "part", "store");
         using var after = Root.OpenSubKey(MoonlightStoreReader.KeyPath);
         Assert.Null(after);
     }
@@ -308,6 +342,7 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         }
 
         AssertUnreadable(MoonlightStoreError.UnknownFormat, Read());
+        AssertOnlyEntry("moonlightStoreUnknownShape", "part", "size");
     }
 
     // U3
@@ -353,6 +388,7 @@ public sealed class MoonlightStoreReaderTests : IDisposable
 
         AssertUnreadable(MoonlightStoreError.UnknownFormat, Read());
         Assert.Equal([TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(200)], _time.Pauses);
+        AssertOnlyEntry("moonlightStoreUnknownShape", "part", kind == "noKey" ? "computer" : name);
     }
 
     // U4
@@ -391,7 +427,7 @@ public sealed class MoonlightStoreReaderTests : IDisposable
 
         AssertUnreadable(MoonlightStoreError.ReadFailed, Read(closed));
         Assert.Equal(2, _time.Pauses.Count);
-        Assert.Empty(_log.Entries);
+        AssertOnlyEntry("moonlightStoreReadFailed", "reason", nameof(ObjectDisposedException));
     }
 
     // E1
@@ -467,6 +503,16 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         Set("hostsbackup", "size", 0L, RegistryValueKind.QWord);
 
         AssertFixtureComputer(Read());
+    }
+
+    // Moonlight writes the backup before it removes the array, and it can stop there.
+    [Fact]
+    public void A_backup_with_no_size_leaves_the_array()
+    {
+        CopyComputer(Host1, @"hostsbackup\1");
+
+        AssertFixtureComputer(Read());
+        Assert.Empty(_time.Pauses);
     }
 
     // S2
@@ -574,6 +620,15 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         Assert.Equal(_server.Certificate, computer.ServerCertificatePem);
         Assert.Equal(Enumerable.Range(1, 6).Select(n => new MoonlightGame(1000 + n, $"TEST-GAME-{n}", n == 6)), computer.Games);
         Assert.Equal(new StoredClient(_client.Certificate, _client.Key), read.Client);
+    }
+
+    // The entry has one code or count and no value of the store.
+    private void AssertOnlyEntry(string msg, string name, object value)
+    {
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(msg, entry.Msg);
+        Assert.Equal([name], entry.Data!.Keys);
+        Assert.Equal(value, entry.Data[name]);
     }
 
     private static void AssertUnreadable(MoonlightStoreError error, StoreRead read)

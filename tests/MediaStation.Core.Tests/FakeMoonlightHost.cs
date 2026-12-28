@@ -12,13 +12,15 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 internal sealed class FakeMoonlightHost : IDisposable
 {
-    private readonly TcpListener _listener = new(IPAddress.Loopback, 0);
+    private readonly TcpListener _listener;
     private readonly ConcurrentBag<TcpClient> _clients = [];
     private int _connections;
     private volatile bool _disposed;
 
-    public FakeMoonlightHost()
+    /// <param name="address">The loopback address, IPv4 without it.</param>
+    public FakeMoonlightHost(IPAddress? address = null)
     {
+        _listener = new(address ?? IPAddress.Loopback, 0);
         _listener.Start();
         _ = Task.Run(AcceptAsync);
     }
