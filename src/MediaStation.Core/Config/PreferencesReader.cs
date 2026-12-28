@@ -90,8 +90,9 @@ public static partial class PreferencesReader
         var removedProfiles = RemovedProfiles(file, ignored);
         var moonlightProgram = MoonlightProgram(file, ignored);
         var learned = Learned(file, ignored);
+        var pinnedGames = PinnedGames(file, ignored);
         return new PreferencesRead(
-            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles, MoonlightProgram = moonlightProgram, Learned = learned },
+            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles, MoonlightProgram = moonlightProgram, Learned = learned, PinnedGames = pinnedGames },
             ignored,
             null);
     }
@@ -213,9 +214,61 @@ public static partial class PreferencesReader
     [GeneratedRegex(@"^program-[0-9a-f]{8}\z")]
     private static partial Regex ProgramId();
 
+    [GeneratedRegex(@"^game-[0-9a-f]{8}\z")]
+    private static partial Regex GameTileId();
+
+    // The id of a computer goes to the command line of Moonlight without its prefix, so it has no space and no quote.
+    [GeneratedRegex(@"^host-[^\s""]+\z")]
+    private static partial Regex HostTileId();
+
     // The name that App gives an icon in data\images\: the SHA-256 of its bytes (AD-26). No other shape is read, so no path comes out of the file.
     [GeneratedRegex(@"^[0-9a-f]{64}\.png\z")]
     private static partial Regex ImageFile();
+
+    // `pinnedGames: [{ id, hostId, gameId, title }]` (AD-24, AD-29). A bad entry is skipped with the path of its first bad field, never its value. A second
+    // entry with the id or with the game of an accepted one is bad too.
+    private static List<PinnedGame> PinnedGames(JsonObject file, List<string> ignored)
+    {
+        var result = new List<PinnedGame>();
+        if (!file.TryGetPropertyValue("pinnedGames", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonArray list)
+        {
+            ignored.Add("$.pinnedGames");
+            return result;
+        }
+
+        for (var index = 0; index < list.Count; index++)
+        {
+            if (list[index] is not JsonObject entry)
+            {
+                ignored.Add($"$.pinnedGames[{index}]");
+                continue;
+            }
+
+            var id = Text(entry["id"]);
+            var hostId = Text(entry["hostId"]);
+            var gameId = entry["gameId"] is JsonValue number && number.GetValueKind() == JsonValueKind.Number && number.TryGetValue<int>(out var value) ? value : 0;
+            var title = Text(entry["title"]);
+            var bad = id is null || !GameTileId().IsMatch(id) || result.Any(other => other.Id == id) ? "id"
+                : hostId is null || !HostTileId().IsMatch(hostId) ? "hostId"
+                : gameId <= 0 || result.Any(other => other.HostId == hostId && other.GameId == gameId) ? "gameId"
+                : string.IsNullOrWhiteSpace(title) ? "title"
+                : null;
+            if (bad is not null)
+            {
+                ignored.Add($"$.pinnedGames[{index}].{bad}");
+                continue;
+            }
+
+            result.Add(new PinnedGame(id!, hostId!, gameId, title!));
+        }
+
+        return result;
+    }
 
     // A bad element is skipped with its place only, never its value (AD-25). A repeated name counts once.
     private static List<string> RemovedProfiles(JsonObject file, List<string> ignored)

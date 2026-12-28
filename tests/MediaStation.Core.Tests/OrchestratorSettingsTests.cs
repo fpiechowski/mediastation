@@ -104,6 +104,9 @@ public class OrchestratorSettingsTests
 
             // Ticket 3.2: a computer is no app, but it has a tile and a kind of its own.
             Computers = [new MoonlightComputer("host-00000000-0000-4000-8000-000000000001", "TEST-PC-1", true, [])],
+
+            // Ticket 3.9: a pinned game is no app either.
+            Preferences = Config().Preferences with { PinnedGames = [new PinnedGame("game-0a1b2c3d", "host-00000000-0000-4000-8000-000000000001", 1, "TEST-GAME-1")] },
         };
         var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), windowsLanguage: "en-US");
 
@@ -700,6 +703,8 @@ public class OrchestratorSettingsTests
             new SetProgram("plex", "k"),
             new SetMoonlightProgram("k"),
             new ResetRemote(),
+            new PinGame("host-00000000-0000-4000-8000-000000000001", 1),
+            new UnpinGame("game-0a1b2c3d"),
         };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));

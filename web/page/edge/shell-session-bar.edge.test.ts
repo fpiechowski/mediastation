@@ -16,7 +16,7 @@ import { SCALES, app, evaluate, host, open, press, sentOf, settle, snapshot, tex
 const SHOTS_DIR = fileURLToPath(new URL('../../../artifacts/l3-session-bar/', import.meta.url));
 const HOST = 'host-00000000-0000-4000-8000-000000000001';
 const LONG_TITLE = 'TEST-GAME-1 with a very long title that does not fit on the line of the session bar of a computer, neither on the first line nor on the smaller second line under the message';
-const GAMES = Array.from({ length: 14 }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
+const GAMES = Array.from({ length: 14 }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null, pinnedAppId: null }));
 const BAR_FOCUS = '.session-bar .computer__button--focused';
 
 interface BarState {

@@ -55,22 +55,25 @@ function Message({ language, bar }: { language: Language; bar: Bar }) {
 }
 
 /**
- * The place of the session bar above the grid (`session-bar` of DESIGN.md): an empty strip without a bar, so the grid never moves. It scrolls
- * away with the grid.
+ * The place of the session bar above the grid (`session-bar` of DESIGN.md): without a bar it holds the hint about pinning or stays empty, so the
+ * grid never moves. It scrolls away with the grid.
  */
 export function SessionBar({
   language,
   bar,
   focused,
+  hint = null,
   onClick,
 }: {
   language: Language;
   bar: Bar | null;
   focused: BarButton | null;
+  hint?: string | null;
   onClick: (button: BarButton) => void;
 }) {
   return (
     <div className="session-slot">
+      {bar === null && hint !== null && <p className="session-hint">{hint}</p>}
       {bar !== null && (
         <div className="session-bar">
           <span className="material-symbols session-bar__icon" aria-hidden="true">

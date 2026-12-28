@@ -473,6 +473,33 @@ body {
   color: var(--tile-mark);
 }
 
+/* components.pinned-tile: the cover on the left, the title on the right (mockup key-moonlight-game.html, screen 2). */
+.tile--pinned .tile__card {
+  justify-content: flex-start;
+  gap: 32px;
+}
+
+.tile__cover {
+  width: 230px;
+  height: 306px;
+  flex: none;
+  object-fit: cover;
+}
+
+.tile__pinned-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 5;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding-right: 24px;
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--tile-mark);
+}
+
 /* components.host-tile-off: a computer that does not answer. */
 .tile--off .tile__card {
   background: var(--surface-dim);
@@ -712,6 +739,19 @@ body {
 
 .appmenu__item .material-symbols {
   font-size: 24px;
+}
+
+/* The menu of a cover (mockup of the computer screen): over the focused cover, inside the title-safe area. */
+.appmenu--cover {
+  top: calc(
+    var(--apps-top) + var(--cover-row, 0) * (var(--cover-height) + 14px + var(--row-sub-line) + var(--cover-row-gap)) + var(--grid-offset, 0px) +
+      80px
+  );
+  left: clamp(
+    var(--gutter),
+    calc(var(--gutter) + var(--cover-column, 0) * (var(--cover-width) + var(--tile-gap)) - 100px),
+    calc(100% - var(--gutter) - 440px)
+  );
 }
 
 /* focus-pill: pozycja w fokusie = odwrócona pigułka. */
@@ -1453,6 +1493,18 @@ body {
   display: flex;
   gap: var(--space-3);
   list-style: none;
+}
+
+/* The hint about pinning, in the empty place of the session bar. */
+.session-hint {
+  height: 96px;
+  display: flex;
+  align-items: center;
+  font-size: 26px;
+  line-height: 1.3;
+  color: var(--text-2);
+  transform: translateY(var(--grid-offset, 0px));
+  transition: transform var(--focus-duration) ease-out;
 }
 
 /* The chip "Uruchamiam…" on a cover. */

@@ -117,4 +117,38 @@ public class ShellSnapshotFactoryTests
         Assert.Equal(Rows(next), Rows(first));
         Assert.Equal(missing, first.Count(app => app.UnavailableReason == UnavailableReason.MoonlightMissing));
     }
+
+    [Theory]
+    [InlineData(MoonlightProgramState.Found, UnavailableReason.HostMissing)]
+    [InlineData(MoonlightProgramState.Missing, UnavailableReason.MoonlightMissing)]
+    public void The_first_snapshot_has_each_pinned_game_in_its_place(MoonlightProgramState program, UnavailableReason ofTheLostOne)
+    {
+        const string host = "host-00000000-0000-4000-8000-000000000001";
+        var apps = new AppsConfig([new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222)]);
+        var preferences = Preferences.NewInstall with
+        {
+            PinnedGames =
+            [
+                new PinnedGame("game-0000000a", host, 1, "TEST-GAME-1"),
+                new PinnedGame("game-0000000b", "host-00000000-0000-4000-8000-000000000002", 2, "TEST-GAME-2"),
+            ],
+            Order = new Dictionary<AppCategory, IReadOnlyList<string>> { [AppCategory.Game] = ["game-0000000b", host, "game-0000000a"] },
+        };
+        var config = new LoadedConfig(apps, new InputConfig([], []), new Settings())
+        {
+            Preferences = preferences,
+            MoonlightSeen = true,
+            Computers = [new MoonlightComputer(host, "TEST-PC-1", true, [new MoonlightGame(1, "TEST-GAME-1")])],
+            MoonlightProgram = new MoonlightProgramRead(0, program, null, null),
+        };
+
+        var first = ShellSnapshotFactory.FromConfig(new ConfigResult(config, []), rev: 0).Apps;
+        var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), moonlightCatalog: true, moonlightProgram: true);
+        var next = orchestrator.Handle(new OrchestratorStarted()).Snapshot!.Apps;
+
+        static AppSnapshot[] Games(IReadOnlyList<AppSnapshot> rows) => [.. rows.Where(app => app.Category == AppCategory.Game)];
+        Assert.Equal(["game-0000000b", host, "game-0000000a"], Games(first).Select(app => app.AppId));
+        Assert.Equal(Games(next).Select(app => (app.AppId, app.State, app.UnavailableReason)), Games(first).Select(app => (app.AppId, app.State, app.UnavailableReason)));
+        Assert.Equal(ofTheLostOne, Games(first)[0].UnavailableReason);
+    }
 }

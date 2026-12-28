@@ -43,7 +43,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: { host: 'icons', file: 'netflix.png' }, type: 'web', contentTitle: null, unavailableReason: null, computer: null };
+    const app = { appId: 'netflix', category: 'video', state: 'notRunning', title: 'Netflix', icon: { host: 'icons', file: 'netflix.png' }, type: 'web', contentTitle: null, unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -129,7 +129,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null, computer: null };
+    const app = { appId: 'netflix', category: 'video', state: 'background', title: 'Netflix', icon: null, type: 'web', contentTitle: 'X', unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -151,7 +151,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing', computer: null };
+    const app = { appId: 'netflix', category: 'video', state: 'unavailable', title: 'Netflix', icon: null, type: 'web', contentTitle: null, unavailableReason: 'edgeMissing', computer: null, otherGameTitle: null, pinnedGame: null };
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
@@ -165,7 +165,7 @@ describe('bridge', () => {
 
     const { unavailableReason: _reason, ...withoutReason } = app;
     emit(snapshot([withoutReason], 4));
-    emit(snapshot([{ ...app, unavailableReason: 'hostMissing' }], 5));
+    emit(snapshot([{ ...app, unavailableReason: 'gameMissing' }], 5));
     emit(snapshot([{ ...app, unavailableReason: 'toString' }], 6));
     emit(snapshot([{ ...app, unavailableReason: 1 }], 7));
     expect(onSnapshot).toHaveBeenCalledTimes(3);
@@ -524,7 +524,7 @@ describe('the computers of Moonlight in a snapshot (AD-29)', () => {
     v: 1,
     type: 'snapshot',
     payload: {
-      rev, screen: 'placeholder', configErrors: [], apps: [{ ...tile, computer }], focusRequest: null, shellOsk: false,
+      rev, screen: 'placeholder', configErrors: [], apps: [{ ...tile, computer, otherGameTitle: null, pinnedGame: null }], focusRequest: null, shellOsk: false,
       update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', configRecovery: null, ...root,
     },
   });
@@ -602,7 +602,7 @@ describe('learning (AD-28)', () => {
 });
 
 describe('the computers of Moonlight and their games (AD-29)', () => {
-  const game = { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' } };
+  const game = { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' }, pinnedAppId: null };
   const computer = { hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [game, { ...game, gameId: 2, cover: null }] };
   const moonlight = (rev: number, part: object = {}, payload: object = {}) => ({
     v: 1,
@@ -636,6 +636,8 @@ describe('the computers of Moonlight and their games (AD-29)', () => {
     ['an unknown list state', { listState: 'old' }],
     ['a computer without games', { games: undefined }],
     ['a computer without a name', { name: undefined }],
+    ['a game without its pinnedAppId member', { games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }],
+    ['a pinnedAppId of another type', { games: [{ ...game, pinnedAppId: 5 }] }],
   ])('drops a message with %s and logs no name', (_, part) => {
     const { emit, onMoonlight, warn } = connect();
 
@@ -779,5 +781,51 @@ describe('the game session (AD-30)', () => {
     expect(onMoonlight).toHaveBeenCalledOnce();
     expect(onGameResult).toHaveBeenCalledTimes(2);
     expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
+});
+
+describe('the tile of a pinned game in a snapshot (E03-REQ-18)', () => {
+  const pinnedGame = { hostId: 'host-1', gameId: 1, computer: 'on', running: false, gameEnded: false };
+  const tile = { appId: 'game-0000000a', category: 'game', state: 'notRunning', title: 'TEST-GAME-1', icon: null, type: 'moonlight', contentTitle: null, unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame };
+  const snapshot = (app: object, rev: number) => ({
+    v: 1,
+    type: 'snapshot',
+    payload: { rev, screen: 'placeholder', configErrors: [], apps: [app], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: '', computersUnreadable: false, configRecovery: null },
+  });
+
+  it('takes the members of a pinned game and drops a tile with a broken or missing one', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+
+    emit(snapshot(tile, 1));
+    emit(snapshot({ ...tile, otherGameTitle: 'TEST-GAME-2', state: 'failed' }, 2));
+    emit(snapshot({ ...tile, pinnedGame: null }, 3));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
+
+    const bad = [
+      { ...tile, pinnedGame: undefined },
+      { ...tile, otherGameTitle: undefined },
+      { ...tile, otherGameTitle: 5 },
+      { ...tile, pinnedGame: {} },
+      { ...tile, pinnedGame: { ...pinnedGame, computer: 'asleep' } },
+      { ...tile, pinnedGame: { ...pinnedGame, running: undefined } },
+      { ...tile, pinnedGame: { ...pinnedGame, gameId: '1' } },
+    ];
+    bad.forEach((app, index) => emit(snapshot(app, index + 4)));
+    expect(onSnapshot).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends launchGame from a tile with its appId, and without one from the computer screen', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'launchGame', requestId: 'g1', hostId: 'host-1', gameId: 1, appId: 'game-0000000a' });
+    sendFocusIntent({ type: 'launchGame', requestId: 'g2', hostId: 'host-1', gameId: 1 });
+
+    expect(postMessage.mock.calls.map(([envelope]) => envelope.payload)).toEqual([
+      { requestId: 'g1', hostId: 'host-1', gameId: 1, appId: 'game-0000000a' },
+      { requestId: 'g2', hostId: 'host-1', gameId: 1 },
+    ]);
   });
 });

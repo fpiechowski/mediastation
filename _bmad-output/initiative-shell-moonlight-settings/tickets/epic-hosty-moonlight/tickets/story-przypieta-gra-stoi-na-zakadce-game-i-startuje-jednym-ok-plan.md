@@ -3,23 +3,44 @@ title: 'Przypięta gra stoi na zakładce Game i startuje jednym OK'
 type: feature
 ticket: '9'
 created: '2026-12-28'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '277e468210617dc310c993292571dfc637e4e292'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: []
+deferred:
+  - summary: |-
+      Puste stany widoku „Gra z Moonlight” mówią o przyciskach, których widok nie ma („Sprawdź ponownie”, „Otwórz Moonlight”).
+    evidence: |-
+      `GameList` bierze teksty ekranu komputera bez jego przycisków; lista pojawia się sama po rundzie odpytań.
+    location: |-
+      web/shell/src/SettingsScreen.tsx (GameList)
+    severity: low
+  - summary: |-
+      Tabela komunikatów AD-26 nie ma pola `launchGame.appId`.
+    evidence: |-
+      Kontrakt i Core mają opcjonalne `appId`; wiersz tabeli w architekturze nadal go nie wymienia.
+    location: |-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-26)
+    severity: low
+  - summary: |-
+      DW-NEW-3.9-1: kafelki aplikacji MVP pokazują polskie teksty stanów także przy języku `en`.
+    evidence: |-
+      `tileStatus` i `MENU_ITEMS` mają teksty na sztywno po polsku; stan sprzed tego biletu.
+    location: |-
+      web/shell/src/tileView.ts, web/shell/src/focus.ts (MENU_ITEMS)
+    severity: medium
 ---
 
 <intent-contract>
@@ -104,22 +125,22 @@ Shell (`web/shell/src/`):
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `PinnedGame(Id, HostId, GameId, Title)`, listę `PinnedGames`, odczyt i zmianę `PinnedGamePreference` z kolejnością zakładki; `Remove` usuwa też wpis z `pinnedGames`; `OwnWebsitePreference` dostaje kolejność zakładki -- zapis przypięcia i DW-619
-- [ ] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs`, `ShellMoonlight.cs`, `GameMessages.cs` -- dodaj pola i wartości z „Kontrakt” w Design Notes -- jedno źródło typów dla Shell
-- [ ] `src/MediaStation.Core/Config/TileLayout.cs`, `ShellSnapshotFactory.cs` -- ustaw przypięte gry po komputerach i daj je w pierwszym snapshocie -- bez mignięcia przy starcie
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (nowy) -- umieść tu `OnPinGame`, `OnUnpinGame`, stan kafelka, kafelek snapshotu, wiersz ustawień i rozłączenie po odpięciu -- jedno miejsce reguł przypiętej gry
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Moonlight.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.TextField.cs` -- podłącz trzeci rodzaj kafelka: `Tiles()`, ukrycie, kolejność, nazwa, `pinnedAppId` gier, warunek i adresaci rundy; `OnAddWebsite` zapisuje kolejność -- E03-REQ-17, E03-REQ-18
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- zapamiętaj kafelek startu, użyj go w `Finish` i `ReturnIdOf`, uogólnij `HideAfterSession` na kafelek gry, dodaj gry widocznych przypięć do `GamesToAdopt`, weź tytuł z przypięcia, gdy lista go nie ma -- powrót i adopcja
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z „Teksty” w Design Notes -- E03-REQ-23
-- [ ] `tests/MediaStation.Core.Tests/PinnedGamesPreferencesTests.cs`, `OrchestratorPinnedGameTests.cs` (nowe), `ShellSnapshotFactoryTests.cs`, `ShellSnapshotContractTests.cs`, `CoreMessageContractTests.cs`, `OrchestratorAddWebsiteTests.cs` -- pokryj każdy wiersz matrycy po stronie Core, `otherGameTitle` (inna gra, ta sama, brak gry, `lost`, druga przypięta gra), powrót fokusu, adopcję przy ukrytym komputerze i jawne `null` -- dowód Core
-- [ ] `web/shell/src/bridge.ts`, `bridge.test.ts` -- sprawdzaj nowe pola -- granica kontraktu
-- [ ] `web/shell/src/pinnedGame.ts` (nowy), `focus.ts`, `AppMenu.tsx`, `Placeholder.tsx`, `Tile.tsx`, `tileView.ts`, `tokens.css` -- pozycje menu z tabeli, OK według stanu, prośby i dialogi ekranu głównego, linia błędu, układ `pinned-tile` -- E03-REQ-18
-- [ ] `web/shell/src/computerNav.ts`, `ComputerScreen.tsx`, `SessionBar.tsx` -- menu okładki pod długim OK i podpowiedź w pustym `session-slot` przy siatce -- E03-REQ-17
-- [ ] `web/shell/src/settingsNav.ts`, `SettingsScreen.tsx` -- wiersz „Gra z Moonlight”, widoki `gameComputers` i `games`, wiersz „Odepnij” na stronie kafelka, tekst ukrycia gry -- E03-REQ-17
-- [ ] `web/shell/src/pinnedGame.test.ts` (nowy), `focus.test.ts`, `computerNav.test.ts`, `settingsNav.test.ts`, `tileView.test.ts`, `Tile.test.tsx` -- pokryj wiersze matrycy po stronie Shell -- dowód reduktorów
-- [ ] `web/page/edge/shell-pinned-games.edge.test.ts` (nowy) -- przypadki L3 z listy AC, w `pl` i `en` -- dowód ekranu
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.9, <data> (auto)]` przy zbudowanych punktach AD-24, AD-26, AD-29 i AD-30; nie zmieniaj reguł -- ślad w AD
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij wpis DW-619 z krótkim dowodem, w formie innych zamkniętych wpisów -- wpis należy do 3.9
+- [x] `src/MediaStation.Core/Config/Preferences.cs`, `PreferencesReader.cs`, `SettingsReducer.cs` -- dodaj `PinnedGame(Id, HostId, GameId, Title)`, listę `PinnedGames`, odczyt i zmianę `PinnedGamePreference` z kolejnością zakładki; `Remove` usuwa też wpis z `pinnedGames`; `OwnWebsitePreference` dostaje kolejność zakładki -- zapis przypięcia i DW-619
+- [x] `src/MediaStation.Core/Contracts/ShellSnapshot.cs`, `ShellSettings.cs`, `ShellMoonlight.cs`, `GameMessages.cs` -- dodaj pola i wartości z „Kontrakt” w Design Notes -- jedno źródło typów dla Shell
+- [x] `src/MediaStation.Core/Config/TileLayout.cs`, `ShellSnapshotFactory.cs` -- ustaw przypięte gry po komputerach i daj je w pierwszym snapshocie -- bez mignięcia przy starcie
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (nowy) -- umieść tu `OnPinGame`, `OnUnpinGame`, stan kafelka, kafelek snapshotu, wiersz ustawień i rozłączenie po odpięciu -- jedno miejsce reguł przypiętej gry
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.cs`, `Orchestrator.Moonlight.cs`, `Orchestrator.Settings.cs`, `Orchestrator.Preferences.cs`, `Orchestrator.TextField.cs` -- podłącz trzeci rodzaj kafelka: `Tiles()`, ukrycie, kolejność, nazwa, `pinnedAppId` gier, warunek i adresaci rundy; `OnAddWebsite` zapisuje kolejność -- E03-REQ-17, E03-REQ-18
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- zapamiętaj kafelek startu, użyj go w `Finish` i `ReturnIdOf`, uogólnij `HideAfterSession` na kafelek gry, dodaj gry widocznych przypięć do `GamesToAdopt`, weź tytuł z przypięcia, gdy lista go nie ma -- powrót i adopcja
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z „Teksty” w Design Notes -- E03-REQ-23
+- [x] `tests/MediaStation.Core.Tests/PinnedGamesPreferencesTests.cs`, `OrchestratorPinnedGameTests.cs` (nowe), `ShellSnapshotFactoryTests.cs`, `ShellSnapshotContractTests.cs`, `CoreMessageContractTests.cs`, `OrchestratorAddWebsiteTests.cs` -- pokryj każdy wiersz matrycy po stronie Core, `otherGameTitle` (inna gra, ta sama, brak gry, `lost`, druga przypięta gra), powrót fokusu, adopcję przy ukrytym komputerze i jawne `null` -- dowód Core
+- [x] `web/shell/src/bridge.ts`, `bridge.test.ts` -- sprawdzaj nowe pola -- granica kontraktu
+- [x] `web/shell/src/pinnedGame.ts` (nowy), `focus.ts`, `AppMenu.tsx`, `Placeholder.tsx`, `Tile.tsx`, `tileView.ts`, `tokens.css` -- pozycje menu z tabeli, OK według stanu, prośby i dialogi ekranu głównego, linia błędu, układ `pinned-tile` -- E03-REQ-18
+- [x] `web/shell/src/computerNav.ts`, `ComputerScreen.tsx`, `SessionBar.tsx` -- menu okładki pod długim OK i podpowiedź w pustym `session-slot` przy siatce -- E03-REQ-17
+- [x] `web/shell/src/settingsNav.ts`, `SettingsScreen.tsx` -- wiersz „Gra z Moonlight”, widoki `gameComputers` i `games`, wiersz „Odepnij” na stronie kafelka, tekst ukrycia gry -- E03-REQ-17
+- [x] `web/shell/src/pinnedGame.test.ts` (nowy), `focus.test.ts`, `computerNav.test.ts`, `settingsNav.test.ts`, `tileView.test.ts`, `Tile.test.tsx` -- pokryj wiersze matrycy po stronie Shell -- dowód reduktorów
+- [x] `web/page/edge/shell-pinned-games.edge.test.ts` (nowy) -- przypadki L3 z listy AC, w `pl` i `en` -- dowód ekranu
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.9, <data> (auto)]` przy zbudowanych punktach AD-24, AD-26, AD-29 i AD-30; nie zmieniaj reguł -- ślad w AD
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij wpis DW-619 z krótkim dowodem, w formie innych zamkniętych wpisów -- wpis należy do 3.9
 
 **Acceptance Criteria:**
 - E03-REQ-17: WHEN użytkownik przytrzyma OK na okładce, ekran komputera shall pokazać menu „Uruchom” (fokus) i „Przypnij do zakładki Game”, a dla przypiętej gry „Odepnij”.
@@ -145,9 +166,77 @@ Shell (`web/shell/src/`):
 
 ## Implementation Notes
 
+Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28. Decyzje są `(auto)`.
+
+- Core publikuje kafelki przypiętych gier w jednym miejscu: na końcu kroku porównuje je z ostatnio wysłanymi (`_publishedPins`). Zmiana sesji, okładki albo działającej gry nie wymaga osobnego wywołania.
+- Kafelek bez komputera w katalogu (`hostMissing`, `moonlightMissing`) ma `pinnedGame.computer = checking`.
+- Ekran główny trzyma pierwszą prośbę o start do jej wyniku. Drugie OK przed wynikiem nie zmienia `requestId`, więc wynik pierwszego startu liczy się.
+- Teksty stanów przypiętej gry są w słownikach `pl` i `en`. Kafelki aplikacji MVP nadal mają polskie teksty w kodzie Shella; ten bilet ich nie zmienia.
+- Nowy klucz `settings.add.moonlightGame` daje w `en` „Game from Moonlight”; wiersz strony kafelka używa tego samego tekstu.
+- Odstępstwo od listy plików w Tasks: testy Orchestratora są w `OrchestratorGameSessionTests.Pinned.cs` (klasa częściowa, wspólny harness sesji), nie w `OrchestratorPinnedGameTests.cs`. Kafelek z `ShellSnapshotFactory` sprawdza `ShellSnapshotFactoryTests.cs` (dodane po review). `TileLayout.cs` nie wymagał zmiany.
+- Dwa teksty nie mają wzoru w UX: „Uruchom ponownie” / „Start again” z menu przypiętej gry oraz „Dodaj komputer w sekcji Moonlight.”.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+
+Cztery soczewki na ALDER. Pierwsze uruchomienie zatrzymał limit użycia; wszystkie cztery wznowiono i dokończyły. Numery: BH = blind hunter, IA = intent alignment, VG = verification gap, EC = edge case hunter.
+
+- verdicts: 51 findings — high 0, medium 20, low 23, false 8, maybe-false 0
+- findings:
+  - `[low]` `[reject]` BH1 „Zakończ i uruchom nową” kończy grę dla przypiętej gry, której nie ma na liście — użytkownik potwierdza koniec w dialogu, a intencja każe startować z tytułem z przypięcia; „poprawka” dałaby opcję bez skutku. Zachowanie ma teraz test.
+  - `[medium]` `[patch]` BH2 OK na widoku gier przypina grę, której przestarzały Moonlight nie pokazuje — `gamesStep` nie sprawdzał `outdated`.
+  - `[medium]` `[patch]` BH3 nowa pierwsza gra albo komputer przejmuje fokus bez blokady 500 ms — `gameId`/`gameHost` `null` znaczyło „pierwszy”; teraz fokus zostaje przy tej samej pozycji.
+  - `[medium]` `[patch]` BH4 start w trakcie „Rozłącz” traci odpowiedź — Shell trzymał prośbę o rozłączenie, a Core przyjmuje taki start.
+  - `[false]` `[reject]` BH5 nieudany zapis z menu nie pokazuje nic — tak każe AD-26 („Miejsce wyniku”) i Design Notes.
+  - `[false]` `[reject]` BH6 linia błędu zostaje po ustaniu przyczyny — Design Notes: linia stoi do następnego OK na kafelku.
+  - `[medium]` `[patch]` BH7 spóźniony dialog konfliktu: dwa fokusy i dialog dla niedostępnego kafelka — nagłówek i zakładki rysowały fokus pod dialogiem, a `followHome` nie zamykał dialogu `unavailable`.
+  - `[low]` `[patch]` BH8 Home przy ukrytym komputerze nie wskazuje przypiętej gry dla gry z ekranu albo adoptowanej — AD-26 każe wskazać kafelek komputera albo przypiętej gry.
+  - `[low]` `[defer]` BH9 puste stany w „Gra z Moonlight” mówią o przyciskach, których widok nie ma — lista pojawia się sama po rundzie, nowe teksty wymagają UX.
+  - `[low]` `[reject]` BH10 brak sprawdzenia układu nowych widoków ustawień w L3 — E03-REQ-23 mówi o kafelku i menu; widoki mają teraz testy renderu.
+  - `[low]` `[patch]` BH11 testy omijają ścieżki błędów z tej listy — testy dodane razem z poprawkami.
+  - `[false]` `[reject]` BH12 plan ma `in-review` i `ready-for-dev` naraz — stan w trakcie kroku; finalizacja go wyrównuje.
+  - `[medium]` `[patch]` IA1 dialog otwarty po czasie daje dwa fokusy — ta sama przyczyna co BH7.
+  - `[false]` `[reject]` IA2 Shell porównuje gry w `homeDialogChoice` — wybiera tylko `appId` powrotu; stan i `gameEnded` liczy Core, a Core i tak sprawdza `appId`.
+  - `[low]` `[defer]` IA3 tabela komunikatów AD-26 nie ma `launchGame.appId` — zmiana architektury, do decyzji Leada (w handoffie pod Open).
+  - `[false]` `[reject]` IA4 `addWebsite` zapisuje kolejność zakładki — to zaplanowane DW-619.
+  - `[low]` `[reject]` IA5 L3 nie przechodzi od OK do Intentu — Intenty pokrywają testy reduktorów, `bridge` i `App`.
+  - `[medium]` `[patch]` IA6 widoki „Gra z Moonlight” prawie bez testów renderu — dodane (razem z VG16–VG18).
+  - `[low]` `[patch]` IA7 brak asercji dla okładki, która się nie wczytała — asercja w teście Edge.
+  - `[false]` `[reject]` IA8 nieudany zapis z menu nie pokazuje nic — jak BH5.
+  - `[false]` `[reject]` IA9 drugi `pinGame` w trakcie zapisu dostaje sam odpowiedź — tak każe wiersz matrycy.
+  - `[low]` `[patch]` IA10 fixture testu Edge ma tytuł spoza wzoru `TEST-GAME-<n>` — zmieniony.
+  - `[medium]` `[patch]` VG1 pierwszy snapshot (`ShellSnapshotFactory`) bez testu z przypięciem — test dodany, notatka w Implementation Notes poprawiona.
+  - `[medium]` `[patch]` VG2 kolejność zakładki nowej strony nie jest sprawdzana — asercja na dokładne identyfikatory.
+  - `[low]` `[patch]` VG3 brak testu: odpięcie innej gry nie rozłącza — test dodany.
+  - `[low]` `[patch]` VG4 brak testu: ukrycie kafelka przy czekającym starcie — test dodany.
+  - `[low]` `[patch]` VG5 brak testu: start w trakcie ukrywania — test dodany.
+  - `[low]` `[patch]` VG6 brak testu: odpięcie w trakcie ukrywania — test dodany.
+  - `[medium]` `[patch]` VG7 brak testu `FromAppId` z kafelka — test dodany.
+  - `[low]` `[patch]` VG8 brak testu powrotu do okna z kafelka — test dodany.
+  - `[low]` `[patch]` VG9 brak testu `stopping` — test dodany.
+  - `[low]` `[patch]` VG10 brak testu ponownego pytania wszystkich komputerów — test dodany.
+  - `[low]` `[patch]` VG11 brak testu adopcji gry spoza listy — test dodany.
+  - `[low]` `[patch]` VG12 brak testu „Zakończ i uruchom nową” dla gry spoza listy — test dodany.
+  - `[low]` `[patch]` VG13 brak testu `pinnedAppId` ukrytego kafelka — asercja dodana.
+  - `[medium]` `[patch]` VG14 zegar w `App.tsx` dla `applySnapshot` bez testu — test w `App.test.tsx`.
+  - `[medium]` `[patch]` VG15 linia błędu pod kafelkiem nie jest renderowana w teście — test w `Placeholder.test.tsx`.
+  - `[medium]` `[patch]` VG16 powód nieaktywnego wiersza bez testu renderu — test dodany.
+  - `[medium]` `[patch]` VG17 strona kafelka przypiętej gry bez testu renderu — test dodany.
+  - `[medium]` `[patch]` VG18 listy komputerów i gier bez testu renderu — test dodany.
+  - `[low]` `[patch]` VG19 klik na grze bez testu — test dodany.
+  - `[medium]` `[patch]` EC1 OK po samoczynnym zamknięciu dialogu uruchamia grę — `applyPinnedOk` nie czytał `blockedUntil`.
+  - `[medium]` `[patch]` EC2 start w trakcie rozłączenia traci odpowiedź — jak BH4.
+  - `[low]` `[patch]` EC3 ukrycie komputera i przypięcia tego samego klienta gubi pierwsze — drugi zapis idzie od razu.
+  - `[medium]` `[patch]` EC4 koniec gry na innym komputerze zostawia klienta odpiętej gry — warunek dotyczy tylko końca na komputerze tej gry.
+  - `[low]` `[patch]` EC5 zatwierdzenie nazwy po zniknięciu przypięcia rzuca wyjątek — `TryGetValue`.
+  - `[medium]` `[patch]` EC6 dialog konfliktu nad otwartym menu okładki — menu się zamyka.
+  - `[medium]` `[patch]` EC7 dwa fokusy pod spóźnionym dialogiem — jak BH7.
+  - `[medium]` `[patch]` EC8 OK przy przestarzałym Moonlight przypina niewidoczną grę — jak BH2.
+  - `[false]` `[reject]` EC9 nieczytelny magazyn Moonlight daje `hostMissing` — komputera nie ma w katalogu, więc spec każe ten powód.
+  - `[low]` `[patch]` EC10 adopcja gry z pustym tytułem na liście bierze pusty tytuł zamiast tytułu z przypięcia — `StartTitle`.
 
 ## Design Notes
 
@@ -218,9 +307,77 @@ Pełny gate biegnie dopiero przy scaleniu biletu.
 - E03-REQ-17, UM760: „Odepnij” dla gry w tle; gra działa dalej na komputerze -- not-applicable, powód `live checks off`
 - E03-REQ-23, UM760: kafelek z prawdziwą okładką jest ostry na telewizorze -- not-applicable, powód `live checks off`
 
+**Uruchomione w etapie dev (ALDER, 2026-12-28).** Każda komenda biegła na HEAD `277e4682` ze zmianami jeszcze niezacommitowanymi. Logi: `%TEMP%\mediastation-briefs\3.9-dev-<nazwa>.log`.
+
+| Log | Komenda | Kod | Wynik |
+|---|---|---|---|
+| — | `git merge-base --is-ancestor 3c4789d6 HEAD` | 0 | baza jest przodkiem |
+| — | `dotnet build src/MediaStation.Core -p:SkipWebBuild=true` | 0 | 0 ostrzeżeń |
+| — | `dotnet build tests/MediaStation.Core.Tests -p:SkipWebBuild=true` | 1, potem 0 | błąd kompilacji testu, poprawiony |
+| `contracts-1`, `contracts-2` | `npm run contracts` | 0 | |
+| `typecheck-1` | `npm run typecheck` | 2, potem 0 | błędy typów, poprawione |
+| — | `npx vitest run shell/src` i pojedynczy plik (bez mutexu, odstępstwo od briefu) | 0 | 804 i 40 zielonych |
+| `test-1` | `npm test` | 1 | 7 czerwonych z 3080 (lista niżej) |
+| `test-2`, `test-3` | `npm run typecheck && npm test` | 2 | błędy typów, testy nie ruszyły |
+| `test-4` | `npm run typecheck && npm test` | 0 | 3145 zielonych |
+| `test-5` | `dotnet test` `OrchestratorGameSessionTests` | 2 | 3 czerwone |
+| `test-6` | jak `test-5` | 0 | 166 zielonych |
+| `test-7` | `dotnet test tests/MediaStation.Core.Tests --filter "Category!=Desktop"` | 2 | 16 czerwonych |
+| `test-8` | jak `test-7` | 1 | błąd kompilacji testu |
+| `test-9` | jak `test-7` | 0 | 8473 zielonych |
+| `test-10` | jak `test-5` | 0 | 167 zielonych |
+| `test-11` | `npm run build:shell && npx vitest run --config vitest.edge.config.ts page/edge/shell-pinned-games` | 1 | 4 czerwone |
+| `test-12`, `test-13` | sam krok `vitest` z `test-11` | 1 | po 2 czerwone |
+| `test-14` | sam krok `vitest` z `test-11` | 0 | 4 zielone, 62 zrzuty w `artifacts/l3-pinned/` |
+| `test-15` | `dotnet test --filter "Category!=Desktop"` | 0 | 9252 zielonych |
+| `test-16` | jak `test-5`, po 3 nowych testach | 0 | 170 zielonych |
+| `test-17` | `npm run contracts; if ...` | 1 | zła składnia dla `cmd`, testy nie ruszyły |
+| `test-18` | `npm run contracts && npm run typecheck && npm test` | 0 | 3145 zielonych |
+| `test-19` | `npm run build:shell && npm run test:edge` | 0 | 212 zielonych, w tym 4 z `shell-pinned-games` |
+| — | `git diff --stat 277e4682 -- src/MediaStation.App` | 0 | brak zmian |
+| `test-20` | `dotnet test tests/MediaStation.Core.Tests` (`OrchestratorGameSessionTests`, `ShellSnapshotFactoryTests`, `OrchestratorAddWebsiteTests`), po review | 2 | 1 czerwony z 236 |
+| `test-21` | jak `test-20` | 0 | 236 zielonych |
+| `test-22` | `npm run contracts && npm run typecheck && npm test`, po review | 0 | 3160 zielonych |
+| `test-23` | `npm run build:shell && npm run test:edge`, po review | 1 | 1 czerwony z 212 (przyczyna poza kodem) |
+| `test-24` | `npm run test:edge`, jedno powtórzenie | 0 | 212 zielonych |
+| `test-25` | `dotnet test --filter "Category!=Desktop"`, po review | 0 | 9269 zielonych |
+
+Czerwone testy po kolei. Wszystkie wynikały ze zmian tego biletu (kod, test albo stary oczekiwany kontrakt) i są zielone w późniejszym przebiegu.
+
+- `test-1`: `ComputerScreen` „keeps the empty place of the bar without a session”; `Placeholder` „draws the same HTML for each tab, but for the text of an empty tab”; `SettingsScreen` „offers "Windows app" and "Website" on the subpage of a new tile, with one focus”; `bridge` „accepts a snapshot with a known unavailableReason or null…” i „takes a computer or null…”; `focus` „snapshot z shellOsk zamyka menu i nie rusza reszty fokusu…”; `settingsNav` „the subpage of a new tile starts on "Windows app"…”.
+- `test-5`: `A_new_name_shows_at_once_and_an_empty_one_gives_the_clean_title_of_the_game`, `A_pin_writes_once_and_the_tile_then_stands_last_on_the_Game_tab`, `Without_the_computer_or_without_Moonlight_the_tile_says_why`.
+- `test-7`: `CoreMessageContractTests.The_messages_of_the_screen_of_a_computer_have_their_envelopes`; `MoonlightHomeRegressionTests.The_home_screen_of_a_home_without_computers_is_the_same_as_before`; `OrchestratorAddWebsiteTests.A_new_page_is_written_and_then_known_to_the_hosts_and_the_screens`, `.The_name_of_the_user_is_kept_and_a_taken_id_is_drawn_again`; `OrchestratorSettingsTests.Every_app_type_has_a_settings_kind`, `.No_setting_change_ends_a_process_or_changes_a_window`; `PreferencesStoreTests.The_home_screen_after_the_migration_is_the_one_from_before_the_change`; `ShellSnapshotContractTests` (`Content_title_is_followed_by_the_unavailable_reason_and_round_trips`, `Envelope_wraps_snapshot`, `Missing_icon_serializes_as_explicit_null_and_round_trips`, `Placeholder_screen_serializes_apps_and_focus_request`, `Schema_describes_apps_and_focus_request`, `The_computer_of_a_tile_has_its_session_or_an_explicit_null`, `Unavailable_reason_serializes_as_camel_case_and_round_trips` ×2); `TilePreferencesTests.Without_a_hidden_tile_the_first_snapshot_is_the_one_from_before_the_change`.
+- `test-20`: `A_replace_starts_a_pinned_game_that_left_the_list` — test nie potwierdzał najpierw konfliktu; poprawiony.
+- `test-23`: `harness.edge.test.ts` „says alive for a real Edge whose socket the client closes with a call in flight” — log: `Edge cleanup failed: the Edge process 42512 did not exit; socket code 1000; … alive`. Przyczyna poza kodem biletu: proces Edge nie wyszedł w limicie pod obciążeniem (istniejący wpis DW-484). Jedno powtórzenie (`test-24`) jest zielone.
+- `test-11`: 4 przypadki `shell-pinned-games.edge.test.ts` (stany kafelka i menu okładki, `pl` i `en`); `test-12` i `test-13`: 2 przypadki menu okładki, `pl` i `en`.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu na ALDER (`B760 Pro RS/D4`), na bazie `3c4789d6704aa9db47a147a1e267368273832da9`.
-- Investigation objęła kod Core i Shell, AD-24, AD-26, AD-29, AD-30, UX i plany 3.2, 3.7 i 3.8. To odczyt kodu. Żaden build ani test nie był uruchomiony, a kod się nie zmienił.
+Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28. Ran `bmad-build-auto` (route `full`, review `thorough`).
+
+**Zrobione:** przypięte gry z Moonlight stoją na zakładce Game jako kafelki `game-…`. Użytkownik przypina je z menu okładki albo z „Dodaj kafelek”, „Gra z Moonlight”. Jedno OK startuje grę albo wraca do okna. Menu kafelka ma „Rozłącz”, „Zakończ grę”, „Uruchom ponownie” i „Odepnij” według stanu. Nazwa, ukrycie, kolejność i odpięcie działają od razu. DW-619 jest zamknięty.
+
+**Pliki:**
+- Core `Config/`: `preferences.json` z `pinnedGames`, kolejność zakładki, pierwszy snapshot (`PinnedGameTile.cs`).
+- Core `Orchestrator/`: nowy `Orchestrator.PinnedGames.cs` (przypięcie, odpięcie, stan kafelka); zmiany w sesji gry, ustawieniach i klawiaturze.
+- Core `Contracts/`, `Strings/`: nowe pola i teksty `pl` i `en`.
+- Shell: nowy `pinnedGame.ts`; zmiany w `focus.ts`, `settingsNav.ts`, ekranach i stylach.
+- Testy xUnit, vitest i L3 (`shell-pinned-games.edge.test.ts`); znaczniki w architekturze i wpisy w `deferred-work.md`.
+- `src/MediaStation.App` bez zmian.
+
+**Review (4 soczewki):** 51 uwag. 38 poprawek (w tym testy), 2 odłożone, 11 odrzuconych z powodem w „Review Triage Log”. Poprawione uwagi: high 0, medium 20, low 18 (część uwag to ten sam błąd).
+
+- Poprawki w kodzie: OK na widoku gier przy przestarzałym Moonlight; fokus na listach bez blokady; start w trakcie rozłączenia; dialog po czasie i dwa fokusy; OK po zamknięciu dialogu; dialog nad menu okładki; Home przy ukrytym komputerze; dwa ukrycia jednego klienta; koniec gry na innym komputerze przy odpięciu; wyjątek przy zatwierdzeniu nazwy; pusty tytuł przy adopcji.
+- Odłożone: teksty pustych stanów w „Gra z Moonlight” (low); `launchGame.appId` w tabeli AD-26 (low). Osobno, poza review: DW-NEW-3.9-1 (kafelki MVP po polsku w `en`, medium, `backlog`).
+- Odrzucone: BH1, BH5, BH6, BH10, BH12, IA2, IA4, IA5, IA8, IA9, EC9 — powody w logu.
+
+**Follow-up review:** zalecane (`true`). Poprawiono więcej niż jedną uwagę `medium`. Ryzyko: reguły fokusu i blokady 500 ms w Shellu przy spóźnionych odpowiedziach oraz wyścigi ukrycia, odpięcia i końca gry w Core. Poprawki po review mają testy, ale nie miały drugiego przeglądu.
+
+**Weryfikacja:** tabela w `## Verification`. Ostatnie przebiegi są zielone: .NET 9269, vitest 3160, Edge 212. Pełny gate nie biegł (biegnie przy scaleniu). Punkty żywe: `not-applicable`, `live checks off`.
+
+**Ryzyka, które zostają:**
+- Nic nie biegło na prawdziwym Moonlight ani na UM760; to akceptacja epiki.
+- 3.11 biegnie równolegle i może dotykać tych samych plików; scala je Epic Lead.
+- „Uruchom ponownie” i „Dodaj komputer w sekcji Moonlight.” nie mają wzoru w UX.

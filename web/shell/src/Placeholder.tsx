@@ -1,10 +1,12 @@
 import type { CSSProperties } from 'react';
 import type { ClockFormat } from '../../contracts/generated/shell-settings';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
-import { AppMenu } from './AppMenu';
+import { APP_ENTRIES, AppMenu, menuEntries } from './AppMenu';
+import { GameQuestion } from './ComputerScreen';
 import { CATEGORIES, tabsWithBackground, tilesOf, type ClickTarget, type FocusState } from './focus';
 import { Header } from './Header';
 import { rowOffset } from './layout';
+import { isPinned, pinnedMenu, type HomeError } from './pinnedGame';
 import { DEFAULT_LANGUAGE, text, type Language } from './text';
 import { Tile } from './Tile';
 import { NO_UPDATE, type UpdateSnapshot } from './updateButton';
@@ -41,6 +43,10 @@ export function Placeholder({ userName, apps, computersUnreadable = false, focus
   const anchorId = focus.menu?.appId ?? (focus.zone === 'tiles' ? focus.focusedAppId : null);
   const anchorIndex = tiles.findIndex((app) => app.appId === anchorId);
   const offset = anchorIndex < 0 ? 0 : rowOffset(anchorIndex, tiles.length);
+  const menuApp = apps.find((app) => app.appId === focus.menu?.appId);
+  const { dialog, error } = focus.home;
+  // One focus: with the menu or the dialog open the tiles have none.
+  const tileFocus = !shellOsk && focus.zone === 'tiles' && focus.menu === null && dialog === null;
   return (
     <main
       className="screen placeholder"
@@ -50,8 +56,8 @@ export function Placeholder({ userName, apps, computersUnreadable = false, focus
       <Header
         userName={userName}
         update={update}
-        focused={!shellOsk && focus.zone === 'update'}
-        settingsFocused={!shellOsk && focus.zone === 'settings'}
+        focused={!shellOsk && dialog === null && focus.zone === 'update'}
+        settingsFocused={!shellOsk && dialog === null && focus.zone === 'settings'}
         language={language}
         clock={clock}
         onClick={onClick}
@@ -59,7 +65,8 @@ export function Placeholder({ userName, apps, computersUnreadable = false, focus
       <ul className="tabs">
         {CATEGORIES.map((category) => {
           const active = category === focus.activeTab;
-          const pill = active && focus.zone === 'tabs' && !shellOsk;
+          // A late answer can open the dialog after the focus left the tiles.
+          const pill = active && focus.zone === 'tabs' && !shellOsk && dialog === null;
           return (
             <li
               key={category}
@@ -81,7 +88,8 @@ export function Placeholder({ userName, apps, computersUnreadable = false, focus
               key={app.appId}
               app={app}
               language={language}
-              focused={!shellOsk && focus.zone === 'tiles' && focus.menu === null && app.appId === focus.focusedAppId}
+              focused={tileFocus && app.appId === focus.focusedAppId}
+              error={error?.appId === app.appId ? errorLine(error, focus, language) : undefined}
               onClick={() => onClick?.({ kind: 'tile', appId: app.appId })}
             />
           ))}
@@ -90,13 +98,29 @@ export function Placeholder({ userName, apps, computersUnreadable = false, focus
       {computersUnreadable && focus.activeTab === 'game' && <p className="tiles-note">{text(language, 'home.computersUnreadable')}</p>}
       {focus.menu !== null && (
         <AppMenu
-          title={apps.find((app) => app.appId === focus.menu?.appId)?.title ?? ''}
-          index={Math.max(0, tiles.findIndex((app) => app.appId === focus.menu?.appId))}
-          item={shellOsk ? -1 : focus.menu.item}
+          title={menuApp?.title ?? ''}
+          entries={menuApp !== undefined && isPinned(menuApp) ? menuEntries(pinnedMenu(menuApp), language) : APP_ENTRIES}
+          focused={shellOsk ? null : focus.menu.item}
+          style={{ '--appmenu-index': Math.max(0, tiles.findIndex((app) => app.appId === focus.menu?.appId)) } as CSSProperties}
           onItemClick={(item) => onClick?.({ kind: 'menuItem', item })}
           onBackdropClick={() => onClick?.({ kind: 'menuBackdrop' })}
         />
       )}
+      {dialog !== null && (
+        <GameQuestion
+          language={language}
+          dialog={dialog}
+          focused={shellOsk ? null : dialog.focus}
+          onClick={(option) => onClick?.({ kind: 'gameDialog', option })}
+        />
+      )}
     </main>
   );
+}
+
+/** The line under a tile whose request failed: the game that did not end, or the client that did not close. */
+function errorLine(error: HomeError, focus: FocusState, language: Language): string {
+  if (error.kind === 'client') return text(language, 'settings.closeFailed', { name: focus.sessionTitle ?? 'Moonlight' });
+  const name = focus.moonlight?.computers.find((computer) => computer.hostId === error.hostId)?.name ?? 'Moonlight';
+  return text(language, 'computer.endFailed', { name });
 }

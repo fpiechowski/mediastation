@@ -51,6 +51,8 @@ const tile = (appId: string, title: string, computer: { state: string; game: { t
   contentTitle: null,
   unavailableReason: null,
   computer,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 const computer = (number: number, state: string, game: { title: string | null } | null = null, session: { title: string | null; gameEnded: boolean } | null = null) =>

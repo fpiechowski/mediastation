@@ -3,9 +3,10 @@ namespace MediaStation.Core.Contracts;
 /// <summary>
 /// The user chose a game on the screen of a computer, or the button of its session bar (AD-26, AD-30). Without <see cref="GameId"/> the request is a return to
 /// the window of the live session of <see cref="HostId"/>. <see cref="RequestId"/> correlates the one <see cref="GameResult"/>. With
-/// <see cref="ReplaceRunning"/> the user chose "End it and start the new one": another running game ends before the start.
+/// <see cref="ReplaceRunning"/> the user chose "End it and start the new one": another running game ends before the start. <see cref="AppId"/> is the tile
+/// of the pinned game that starts it; the return goes to that tile. Another value than the pin of this game counts as none.
 /// </summary>
-public sealed record LaunchGame(string RequestId, string HostId, int? GameId = null, bool ReplaceRunning = false) : Intent;
+public sealed record LaunchGame(string RequestId, string HostId, int? GameId = null, bool ReplaceRunning = false, string? AppId = null) : Intent;
 
 /// <summary>
 /// The user confirmed "End the game" for the game of <see cref="HostId"/> (AD-30). <see cref="GameId"/> is the game of the session bar: another game that

@@ -259,7 +259,8 @@ public sealed partial class Orchestrator
     /// <param name="moonlightCatalog">Whether the Orchestrator reads the computers of Moonlight and asks them for their state (AD-29); production turns it on.</param>
     /// <param name="configRecovery">The config error screen (AD-24), given with <paramref name="configErrors"/>; without it the screen has no action.</param>
     /// <param name="moonlightProgram">Whether the Orchestrator searches for Moonlight and follows its state (AD-29); production turns it on.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null, bool moonlightProgram = false)
+    /// <param name="newGameId">The id of the tile of a new pinned game; <c>game-</c> and 8 hex digits without it. An id that is in use is asked again.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null, bool moonlightProgram = false, Func<string>? newGameId = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -282,6 +283,7 @@ public sealed partial class Orchestrator
         _manifests = manifests ?? new Dictionary<string, DriverManifest>(StringComparer.Ordinal);
         _newSiteId = newSiteId ?? (static () => "site-" + Guid.NewGuid().ToString("N")[..8]);
         _newProgramId = newProgramId ?? (static () => "program-" + Guid.NewGuid().ToString("N")[..8]);
+        _newGameId = newGameId ?? (static () => "game-" + Guid.NewGuid().ToString("N")[..8]);
         _entries = config.Apps.Apps;
         _apps = new List<AppState>(config.Apps.Apps.Count);
         _appsById = new Dictionary<string, AppState>(config.Apps.Apps.Count, StringComparer.Ordinal);
@@ -470,6 +472,7 @@ public sealed partial class Orchestrator
         AppSnapshot[] apps = onErrorScreen
             ? []
             : [.. Ordered(_preferences).Where(tile => !IsHidden(tile.AppId)).Select(TileSnapshot)];
+        _publishedPins = [.. apps.Where(app => app.PinnedGame is not null)];
 
         return new ShellSnapshot(
             _rev,

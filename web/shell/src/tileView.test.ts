@@ -150,3 +150,60 @@ describe('tileStatus of a session in the background (AD-30)', () => {
     expect(background(session, 'en').line?.text).toBe('In the background · muted');
   });
 });
+
+describe('tileStatus of a pinned game (E03-REQ-18, E03-REQ-23)', () => {
+  const game = (part: object = {}) => ({ hostId: 'host-1', gameId: 1, computer: 'on' as const, running: false, gameEnded: false, ...part });
+  const status = (part: Partial<Parameters<typeof tileStatus>[0]>, language: 'pl' | 'en' = 'pl', pinned: object = {}) =>
+    tileStatus(
+      { state: 'notRunning', type: 'moonlight', contentTitle: null, unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame: game(pinned), ...part },
+      language,
+    );
+
+  it('has no chip and no line while the game does not run, also while the computer is checked', () => {
+    expect(status({})).toEqual({ chip: null, line: null });
+    expect(status({}, 'pl', { computer: 'checking', running: true })).toEqual({ chip: null, line: null });
+  });
+
+  it('has the chip "In game" and no line while the game runs on the computer', () => {
+    expect(status({}, 'pl', { running: true })).toEqual({ chip: { icon: 'play_arrow', label: 'W grze' }, line: null });
+    expect(status({}, 'en', { running: true }).chip?.label).toBe('In game');
+  });
+
+  it('says that the computer is off or unpaired, as its own tile does', () => {
+    expect(status({}, 'pl', { computer: 'off' }).line?.text).toBe('Nie odpowiada w sieci domowej');
+    expect(status({}, 'en', { computer: 'unpaired' })).toEqual({
+      chip: { icon: 'link_off', label: 'Not paired' },
+      line: { text: 'Pair it in the Moonlight window', dot: false },
+    });
+  });
+
+  it.each([
+    ['starting', 'pl', 'Uruchamiam…', 'Chwilka…'],
+    ['starting', 'en', 'Starting…', 'Just a moment…'],
+    ['background', 'pl', 'Wyciszony', 'W tle · wyciszony'],
+    ['background', 'en', 'Muted', 'In the background · muted'],
+    ['failed', 'pl', 'Nie odpowiada', 'Coś się zacięło. Wciśnij OK'],
+    ['failed', 'en', 'Not responding', 'Something got stuck. Press OK'],
+  ] as const)('speaks the language of the settings (%s, %s)', (state, language, chip, line) => {
+    const view = status({ state }, language);
+    expect([view.chip?.label, view.line?.text]).toEqual([chip, line]);
+  });
+
+  it('names the other game of the computer in place of the line of a failed start, and cuts only the name', () => {
+    expect(status({ state: 'failed', otherGameTitle: 'TEST-GAME-2' })).toEqual({
+      chip: { icon: 'error', label: 'Nie odpowiada' },
+      line: {
+        text: 'Na tym komputerze działa TEST-GAME-2.',
+        dot: false,
+        titled: { lead: 'Na tym komputerze działa ', title: 'TEST-GAME-2', tail: '.' },
+      },
+    });
+    expect(status({ state: 'failed', otherGameTitle: 'TEST-GAME-2' }, 'en').line?.text).toBe('TEST-GAME-2 is running on this computer.');
+  });
+
+  it('closes and says why it is unavailable', () => {
+    expect(status({ state: 'stopping' })).toEqual({ chip: { icon: 'close', label: 'Zamykam…' }, line: null });
+    expect(status({ state: 'unavailable', unavailableReason: 'hostMissing' }).line?.text).toBe('Nie ma tego komputera w Moonlight');
+    expect(status({ state: 'unavailable', unavailableReason: 'moonlightMissing' }, 'en').line?.text).toBe('Install Moonlight');
+  });
+});

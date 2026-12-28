@@ -25,7 +25,7 @@ const IMAGE_FILES = { [`${IMAGES}/one.png`]: cover(120, 60, 20), [`${IMAGES}/two
 const GAMES = Array.from({ length: 14 }, (_, index) => {
   const file = index === 2 ? 'gone.png' : index % 3 === 0 ? 'one.png' : index % 3 === 1 ? 'two.png' : null;
   const title = index === 1 ? LONG_TITLE : index === 5 ? '' : `TEST-GAME-${index + 1}`;
-  return { gameId: index + 1, title, cover: file === null ? null : { host: 'images', file } };
+  return { gameId: index + 1, title, cover: file === null ? null : { host: 'images', file }, pinnedAppId: null };
 });
 
 const computer = (state: string, listState: string, games: object[] = []) => ({ hostId: HOST, name: 'TEST-PC-1', state, listState, games });

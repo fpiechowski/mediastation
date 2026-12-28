@@ -69,10 +69,12 @@ public sealed partial class Orchestrator
     {
         // The entry of the website of Moonlight and the game session are no tiles, so they have no name and no address to change.
         var tile = intent.AppId is { } appId && _appsById.TryGetValue(appId, out var found) && found != _link && found != _session ? found : null;
+        // A pinned game has a name to change too (E03-REQ-17).
+        var pin = tile is null && intent.AppId is { } pinId ? PinOf(pinId) : null;
         var reason = _configErrors.Count > 0 ? "configError"
             : _mode != InputMode.Shell || _osk is not null ? "notOnShell"
             : intent.AppId is { } removing && IsRemoving(removing) ? "removingTile"
-            : intent.Field == OskTextField.TileTitle && intent.AppId is not null && tile is null ? "unknownApp"
+            : intent.Field == OskTextField.TileTitle && intent.AppId is not null && tile is null && pin is null ? "unknownApp"
             : intent.Field == OskTextField.SiteAddress && intent.AppId is not null && tile?.Type != AppType.Website ? "unknownApp"
             : intent.Field == OskTextField.UserName && intent.AppId is not null ? "unexpectedApp"
             : null;
@@ -83,11 +85,12 @@ public sealed partial class Orchestrator
 
         // Without an appId a field belongs to the form of a new website, which holds the value: the Shell names its length (AD-27).
         var length = intent.Field == OskTextField.UserName ? TextFieldRules.Length(_preferences.UserName)
+            : pin is not null ? TextFieldRules.Length(TitleOf(pin))
             : tile is null ? Math.Max(intent.Length ?? 0, 0)
             : TextFieldRules.Length(intent.Field == OskTextField.SiteAddress ? tile.Url! : TitleOf(tile));
         var showId = ++_showId;
         var target = OskTarget.Shell(intent.Field, length);
-        _osk = new OskSession(showId, null, target) { Text = new TextSession(intent.Field, tile?.AppId, TextStage.Typing) };
+        _osk = new OskSession(showId, null, target) { Text = new TextSession(intent.Field, tile?.AppId ?? pin?.Id, TextStage.Typing) };
 
         // No clip: with one the hook would take every click outside the keyboard, and the click in the field must reach the Shell (E01-REQ-14).
         List<Command> commands = [new ShowOsk(NextCmdId(), target, showId), Route(InputMode.Osk, null, PointerPolicy.Allowed)];
@@ -218,7 +221,7 @@ public sealed partial class Orchestrator
         OskTextField.UserName => value == _preferences.UserName,
         _ => value.Length == 0
             ? !_preferences.Tiles.TryGetValue(tileId!, out var tile) || tile.Title is null
-            : value == TitleOf(_appsById[tileId!]),
+            : PinOf(tileId!) is { } pin ? value == TitleOf(pin) : _appsById.TryGetValue(tileId!, out var app) && value == TitleOf(app),
     };
 
     private bool IsWriting(OskTextField field, string? tileId) => _settingWrites.Values.Any(write => field switch

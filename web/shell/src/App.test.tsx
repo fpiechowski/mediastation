@@ -18,6 +18,8 @@ const app = (appId: string, category: string) => ({
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 const snapshot = (rev: number) => ({
@@ -94,7 +96,7 @@ describe('the view that the Shell draws', () => {
 
   it('names the computer of the open screen, and goes back to the Game tab', () => {
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
-    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: null }] }];
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
     clickTab(2);
@@ -115,7 +117,7 @@ describe('the view that the Shell draws', () => {
 
   it('sends only configRecovery while the config error screen covers an open computer screen', () => {
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
-    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: null }] }];
     const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers } });
     const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
     const first = snapshot(1);
@@ -172,7 +174,7 @@ describe('the view that the Shell draws', () => {
       emit({
         v: 1,
         type: 'moonlight',
-        payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure, computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }] },
+        payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure, computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: null }] }] },
       });
     const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
     const first = snapshot(1);
@@ -205,7 +207,7 @@ describe('the view that the Shell draws', () => {
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
     clickTab(2);
-    emit(message(1, 'on', [{ gameId: 1, title: 'TEST-GAME-1', cover: null }]));
+    emit(message(1, 'on', [{ gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: null }]));
     emit({ v: 1, type: 'action', payload: { kind: 'down', phase: 'press', source: 'keyboard', tsMono: 1 } });
     ok();
     emit(message(2, 'off', []));
@@ -223,6 +225,65 @@ describe('the view that the Shell draws', () => {
       ['refreshHosts', { hostId: 'host-1' }],
       ['refreshHosts', { hostId: 'host-1' }],
     ]);
+    clock.mockRestore();
+  });
+});
+
+describe('the menu of a pinned tile (E03-REQ-18)', () => {
+  let listener: Listener | undefined;
+  const postMessage = vi.fn();
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const emit = (data: unknown) => act(() => listener?.({ data }));
+  const press = (kind: string, phase = 'press') => emit({ v: 1, type: 'action', payload: { kind, phase, source: 'keyboard', tsMono: 1 } });
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    postMessage.mockClear();
+    Object.assign(window, {
+      chrome: { webview: { postMessage, addEventListener: (_: string, l: Listener) => (listener = l), removeEventListener: () => {} } },
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root.render(<App />));
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('waits 500 ms after a snapshot moves the focus of the open menu', () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+    const tile = (gameEnded: boolean) => ({
+      ...app('game-0000000a', 'game'),
+      type: 'moonlight',
+      state: 'background',
+      pinnedGame: { hostId: 'host-1', gameId: 1, computer: 'on', running: false, gameEnded },
+    });
+    const show = (rev: number, gameEnded: boolean) => {
+      const next = snapshot(rev);
+      emit({ ...next, payload: { ...next.payload, apps: [tile(gameEnded)] } });
+    };
+    const asked = () => postMessage.mock.calls.map(([envelope]) => envelope.type).filter((type) => type === 'disconnectGame' || type === 'endGame');
+    show(1, false);
+    act(() => container.querySelectorAll<HTMLElement>('.tab')[2]!.click());
+    press('down');
+    press('ok', 'long');
+    press('down');
+    show(2, true);
+    postMessage.mockClear();
+
+    clock.mockReturnValue(1499);
+    press('ok');
+    expect(asked()).toEqual([]);
+
+    clock.mockReturnValue(1500);
+    press('ok');
+    expect(asked()).toEqual(['disconnectGame']);
     clock.mockRestore();
   });
 });

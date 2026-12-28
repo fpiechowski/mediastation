@@ -291,6 +291,8 @@ describe('the screen of a computer and its tile (AD-29)', () => {
     contentTitle: null,
     unavailableReason: null,
     computer: { state: 'on', game: null },
+    otherGameTitle: null,
+    pinnedGame: null,
   };
   const home: FocusState = { ...initialFocusState, activeTab: 'game', zone: 'tiles', focusedAppId: HOST, memory: { game: HOST }, appliedSeq: 1 };
   const open = (app: AppTile, message: ShellMoonlight) =>

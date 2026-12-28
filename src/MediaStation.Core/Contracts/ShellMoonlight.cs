@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace MediaStation.Core.Contracts;
 
@@ -23,8 +24,11 @@ public enum ComputerListState
     ListDenied,
 }
 
-/// <summary>A game on the screen of a computer: the cleaned title and the cover, or <c>null</c> when there is no cover file.</summary>
-public sealed record ShellGame(int GameId, string Title, ImageRef? Cover)
+/// <summary>
+/// A game on the screen of a computer: the cleaned title and the cover, or <c>null</c> when there is no cover file. <see cref="PinnedAppId"/> is the tile of
+/// the pinned game, also a hidden one, or <c>null</c>.
+/// </summary>
+public sealed record ShellGame(int GameId, string Title, ImageRef? Cover, [property: JsonRequired] string? PinnedAppId = null)
 {
     // A title is in no log and in no ToString() (AD-29).
     public override string ToString() => $"ShellGame {{ GameId = {GameId}, TitleLength = {Title.Length} }}";

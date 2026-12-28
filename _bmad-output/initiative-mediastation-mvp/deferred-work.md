@@ -6680,7 +6680,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
-status: open
+status: done 2026-12-28
+resolution: ticket 3.9: `OwnWebsitePreference.Order` niesie kafelki zakładki, a `SettingsReducer` zapisuje nową stronę na końcu kolejności zakładki, tak jak przypiętą grę; testy `PinnedGamesPreferencesTests.A_new_website_stands_after_a_pinned_game_of_its_tab` i `OrchestratorAddWebsiteTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-620: błędna para strona–okno nowego okna strony nie jest poprawiana
 origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7192,5 +7193,15 @@ location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`, 
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight-plan.md`
 severity: low
 reason: Reszta z DW-617. `Load` czyta zablokowany plik 3 razy co 100 ms. Gdy blokada trwa dłużej, daje pustą pamięć, a następny dobry odczyt magazynu zapisuje nowy plik na miejscu dobrego. Giną wtedy okładki, znak `SawRunningGame` i kolejność, a każdy komputer dostaje znak `Leading`. Przypadek jest rzadki. Naprawa: `Load` oznacza pamięć jako nieprzeczytaną, a pierwszy `Save` czyta plik jeszcze raz albo odkłada go pod inną nazwą.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-1: kafelki aplikacji MVP mają polskie teksty także przy języku `en`
+origin: etap dev biletu 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/tileView.ts` (`tileStatus`), `web/shell/src/focus.ts` (`MENU_ITEMS`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: Chipy i linie stanów („Uruchamiam…”, „Wstrzymane”, „Nie odpowiada”, „Coś się zacięło. Wciśnij OK”, „Jeszcze nie w tej wersji”) oraz pozycje „Uruchom ponownie” i „Zamknij” są w kodzie Shella po polsku. Kafelki przypiętych gier z 3.9 mają teksty ze słowników, więc w `en` ekran miesza dwa języki.
+reason: Stan sprzed biletu; 3.9 nie zmienia zachowania ani tekstów kafelków MVP. Naprawa: przenieść te teksty do słowników `pl` i `en` i przejść na `text(language, …)`.
 owner: backlog
 status: open

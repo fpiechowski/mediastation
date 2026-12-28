@@ -1491,10 +1491,16 @@ public class CoreMessageContractTests
             false, new ShellMoonlightProgram(MoonlightProgramState.Outdated, "6.1.0"), new ShellOpenFailure(3, OpenFailureReason.MoonlightMissing));
 
         Assert.Equal(
-            """{"v":1,"type":"moonlight","payload":{"rev":2,"moonlightAppId":"moonlight","linkAppId":"moonlight-link","computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"listDenied","games":[{"gameId":7,"title":"TEST-GAME-7","cover":{"host":"images","file":"a.png"}},{"gameId":8,"title":"","cover":null}],"running":null}],"refreshing":false,"program":{"state":"outdated","version":"6.1.0"},"openFailure":{"seq":3,"reason":"moonlightMissing"},"startingGame":null,"session":null,"lastOutcome":null,"endingGame":null}}""",
+            """{"v":1,"type":"moonlight","payload":{"rev":2,"moonlightAppId":"moonlight","linkAppId":"moonlight-link","computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"listDenied","games":[{"gameId":7,"title":"TEST-GAME-7","cover":{"host":"images","file":"a.png"},"pinnedAppId":null},{"gameId":8,"title":"","cover":null,"pinnedAppId":null}],"running":null}],"refreshing":false,"program":{"state":"outdated","version":"6.1.0"},"openFailure":{"seq":3,"reason":"moonlightMissing"},"startingGame":null,"session":null,"lastOutcome":null,"endingGame":null}}""",
             ContractJson.Serialize(Envelope.Moonlight(moonlight)));
         Assert.Equal("""{"v":1,"type":"refreshHosts","payload":{"hostId":"host-a"}}""", ContractJson.SerializeEnvelope<Intent>(new RefreshHosts("host-a")));
         Assert.Equal("""{"v":1,"type":"openMoonlight","payload":{}}""", ContractJson.SerializeEnvelope<Intent>(new OpenMoonlight()));
+
+        // Ticket 3.9: the pin and the unpin of a game, and the launch from its tile.
+        foreach (var intent in new Intent[] { new ChangeSetting("s1", new PinGame("host-a", 7)), new ChangeSetting("s2", new UnpinGame("game-0000000a")), new LaunchGame("r1", "host-a", 7, AppId: "game-0000000a") })
+        {
+            Assert.Equal(intent, ContractJson.DeserializeEnvelope<Intent>(ContractJson.SerializeEnvelope(intent)));
+        }
         Assert.Equal(new ViewChanged(ShellView.Computer, HostId: "host-a"), ContractJson.DeserializeEnvelope<Intent>("""{"v":1,"type":"viewChanged","payload":{"view":"computer","hostId":"host-a"}}"""));
         Assert.Equal("""{"v":1,"type":"readMoonlightGames","payload":{"cmdId":3,"hostId":"host-a"}}""", ContractJson.SerializeEnvelope<Command>(new ReadMoonlightGames(3, "host-a")));
         var read = Assert.IsType<MoonlightGamesRead>(ContractJson.DeserializeEnvelope<Event>(

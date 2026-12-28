@@ -79,7 +79,7 @@ export function App() {
           appsRef.current = next.apps;
           updateRef.current = next.update;
           shellOskRef.current = next.shellOsk;
-          show(applySnapshot(focusRef.current, next));
+          show(applySnapshot(focusRef.current, next, performance.now()));
           setSnapshot(next);
         },
         (action) => {

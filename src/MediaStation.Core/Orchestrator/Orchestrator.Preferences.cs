@@ -39,6 +39,12 @@ public sealed partial class Orchestrator
             ? gone.AppId
             : null;
 
+        // The pinned game that this write removed, or null.
+        var unpinned = _settingWrites.TryGetValue(changed.CmdId, out var unpin) && unpin.Change is TileRemovedPreference left
+            && previous.PinnedGames.FirstOrDefault(pin => pin.Id == left.AppId) is { } gonePin && PinOf(left.AppId) is null
+                ? gonePin
+                : null;
+
         // First, so the SetAppRegistry is the first command of the step and a new tile is known before every command for it (AD-25).
         var commands = new List<Command>();
         var registryChanged = RefreshRegistry() || removed is not null;
@@ -64,6 +70,7 @@ public sealed partial class Orchestrator
                 {
                     OwnWebsitePreference site => site.AppId,
                     OwnProgramPreference program => program.AppId,
+                    PinnedGamePreference pinned => pinned.Game.Id,
                     _ => null,
                 };
                 var args = error is null && newId is not null ? new Dictionary<string, string> { ["appId"] = newId } : null;
@@ -91,6 +98,14 @@ public sealed partial class Orchestrator
             }
         }
 
+        // Before the snapshot of the step, so it has no session of the unpinned game.
+        var session = new SessionStep();
+        if (unpinned is not null)
+        {
+            DisconnectUnpinned(session, unpinned);
+        }
+
+        var pinsChanged = !previous.PinnedGames.SequenceEqual(_preferences.PinnedGames);
         var tilesChanged = Tiles().Any(tile => IsChosenHidden(previous, tile.AppId) != IsChosenHidden(_preferences, tile.AppId));
         // The effective order, not the field: an edit of the file by hand counts too.
         var orderChanged = Enum.GetValues<AppCategory>().Any(tab => !TabIds(previous, tab).SequenceEqual(TabIds(_preferences, tab), StringComparer.Ordinal));
@@ -103,8 +118,9 @@ public sealed partial class Orchestrator
         }
 
         var nameChanged = previous.UserName != _preferences.UserName;
-        var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app));
-        var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged;
+        var titlesChanged = _apps.Any(app => previous.TitleOf(app.AppId, app.Title) != TitleOf(app))
+            || _preferences.PinnedGames.Any(pin => previous.TitleOf(pin.Id, PinnedGameTile.NameOf(pin)) != TitleOf(pin));
+        var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged || pinsChanged || session.Changed;
         // Only the page of the tile shows `elevated` (UX-22), so the home screen needs no snapshot for it.
         var elevatedChanged = _apps.Any(app => previous.IsElevated(app.AppId) != _preferences.IsElevated(app.AppId));
         var remoteChanged = !previous.Learned.SequenceEqual(_preferences.Learned);
@@ -112,9 +128,9 @@ public sealed partial class Orchestrator
 
         // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`. A field of the removed tile closes as on Back.
         var closed = accepted is not null ? Accept(accepted, accepted.Text!.Field, [])
-            : removed is not null && _osk?.Text?.TileId == removed ? CloseOsk(OskReasons.CancelText, restoreRouting: true)
+            : _osk?.Text?.TileId is { } typing && (typing == removed || typing == unpinned?.Id) ? CloseOsk(OskReasons.CancelText, restoreRouting: true)
             : OrchestratorResult.None;
-        return new OrchestratorResult([.. commands, .. closed.Commands], accepted is not null || changedSnapshot ? Snapshot() : null)
+        return new OrchestratorResult([.. commands, .. session.Commands, .. closed.Commands], accepted is not null || changedSnapshot ? Snapshot() : null)
         {
             Settings = settings,
             SettingResults = answers,
@@ -132,6 +148,7 @@ public sealed partial class Orchestrator
         {
             OwnWebsitePreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
             OwnProgramPreference added when !Has(added.AppId) => SettingErrorCode.PreferencesWriteFailed,
+            PinnedGamePreference added when PinOf(added.Game.Id) is null => SettingErrorCode.PreferencesWriteFailed,
             WebsiteUrlPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,
             ProgramPreference changed when !Has(changed.AppId) => SettingErrorCode.UnknownTile,
             TileCategoryPreference moved when !Has(moved.AppId) => SettingErrorCode.UnknownTile,

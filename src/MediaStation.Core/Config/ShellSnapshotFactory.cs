@@ -63,10 +63,25 @@ public static class ShellSnapshotFactory
             app => wholeApps.Contains(app.AppId),
             config.AppsBuiltIn);
 
+        // The pinned games after the computers, as in the Orchestrator: the start asks no computer, so their computer is "Sprawdzam".
+        var computers = config.Computers.Where(computer => config.Apps.Apps.All(app => app.Id != computer.HostId)).ToList();
+        var pins = config.Preferences.PinnedGames
+            .Where(pin => config.Apps.Apps.All(app => app.Id != pin.Id))
+            .Select(pin =>
+            {
+                var computer = computers.Find(candidate => candidate.HostId == pin.HostId);
+                var reason = computer is null && !absent ? UnavailableReason.HostMissing
+                    : absent ? UnavailableReason.MoonlightMissing
+                    : (UnavailableReason?)null;
+                return PinnedGameTile.Snapshot(
+                    pin, config.Preferences, computer, reason is null ? AppLifecycleState.NotRunning : AppLifecycleState.Unavailable, reason,
+                    new PinnedGameSnapshot(pin.HostId, pin.GameId, ComputerState.Checking, false, false), null);
+            });
+
         // A hidden tile is not in the first snapshot either, so it never shows for a moment at the start; the order of the user is there too.
         return
         [
-            .. TileOrder.Apply(tiles, app => app.AppId, app => app.Category, config.Preferences.Order)
+            .. TileOrder.Apply(tiles.Concat(pins), app => app.AppId, app => app.Category, config.Preferences.Order)
                 .Where(app => !config.IsHidden(config.Preferences, app.AppId)),
         ];
     }

@@ -14,6 +14,8 @@ const app = (overrides: Partial<AppSnapshot> = {}): AppSnapshot => ({
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
   ...overrides,
 });
 
@@ -194,5 +196,35 @@ describe('the tile of a computer of Moonlight (host-tile)', () => {
 
     expect(out).toContain('<span class="tile__titled-edge">Działa: </span><span class="tile__title">TEST-GAME-1</span>');
     expect(out).toContain('W grze');
+  });
+});
+
+describe('Tile of a pinned game (pinned-tile)', () => {
+  const pinnedGame = { hostId: 'host-1', gameId: 1, computer: 'on' as const, running: false, gameEnded: false };
+  const pinned = (overrides: Partial<AppSnapshot> = {}) =>
+    app({ appId: 'game-0000000a', category: 'game', type: 'moonlight', title: 'TEST-GAME-1', icon: { host: 'images', file: 'c.png' }, pinnedGame, ...overrides });
+
+  it('draws the cover on the left and the title on the right', () => {
+    const out = html(pinned());
+
+    expect(out).toContain('class="tile tile--pinned"');
+    expect(out).toContain('<img class="tile__cover" src="https://images.mediastation.example/c.png" alt=""/>');
+    expect(out).toContain('<span class="tile__pinned-title">TEST-GAME-1</span>');
+    expect(rule('.tile__cover')).toContain('width: 230px');
+    expect(rule('.tile__cover')).toContain('height: 306px');
+  });
+
+  it('without a cover shows the title on the gradient', () => {
+    const out = html(pinned({ icon: null }));
+
+    expect(out).not.toContain('tile--pinned');
+    expect(out).toContain('<span class="tile__mark">TEST-GAME-1</span>');
+  });
+
+  it('shows the line of a failure in place of the line of its state', () => {
+    const out = renderToStaticMarkup(<Tile app={pinned({ state: 'background' })} focused={false} language="pl" error="TEST-ERROR" />);
+
+    expect(out).toContain('<span class="tile__line" role="status">TEST-ERROR</span>');
+    expect(out).not.toContain('W tle · wyciszony');
   });
 });

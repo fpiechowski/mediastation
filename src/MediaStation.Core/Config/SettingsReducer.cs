@@ -60,6 +60,21 @@ public static class SettingsReducer
                     ["title"] = website.Title,
                     ["url"] = website.Url,
                 });
+                if (website.Order is { } before)
+                {
+                    AppendToOrder(result, website.Category, before, website.AppId);
+                }
+
+                break;
+            case PinnedGamePreference pinned:
+                Array(result, "pinnedGames").Add((JsonNode)new JsonObject
+                {
+                    ["id"] = pinned.Game.Id,
+                    ["hostId"] = pinned.Game.HostId,
+                    ["gameId"] = pinned.Game.GameId,
+                    ["title"] = pinned.Game.Title,
+                });
+                AppendToOrder(result, AppCategory.Game, pinned.Order, pinned.Game.Id);
                 break;
             case WebsiteUrlPreference website:
                 // Every entry of this id gets the address, so the one that the read accepts has it.
@@ -166,13 +181,18 @@ public static class SettingsReducer
 
     private static void Remove(JsonObject file, TileRemovedPreference change)
     {
-        if (file["ownApps"] is JsonArray own)
+        foreach (var name in (string[])["ownApps", "pinnedGames"])
         {
-            for (var index = own.Count - 1; index >= 0; index--)
+            if (file[name] is not JsonArray list)
             {
-                if (own[index] is JsonObject entry && IdOf(entry) == change.AppId)
+                continue;
+            }
+
+            for (var index = list.Count - 1; index >= 0; index--)
+            {
+                if (list[index] is JsonObject entry && IdOf(entry) == change.AppId)
                 {
-                    own.RemoveAt(index);
+                    list.RemoveAt(index);
                 }
             }
         }
@@ -254,16 +274,22 @@ public static class SettingsReducer
             entry["category"] = JsonSerializer.SerializeToNode(change.Category, FileOptions);
         }
 
-        RemoveFromOrder(file, change.AppId);
-        var tab = JsonSerializer.SerializeToNode(change.Category, FileOptions)!.GetValue<string>();
+        AppendToOrder(file, change.Category, change.Order, change.AppId);
+    }
+
+    // The place of the tile in its tab: the list of the file, then the ids of `before` that it does not have, then the tile. It leaves every other list.
+    private static void AppendToOrder(JsonObject file, AppCategory category, IReadOnlyList<string> before, string appId)
+    {
+        RemoveFromOrder(file, appId);
+        var tab = JsonSerializer.SerializeToNode(category, FileOptions)!.GetValue<string>();
         var list = Array(Object(file, "order"), tab);
         var listed = list.Select(StringOf).ToHashSet(StringComparer.Ordinal);
-        foreach (var appId in change.Order.Where(appId => appId != change.AppId && listed.Add(appId)))
+        foreach (var other in before.Where(other => other != appId && listed.Add(other)))
         {
-            list.Add((JsonNode)JsonValue.Create(appId));
+            list.Add((JsonNode)JsonValue.Create(other));
         }
 
-        list.Add((JsonNode)JsonValue.Create(change.AppId));
+        list.Add((JsonNode)JsonValue.Create(appId));
     }
 
     private static void RemoveFromOrder(JsonObject file, string appId)

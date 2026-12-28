@@ -43,16 +43,18 @@ public sealed partial class Orchestrator
             SetProgram program => OnSetProgram(request.ChangeId, program),
             SetMoonlightProgram program => OnSetMoonlightProgram(request.ChangeId, program),
             ResetRemote => OnResetRemote(request.ChangeId),
+            PinGame game => OnPinGame(request.ChangeId, game),
+            UnpinGame game => OnUnpinGame(request.ChangeId, game),
             _ => OrchestratorResult.None,
         };
     }
 
     private OrchestratorResult OnSetTileHidden(string changeId, SetTileHidden change)
     {
-        // A computer has no process, so its value goes to the disk at once.
+        // A computer and a pinned game have no process, so their value goes to the disk at once.
         _appsById.TryGetValue(change.AppId, out var app);
         var appId = change.AppId;
-        if ((app is null && !IsComputer(appId)) || (app is not null && (app == _link || app == _session)) || IsRemoving(appId))
+        if ((app is null && !IsComputer(appId) && PinOf(appId) is null) || (app is not null && (app == _link || app == _session)) || IsRemoving(appId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -61,12 +63,12 @@ public sealed partial class Orchestrator
         {
             // A show cancels the hide that waits; the close itself goes on.
             _closeWaits.Remove(appId);
-            if (_hideAfterSession?.HostId == appId)
+            if (_hideAfterSession?.TileId == appId)
             {
                 _hideAfterSession = null;
             }
         }
-        else if (_hideAfterSession?.HostId == appId)
+        else if (_hideAfterSession?.TileId == appId)
         {
             _hideAfterSession = (changeId, appId);
             return OrchestratorResult.None;
@@ -90,7 +92,7 @@ public sealed partial class Orchestrator
             return Answer(changeId, null);
         }
 
-        // The game of a computer is only disconnected: its client ends, then the write goes (AD-30).
+        // The game of a computer or of a pinned game is only disconnected: its client ends, then the write goes (AD-30).
         if (change.Hidden && app is null && HideAfterSession(changeId, appId) is { } afterSession)
         {
             return afterSession;
@@ -220,7 +222,11 @@ public sealed partial class Orchestrator
             || _preferences.RemovedProfiles.Contains(id, StringComparer.Ordinal)
             || _settingWrites.Values.Any(write => write.Change is OwnWebsitePreference own && own.AppId == id));
 
-        var preference = new OwnWebsitePreference(id, change.Category, title.Length > 0 ? title : WebsiteAddress.TitleOf(url), url);
+        // The order keeps the new tile at the end of its tab, also after a computer or a pinned game (DW-619).
+        var preference = new OwnWebsitePreference(id, change.Category, title.Length > 0 ? title : WebsiteAddress.TitleOf(url), url)
+        {
+            Order = [.. TabIds(_preferences, change.Category)],
+        };
         return new OrchestratorResult([Write(changeId, preference)], null);
     }
 
@@ -398,7 +404,9 @@ public sealed partial class Orchestrator
     private SettingsTile SettingsTileOf(Tile tile) =>
         tile.App is { } app
             ? new SettingsTile(app.AppId, app.Category, KindOf(app), TitleOf(app), IsChosenHidden(_preferences, app.AppId), app.Url, IsOwn(app), ProgramNameOf(app), IsElevatedProgram(app))
-            : new SettingsTile(tile.AppId, tile.Category, SettingsTileKind.Computer, tile.Computer!.Known.Name, IsChosenHidden(_preferences, tile.AppId), null, false, null, false);
+            : tile.Pin is { } pin
+                ? new SettingsTile(pin.Id, tile.Category, SettingsTileKind.PinnedGame, TitleOf(pin), IsChosenHidden(_preferences, pin.Id), null, false, null, false)
+                : new SettingsTile(tile.AppId, tile.Category, SettingsTileKind.Computer, tile.Computer!.Known.Name, IsChosenHidden(_preferences, tile.AppId), null, false, null, false);
 
     // The title of an own program entry is the name of its program (AD-26); a name of the user lies in `tiles` and does not touch it.
     private static string? ProgramNameOf(AppState app) => app.Own && app.Type == AppType.Native ? app.Title : null;

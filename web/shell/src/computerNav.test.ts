@@ -23,10 +23,12 @@ const tile = (appId: string, category: AppTile['category'] = 'game', computer: A
   contentTitle: null,
   unavailableReason: null,
   computer,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 const apps = [tile(HOST, 'game', { state: 'on', game: null }), tile('other')];
 
-const games = (count: number) => Array.from({ length: count }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
+const games = (count: number) => Array.from({ length: count }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null, pinnedAppId: null }));
 const computer = (part: Partial<ShellComputer> = {}): ShellComputer => ({ hostId: HOST, name: 'TEST-PC-1', state: 'on', listState: 'ready', games: games(14), ...part });
 const moonlight = (...computers: ShellComputer[]): ShellMoonlight => ({ rev: 1, moonlightAppId: WHOLE, linkAppId: null, refreshing: false, program: null, openFailure: null, computers });
 
