@@ -753,4 +753,31 @@ describe('the game session (AD-30)', () => {
       ['launchGame', { requestId: 'g2', hostId: 'host-1' }],
     ]);
   });
+
+  it('sends the end of a game, the disconnect and the start in place of the running game', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'endGame', requestId: 'g1', hostId: 'host-1', gameId: 2 });
+    sendFocusIntent({ type: 'disconnectGame', requestId: 'g2', hostId: 'host-1' });
+    sendFocusIntent({ type: 'launchGame', requestId: 'g3', hostId: 'host-1', gameId: 3, replaceRunning: true });
+
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['endGame', { requestId: 'g1', hostId: 'host-1', gameId: 2 }],
+      ['disconnectGame', { requestId: 'g2', hostId: 'host-1' }],
+      ['launchGame', { requestId: 'g3', hostId: 'host-1', gameId: 3, replaceRunning: true }],
+    ]);
+  });
+
+  it('takes a message with a game that closes and the answers of the end and the disconnect', () => {
+    const { emit, onMoonlight, onGameResult, warn } = connect();
+
+    emit({ v: 1, type: 'moonlight', payload: { ...payload, endingGame: { hostId: 'host-1', gameId: null } } });
+    emit({ v: 1, type: 'gameResult', payload: { requestId: 'g1', action: 'end', ok: false, errorCode: 'endFailed', conflict: null } });
+    emit({ v: 1, type: 'gameResult', payload: { requestId: 'g2', action: 'disconnect', ok: true, errorCode: null, conflict: null } });
+    emit({ v: 1, type: 'moonlight', payload: { ...payload, rev: 2, endingGame: { gameId: 2 } } });
+
+    expect(onMoonlight).toHaveBeenCalledOnce();
+    expect(onGameResult).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
 });

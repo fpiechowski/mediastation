@@ -80,6 +80,14 @@ public interface IAppHostPort
     /// message stays in the host log, as <c>info</c> with <c>reason: adoptionPending</c> when <see cref="SendPageOsk.AdoptionPending"/> says the adoption still waits for the page, otherwise as <c>warn</c> (AD-14).
     /// </summary>
     void SendOsk(SendPageOsk command);
+
+    /// <summary>
+    /// Ends the game that runs on a computer (AD-30): the host of the game session runs <c>quit</c> and answers exactly one <see cref="GameQuitEnded"/>,
+    /// without blocking the Orchestrator loop. Only the Moonlight host gets it; a host without games keeps the empty body.
+    /// </summary>
+    void QuitGame(QuitGame command)
+    {
+    }
 }
 
 /// <summary>

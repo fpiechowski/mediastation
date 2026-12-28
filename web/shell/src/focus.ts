@@ -8,7 +8,17 @@ import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import { failureSeq, isMissing } from './moonlightRows';
 import { applyLearningAction, applyLearningClick, initialLearningNav, type LearningIntent, type LearningNav, type TrialButton } from './learningNav';
-import { computerAction, computerClick, openComputer, showState, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
+import {
+  BLOCK_MS,
+  computerAction,
+  computerClick,
+  openComputer,
+  showState,
+  updateComputer,
+  type ComputerIntent,
+  type ComputerNav,
+  type ComputerTarget,
+} from './computerNav';
 import { sessionBar } from './sessionBarRules';
 import {
   applySettingsAction,
@@ -69,7 +79,7 @@ export interface FocusState {
   computer: ComputerNav | null;
   /** The game that the user chose last on the screen of each computer, by `hostId`; lives until the page reloads. */
   lastGames: Partial<Record<string, number>>;
-  /** The number of the last `launchGame`, for its `requestId`. */
+  /** The number of the last request of a game (`launchGame`, `endGame`, `disconnectGame`), for its `requestId`. */
   lastRequest: number;
   /** The name of the game of the last session, for the line of a client that does not close. */
   sessionTitle: string | null;
@@ -169,24 +179,37 @@ export function applyMoonlight(state: FocusState, moonlight: ShellMoonlight, app
 }
 
 /**
- * The answer to the `launchGame` of the open screen (AD-30): a computer that is off or unpaired turns the grid into its message, and a client
- * that does not close gives the line under the name. Every other answer shows through the `moonlight` message.
+ * The answer to a request of the open screen (AD-30): a computer that is off or unpaired turns the grid into its message, a client or a game
+ * that does not close gives the line under the name, and another game on the computer opens its dialog. Every other answer shows through the
+ * `moonlight` message.
  */
 export function applyGameResult(state: FocusState, result: GameResult, now: number): FocusState {
   const nav = state.computer;
-  if (nav === null || nav.requested !== result.requestId) return state;
-  const done: ComputerNav = { ...nav, requested: null };
+  if (nav === null) return state;
+  const clientFailed: ComputerNav['closeFailed'] = { kind: 'client', title: state.sessionTitle };
+  if (nav.disconnecting === result.requestId) {
+    const closeFailed = result.errorCode === 'appCloseFailed' ? clientFailed : nav.closeFailed;
+    return { ...state, computer: { ...nav, disconnecting: null, closeFailed } };
+  }
+  if (nav.requested !== result.requestId) return state;
+  const done: ComputerNav = { ...nav, requested: null, requestedGame: null };
   const computer = shownComputer(state);
   if ((result.errorCode === 'computerOff' || result.errorCode === 'computerUnpaired') && computer !== undefined) {
     return { ...state, computer: showState(done, computer, now, isOutdated(state.moonlight)) };
   }
-  if (result.errorCode === 'appCloseFailed') return { ...state, computer: { ...done, closeFailed: { title: state.sessionTitle } } };
+  if (result.errorCode === 'appCloseFailed') return { ...state, computer: { ...done, closeFailed: clientFailed } };
+  if (result.errorCode === 'endFailed') return { ...state, computer: { ...done, closeFailed: { kind: 'game' } } };
+  // The dialog opens without an OK of the user, so OK and click wait 500 ms.
+  if (result.conflict && nav.requestedGame !== null) {
+    const dialog: ComputerNav['dialog'] = { kind: 'otherGame', running: result.conflict, gameId: nav.requestedGame, focus: 'back' };
+    return { ...state, computer: { ...done, dialog, blockedUntil: now + BLOCK_MS } };
+  }
   return { ...state, computer: done };
 }
 
-/** An Action on the screen of a computer: Back and Home leave it, except the Home from the window that this screen opened. */
+/** An Action on the screen of a computer: Back and Home leave it, except the Back of a dialog and the Home from the window that this screen opened. */
 function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly AppTile[], action: Action, now: number): ActionResult {
-  if (action.kind === 'back' || action.kind === 'home') {
+  if ((action.kind === 'back' && nav.dialog === null) || action.kind === 'home') {
     if (action.phase !== 'press' || (action.kind === 'home' && keepsScreen(state, action.fromAppId))) return { state };
     return { state: reconcileTiles({ ...state, computer: null }, apps) };
   }
@@ -197,16 +220,34 @@ function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly A
 }
 
 /**
- * The new state of the screen; a cover that the user moved to is the last chosen game of the computer. An OK that opens the Moonlight window or
- * starts a game remembers the last failure, so only a newer one shows its line. A launch gets its `requestId` here.
+ * The new state of the screen; a cover that the user moved to is the last chosen game of the computer. An OK that opens the Moonlight window,
+ * starts a game, ends it or disconnects it remembers the last failure, so only a newer one shows its line. A request of a game gets its `requestId` here.
  */
 function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent | undefined): ActionResult {
-  const lastRequest = intent?.type === 'launchGame' ? state.lastRequest + 1 : state.lastRequest;
-  const sent: FocusIntent | undefined = intent?.type === 'launchGame' ? { ...intent, requestId: `g${lastRequest}` } : intent;
+  let lastRequest = state.lastRequest;
+  let sent: FocusIntent | undefined;
   let nav = next;
-  if (sent?.type === 'openMoonlight' || sent?.type === 'launchGame') nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
-  // A second OK before the answer is refused as busy; the answer that counts stays the one of the first request.
-  if (sent?.type === 'launchGame' && nav.requested === null) nav = { ...nav, requested: sent.requestId };
+  switch (intent?.type) {
+    case 'launchGame':
+    case 'endGame':
+      sent = { ...intent, requestId: `g${++lastRequest}` };
+      nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
+      // A second OK before the answer is refused as busy; the answer that counts stays the one of the first request.
+      if (nav.requested === null) nav = { ...nav, requested: sent.requestId, requestedGame: intent.gameId };
+      break;
+    case 'disconnectGame':
+      sent = { ...intent, requestId: `g${++lastRequest}` };
+      // As for a launch: a second press gets "busy", so the failure that counts is the one of the first request.
+      if (nav.disconnecting === null) nav = { ...nav, disconnecting: sent.requestId };
+      nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
+      break;
+    case 'openMoonlight':
+      sent = intent;
+      nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
+      break;
+    default:
+      sent = intent;
+  }
   const moved = nav.gameId !== null && nav.gameId !== state.computer?.gameId;
   const lastGames = moved ? { ...state.lastGames, [nav.hostId]: nav.gameId! } : state.lastGames;
   return { state: { ...state, computer: nav, lastGames, lastRequest }, intent: sent };
@@ -264,8 +305,8 @@ export function viewOf(state: FocusState): ViewChanged {
 export type FocusIntent =
   | { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string }
   | { type: 'installUpdate' }
-  | Exclude<ComputerIntent, { type: 'launchGame' }>
-  | { type: 'launchGame'; requestId: string; hostId: string; gameId: number | null }
+  | Exclude<ComputerIntent, { type: 'launchGame' | 'endGame' | 'disconnectGame' }>
+  | (Extract<ComputerIntent, { type: 'launchGame' | 'endGame' | 'disconnectGame' }> & { requestId: string })
   | SettingIntent
   | LearningIntent;
 
@@ -439,7 +480,7 @@ export function applyClick(
   }
   // A click of a screen under the learning screen is late.
   if (state.learning.screen !== null) return { state };
-  if (target.kind === 'game' || target.kind === 'computerButton' || target.kind === 'barButton') {
+  if (target.kind === 'game' || target.kind === 'computerButton' || target.kind === 'barButton' || target.kind === 'gameDialog') {
     // Without the screen these targets are late and do nothing.
     const computer = shownComputer(state);
     if (state.computer === null || computer === undefined) return { state };

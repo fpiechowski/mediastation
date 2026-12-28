@@ -1662,6 +1662,47 @@ public class OrchestratorLoopTests
         Assert.All(log.Entries, entry => Assert.DoesNotContain("TEST-", JsonSerializer.Serialize(entry.Data)));
     }
 
+    // Ticket 3.7: the log of an end has ids, the exit code, the state and the result, with no title and no name of a computer.
+    [Fact]
+    public void The_end_of_a_game_is_in_the_log_with_ids_only()
+    {
+        const string host = "host-00000000-0000-4000-8000-000000000001";
+        var log = new RecordingLog();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), moonlightCatalog: true),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => dispatched.OfType<ReadMoonlightStore>().Any());
+        loop.Post(new MoonlightStoreRead(
+            dispatched.OfType<ReadMoonlightStore>().First().CmdId,
+            MoonlightStoreStatus.Ok,
+            null,
+            [new MoonlightComputer(host, "TEST-PC-1", true, [new MoonlightGame(1, "TEST-GAME-1")])]));
+
+        loop.Post(new EndGame("e1", host, 1));
+        WaitFor(() => dispatched.OfType<QuitGame>().Any());
+        loop.Post(new GameQuitEnded(dispatched.OfType<QuitGame>().Single().CmdId, 1));
+        WaitFor(() => dispatched.OfType<AskMoonlightComputers>().Any());
+        loop.Post(new MoonlightComputerRead(dispatched.OfType<AskMoonlightComputers>().Last().CmdId, host, true, RunningGame.None));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "moonlightGameEnd"));
+
+        var ended = Assert.Single(log.Entries, entry => entry.Msg == "moonlightGameEnd");
+        Assert.Equal((host, (int?)1, (int?)1, "none", true), ((string)ended.Data!["hostId"]!, (int?)ended.Data["gameId"], (int?)ended.Data["exitCode"], (string)ended.Data["state"]!, (bool)ended.Data["ok"]!));
+        var answered = Assert.Single(log.Entries, entry => entry.Msg == "gameResult");
+        Assert.Equal("end", (string)answered.Data!["action"]!);
+        Assert.All(log.Entries, entry => Assert.DoesNotContain("TEST-", JsonSerializer.Serialize(entry.Data)));
+    }
+
     /// <summary>
     /// Ticket 8.3: the loop logs the keyboard decisions (<c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c>) and the log-only port logs every command,
     /// both without any text.

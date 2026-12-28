@@ -149,7 +149,7 @@ public sealed partial class Orchestrator
 
                 return Abandon(result, start, "the client of before did not end");
 
-            case Clearing.Free:
+            case Clearing.Free when _ending is null:
                 if (app.State != AppLifecycleState.NotRunning || AnotherAppIsActive(app))
                 {
                     return Abandon(result, start, "the start was cancelled");
@@ -160,6 +160,7 @@ public sealed partial class Orchestrator
                 step.Changed = true;
                 break;
 
+            // A client still ends, or `quit` still runs.
             default:
                 break;
         }

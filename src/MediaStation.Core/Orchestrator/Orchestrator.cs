@@ -368,6 +368,10 @@ public sealed partial class Orchestrator
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
             LaunchGame game => OnLaunchGame(game),
+            EndGame end => OnEndGame(end),
+            DisconnectGame disconnect => OnDisconnectGame(disconnect),
+            GameQuitEnded ended => OnGameQuitEnded(ended.CmdId, ended.ExitCode),
+            QuitWindowShown shown => OnQuitWindowShown(shown),
             CloseApp close => OnStop(close.AppId, restart: false),
             RestartApp restart => OnStop(restart.AppId, restart: true),
             AppWindowAttached attached => OnAppWindowAttached(attached),
@@ -390,6 +394,8 @@ public sealed partial class Orchestrator
             // A failed start of the game ends the session; the host has no client left (FailStartedProcess).
             CommandFailed failed when _session is not null && _pendingStarts.GetValueOrDefault(failed.CmdId) == _session.AppId
                 => OnSessionStartFailed(processAlive: false),
+            // A `quit` that no host got has no exit code; the computer is still asked.
+            CommandFailed failed when _ending?.QuitCmdId == failed.CmdId => OnGameQuitEnded(failed.CmdId, exitCode: null),
             CommandFailed failed => OnCommandFailed(failed),
             ForegroundChanged changed => OnForegroundChanged(changed),
             OskCloseRequested closeRequested => OnOskCloseRequested(closeRequested),

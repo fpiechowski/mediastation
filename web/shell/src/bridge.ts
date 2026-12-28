@@ -36,6 +36,8 @@ import type { RequestPrograms } from '../../contracts/generated/request-programs
 import type { ComputerListState, MoonlightProgramState, OpenFailureReason, SessionOutcome, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { GameAction, GameErrorCode, GameResult } from '../../contracts/generated/game-result';
 import type { LaunchGame } from '../../contracts/generated/launch-game';
+import type { EndGame } from '../../contracts/generated/end-game';
+import type { DisconnectGame } from '../../contracts/generated/disconnect-game';
 import type { LearningNoteKind, LearningResult, LearningStage, ShellLearning } from '../../contracts/generated/shell-learning';
 import type { StartLearning } from '../../contracts/generated/start-learning';
 import type { DecideLearning } from '../../contracts/generated/decide-learning';
@@ -398,6 +400,13 @@ function isGameRef(value: unknown): value is Record<string, unknown> {
   return typeof ref.hostId === 'string' && typeof ref.gameId === 'number';
 }
 
+/** The end of a game that runs now; `gameId` is `null` when MediaStation does not know the game. */
+function isEndingGame(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const ending = value as Record<string, unknown>;
+  return typeof ending.hostId === 'string' && (ending.gameId == null || typeof ending.gameId === 'number');
+}
+
 function isRunningGame(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const running = value as Record<string, unknown>;
@@ -417,7 +426,7 @@ function isLastOutcome(value: unknown): boolean {
   );
 }
 
-const GAME_ACTIONS: Record<GameAction, true> = { launch: true };
+const GAME_ACTIONS: Record<GameAction, true> = { launch: true, end: true, disconnect: true };
 const GAME_ERRORS: Record<GameErrorCode, true> = {
   computerOff: true,
   computerUnpaired: true,
@@ -426,6 +435,7 @@ const GAME_ERRORS: Record<GameErrorCode, true> = {
   busy: true,
   unknownGame: true,
   moonlightMissing: true,
+  endFailed: true,
 };
 
 function isGameResult(value: unknown): value is GameResult {
@@ -472,6 +482,7 @@ function isMoonlight(value: unknown): value is ShellMoonlight {
     (m.startingGame == null || isGameRef(m.startingGame)) &&
     (m.session == null || isSession(m.session)) &&
     (m.lastOutcome == null || isLastOutcome(m.lastOutcome)) &&
+    (m.endingGame == null || isEndingGame(m.endingGame)) &&
     Array.isArray(m.computers) &&
     m.computers.every(isMoonlightComputer)
   );
@@ -481,6 +492,8 @@ type IntentPayloads = {
   requestPrograms: RequestPrograms;
   launchApp: LaunchApp;
   launchGame: LaunchGame;
+  endGame: EndGame;
+  disconnectGame: DisconnectGame;
   restartApp: RestartApp;
   closeApp: CloseApp;
   installUpdate: InstallUpdate;
@@ -526,10 +539,16 @@ export function sendFocusIntent(intent: FocusIntent): void {
       break;
     case 'launchGame': {
       // Without `gameId` it is "Back to game" or "Back to picture" of the live session (AD-30).
-      const { requestId, hostId, gameId } = intent;
-      sendIntent('launchGame', { requestId, hostId, ...(gameId !== null && { gameId }) });
+      const { requestId, hostId, gameId, replaceRunning } = intent;
+      sendIntent('launchGame', { requestId, hostId, ...(gameId !== null && { gameId }), ...(replaceRunning && { replaceRunning }) });
       break;
     }
+    case 'endGame':
+      sendIntent('endGame', { requestId: intent.requestId, hostId: intent.hostId, gameId: intent.gameId });
+      break;
+    case 'disconnectGame':
+      sendIntent('disconnectGame', { requestId: intent.requestId, hostId: intent.hostId });
+      break;
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
       break;

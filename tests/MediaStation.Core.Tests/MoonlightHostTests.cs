@@ -17,7 +17,7 @@ namespace MediaStation.Core.Tests;
 /// <see cref="MoonlightHost"/> (ticket 10.3) through <see cref="IAppHostPort"/>: fake process, windows, clock and log, no system processes. The
 /// number and order of facts are checked once the background work settles (<see cref="Rig.Settled"/>).
 /// </summary>
-public class MoonlightHostTests
+public partial class MoonlightHostTests
 {
     private const string AppId = "moonlight-pc";
     private const int FirstPid = 500;

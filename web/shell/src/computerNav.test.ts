@@ -3,7 +3,8 @@ import type { Action } from '../../contracts/generated/action';
 import type { ShellComputer, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { BLOCK_MS, bodyOf, type ComputerBody } from './computerNav';
-import { applyAction, applyClick, applyFocusRequest, applyGameResult, applyMoonlight, initialFocusState, shownComputer, viewOf, type FocusState } from './focus';
+import { sessionBar } from './sessionBarRules';
+import { applyAction, applyClick, applyFocusRequest, applyGameResult, applyMoonlight, initialFocusState, shownComputer, viewOf, type ClickTarget, type FocusState } from './focus';
 
 // The screen of a computer of Moonlight (AD-29). All names, ids and titles are made up.
 
@@ -424,7 +425,7 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
     const failure = { action: 'launch' as const, ok: false, errorCode: 'appCloseFailed' as const, conflict: null };
 
     expect(applyGameResult(launched, { ...failure, requestId: 'g9' }, 0)).toEqual(launched);
-    expect(applyGameResult(launched, { ...failure, requestId: 'g1' }, 0).computer).toMatchObject({ closeFailed: { title: 'TEST-GAME-2' }, requested: null });
+    expect(applyGameResult(launched, { ...failure, requestId: 'g1' }, 0).computer).toMatchObject({ closeFailed: { kind: 'client', title: 'TEST-GAME-2' }, requested: null });
     // Core can drop the session before the answer arrives: the line keeps the title.
     const ended = next(launched, {}, { session: null }, 0);
     expect(applyGameResult(ended, { ...failure, requestId: 'g1' }, 0).computer).toMatchObject({ closeFailed: { title: 'TEST-GAME-2' } });
@@ -460,5 +461,207 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
     expect(failure.computer!.closeFailed).not.toBeNull();
     expect(again.intent).toEqual({ type: 'refreshHosts', hostId: HOST });
     expect(again.state.computer!.closeFailed).toBeNull();
+  });
+
+  describe('the disconnect and the end of a game (E03-REQ-16)', () => {
+    const asleep = session();
+    /** The bar of a game that runs in the background: [Back to the game], [Disconnect], [End the game], with the focus on the first. */
+    const inBackground = () => enter({ running }, { session: asleep });
+    /** The same screen with the question before the end of the game. */
+    const asked = () => key(press(inBackground(), 'right', 'right'), 'ok').state;
+    const ending = { hostId: HOST, gameId: 2 };
+
+    it.each<[string, Partial<ShellComputer>, Partial<ShellMoonlight>, string[], number | null]>([
+      ['a running game with no picture', { running }, {}, ['backToGame', 'endGame'], 2],
+      ['a game in the background', { running }, { session: asleep }, ['backToGame', 'disconnect', 'endGame'], 2],
+      ['a session before the computer names its game', {}, { session: asleep }, ['backToGame', 'disconnect', 'endGame'], 2],
+      ['the picture of an ended game', {}, { session: session({ gameEnded: true }) }, ['backToPicture', 'disconnect'], null],
+      ['a game that closes, before a failed start', { running }, { endingGame: ending, lastOutcome: failed }, [], null],
+      ['the game of another computer that closes', { running }, { endingGame: { ...ending, hostId: 'host-2' } }, ['backToGame', 'endGame'], 2],
+    ])('the bar of %s has its buttons', (_, part, extra, buttons, endGameId) => {
+      expect(sessionBar(message(part, extra), HOST)).toMatchObject({ buttons, endGameId });
+    });
+
+    it('"Disconnect" sends disconnectGame, and only a client that does not close gives a line', () => {
+      const step = key(press(inBackground(), 'right'), 'ok');
+      const result = { requestId: 'g1', action: 'disconnect' as const, ok: false, errorCode: 'appCloseFailed' as const, conflict: null };
+
+      expect(step.intent).toEqual({ type: 'disconnectGame', requestId: 'g1', hostId: HOST });
+      expect(applyGameResult(step.state, result, 0).computer).toMatchObject({ disconnecting: null, closeFailed: { kind: 'client', title: 'TEST-GAME-2' } });
+      expect(applyGameResult(step.state, { ...result, ok: true, errorCode: null }, 0).computer).toMatchObject({ disconnecting: null, closeFailed: null });
+      expect(applyGameResult(step.state, { ...result, requestId: 'g9' }, 0)).toEqual(step.state);
+      // The disconnect does not take the place of a request that the screen waits for.
+      expect(step.state.computer!.requested).toBeNull();
+    });
+
+    it('a second "Disconnect" before the answer keeps the request whose failure counts', () => {
+      const first = key(press(inBackground(), 'right'), 'ok');
+      const second = key(first.state, 'ok');
+
+      expect(second.intent).toEqual({ type: 'disconnectGame', requestId: 'g2', hostId: HOST });
+      expect(second.state.computer!.disconnecting).toBe('g1');
+    });
+
+    it('"End the game" asks first, with the focus on "Cancel"', () => {
+      const state = asked();
+
+      expect(state.computer).toMatchObject({ dialog: { kind: 'endGame', gameId: 2, focus: 'cancel' }, bar: 'endGame' });
+      expect(key(state, 'ok').intent).toBeUndefined();
+      expect(key(state, 'ok').state.computer!.dialog).toBeNull();
+      expect(key(state, 'back').state.computer).toMatchObject({ dialog: null, bar: 'endGame' });
+      expect(press(state, 'up', 'left', 'right').computer).toMatchObject({ dialog: { focus: 'cancel' }, bar: 'endGame' });
+      expect(press(state, 'down', 'down').computer!.dialog!.focus).toBe('confirm');
+      expect(key(state, 'home').state.computer).toBeNull();
+    });
+
+    it('a confirmed end sends endGame, and "Closing…" takes the buttons and gives the focus to the grid', () => {
+      const step = key(press(asked(), 'down'), 'ok');
+      const closing = next(step.state, { running }, { session: asleep, endingGame: ending });
+
+      expect(step.intent).toEqual({ type: 'endGame', requestId: 'g1', hostId: HOST, gameId: 2 });
+      expect(step.state.computer).toMatchObject({ dialog: null, requested: 'g1' });
+      expect(closing.computer).toMatchObject({ bar: null, gameId: 1, blockedUntil: 1000 + BLOCK_MS });
+    });
+
+    it('an end that fails says under the name to end the game on the computer, until the next request', () => {
+      const step = key(press(asked(), 'down'), 'ok');
+      const failure = applyGameResult(step.state, { requestId: 'g1', action: 'end', ok: false, errorCode: 'endFailed', conflict: null }, 0);
+
+      expect(failure.computer).toMatchObject({ closeFailed: { kind: 'game' }, requested: null });
+      expect(key(failure, 'ok').state.computer!.dialog).not.toBeNull();
+      expect(key(press(failure, 'left', 'left'), 'ok').state.computer!.closeFailed).toBeNull();
+    });
+
+    it('the focus of "End the game" that goes stands on "Disconnect"', () => {
+      const state = press(inBackground(), 'right', 'right');
+      const picture = next(state, {}, { session: session({ gameEnded: true }) });
+
+      expect(picture.computer).toMatchObject({ bar: 'disconnect', blockedUntil: 1000 + BLOCK_MS });
+    });
+
+    it.each<[string, Partial<ShellComputer>, Partial<ShellMoonlight>]>([
+      ['the game ends on the computer', {}, { session: session({ gameEnded: true }) }],
+      ['the computer runs another game', { running: { gameId: 3, title: 'TEST-GAME-3' } }, {}],
+      ['another end closes it', { running }, { session: asleep, endingGame: ending }],
+      ['the grid turns into a message', { state: 'off', games: [] }, { session: asleep }],
+    ])('the question of the end closes when %s, and OK waits 500 ms', (_, part, extra) => {
+      const changed = next(asked(), part, extra);
+
+      expect(changed.computer).toMatchObject({ dialog: null, blockedUntil: 1000 + BLOCK_MS });
+    });
+
+    it('the question that opened above a message stays with the next message', () => {
+      const program = { state: 'outdated' } as ShellMoonlight['program'];
+      const state = key(press(enter({ running }, { session: asleep, program }), 'right', 'right'), 'ok').state;
+
+      expect(state.computer).toMatchObject({ body: 'outdated', dialog: { kind: 'endGame', gameId: 2 } });
+      expect(next(state, { running }, { session: asleep, program }).computer!.dialog).toEqual(state.computer!.dialog);
+      expect(next(state, {}, { session: session({ gameEnded: true }), program }).computer!.dialog).toBeNull();
+    });
+
+    it('"Disconnect" forgets an earlier failure of Moonlight, so the line of its own failure shows', () => {
+      const openFailure = { seq: 4, reason: 'startFailed' } as unknown as ShellMoonlight['openFailure'];
+      const state = press(enter({ running }, { session: asleep, openFailure }), 'right');
+      const shown = { ...state, computer: { ...state.computer!, failedAfter: 3 } };
+
+      expect(key(shown, 'ok').state.computer!.failedAfter).toBe(4);
+    });
+
+    it('a new message with the same game keeps the question', () => {
+      expect(next(asked(), { running }, { session: asleep }).computer!.dialog).toEqual(asked().computer!.dialog);
+    });
+  });
+
+  describe('another game on the computer (E03-REQ-16)', () => {
+    const conflict = { requestId: 'g1', action: 'launch' as const, ok: false, errorCode: null, conflict: { gameId: 2, title: 'TEST-GAME-2' } };
+    /** OK on the first cover while the computer runs game 2, and the answer at 1000. */
+    const asked = () => applyGameResult(key(press(enter({ running }), 'down'), 'ok').state, conflict, 1000);
+    const at = 1000 + BLOCK_MS;
+
+    it('opens its dialog with the focus on "Back to the running game", and OK and click wait 500 ms', () => {
+      const state = asked();
+
+      expect(state.computer!.dialog).toEqual({ kind: 'otherGame', running: conflict.conflict, gameId: 1, focus: 'back' });
+      expect(sent(state, at - 1)).toBeUndefined();
+      expect(applyClick(state, apps, { kind: 'gameDialog', option: 'replace' }, undefined, null, false, at - 1).intent).toBeUndefined();
+      expect(sent(state, at)).toEqual({ type: 'launchGame', requestId: 'g2', hostId: HOST, gameId: 2 });
+    });
+
+    it('"End it and start the new one" sends the asked game with replaceRunning', () => {
+      const step = key(press(asked(), 'down'), 'ok', at);
+      const click = applyClick(asked(), apps, { kind: 'gameDialog', option: 'replace' }, undefined, null, false, at);
+
+      expect(step.intent).toEqual({ type: 'launchGame', requestId: 'g2', hostId: HOST, gameId: 1, replaceRunning: true });
+      expect(click.intent).toEqual(step.intent);
+      expect(step.state.computer).toMatchObject({ dialog: null, requested: 'g2', requestedGame: 1 });
+    });
+
+    it('"Cancel" and Back close it and send nothing', () => {
+      for (const step of [key(press(asked(), 'down', 'down'), 'ok', at), key(asked(), 'back', at)]) {
+        expect(step.intent).toBeUndefined();
+        expect(step.state.computer).toMatchObject({ dialog: null, hostId: HOST });
+      }
+    });
+
+    it('opens only for the request of this screen, and closes when the grid turns into a message', () => {
+      const launched = key(press(enter({ running }), 'down'), 'ok').state;
+
+      expect(applyGameResult(launched, { ...conflict, requestId: 'g9' }, 0)).toEqual(launched);
+      expect(next(asked(), { state: 'off', games: [] }).computer!.dialog).toBeNull();
+      // The game of the other computer can go while the question stands: the answer of Core decides then.
+      expect(next(asked()).computer!.dialog).not.toBeNull();
+    });
+
+    it('opens above a message too, and stays there', () => {
+      const program = { state: 'outdated' } as ShellMoonlight['program'];
+      const refused = applyGameResult(key(enter({ running }, { program }), 'ok').state, { ...conflict, conflict: { gameId: 3, title: null } }, 0);
+
+      expect(refused.computer).toMatchObject({ body: 'outdated', dialog: { kind: 'otherGame', gameId: 2 } });
+      expect(next(refused, { running }, { program }).computer!.dialog).toEqual(refused.computer!.dialog);
+    });
+
+    it('after "Try again" of a failed start, "Cancel" keeps the bar with the name of the other game', () => {
+      const bar = { ...failed, otherGameTitle: 'TEST-GAME-2' };
+      const retried = key(enter({}, { lastOutcome: bar }), 'ok').state;
+      const refused = applyGameResult(retried, conflict, 0);
+      const cancelled = key(press(refused, 'down', 'down'), 'ok', BLOCK_MS).state;
+
+      expect(refused.computer!.dialog).toMatchObject({ gameId: 3 });
+      expect(cancelled.computer).toMatchObject({ dialog: null, bar: 'tryAgain' });
+      expect(sessionBar(cancelled.moonlight, HOST)).toMatchObject({ kind: 'startFailed', otherGame: 'TEST-GAME-2' });
+    });
+  });
+
+  it('nothing sends endGame or replaceRunning before the confirmation (E03-REQ-16)', () => {
+    const conflict = { requestId: 'g1', action: 'launch' as const, ok: false, errorCode: null, conflict: { gameId: 2, title: 'TEST-GAME-2' } };
+    const onBar = press(enter({ running }, { session: session() }), 'right', 'right');
+    const endQuestion = key(onBar, 'ok').state;
+    const otherQuestion = applyGameResult(key(press(enter({ running }), 'down'), 'ok').state, conflict, 0);
+    const targets: ClickTarget[] = [
+      { kind: 'game', gameId: 1 },
+      { kind: 'barButton', button: 'endGame' },
+      { kind: 'barButton', button: 'backToGame' },
+      { kind: 'barButton', button: 'disconnect' },
+      { kind: 'computerButton', button: 'checkAgain' },
+      { kind: 'gameDialog', option: 'cancel' },
+      { kind: 'gameDialog', option: 'back' },
+      { kind: 'menuBackdrop' },
+    ];
+    const kinds: Action['kind'][] = ['left', 'right', 'up', 'down', 'back', 'home', 'ok'];
+    const phases: Action['phase'][] = ['press', 'long', 'repeat'];
+
+    for (const state of [onBar, endQuestion, otherQuestion]) {
+      const steps = [
+        ...targets.map((target) => applyClick(state, apps, target, undefined, null, false, 1000)),
+        ...kinds.flatMap((kind) => phases.map((phase) => key(state, kind, 1000, phase))),
+      ];
+      for (const step of steps) {
+        expect(step.intent).not.toMatchObject({ type: 'endGame' });
+        expect(step.intent).not.toMatchObject({ replaceRunning: true });
+      }
+    }
+    // A click on an option that the open dialog does not have does nothing.
+    expect(applyClick(endQuestion, apps, { kind: 'gameDialog', option: 'replace' }, undefined, null, false, 1000).state).toEqual(endQuestion);
+    expect(applyClick(onBar, apps, { kind: 'gameDialog', option: 'confirm' }, undefined, null, false, 1000).intent).toBeUndefined();
   });
 });

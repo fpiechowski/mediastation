@@ -25,6 +25,20 @@ export const BODY_BUTTONS: Record<ComputerBody, readonly ComputerButton[]> = {
   outdated: ['openDownload', 'openMoonlight'],
 };
 
+export type GameDialogOption = 'cancel' | 'confirm' | 'back' | 'replace';
+
+/** The question of the screen before the end of a game (AD-30). `focus` is the focused option. */
+export type GameDialog =
+  | { kind: 'endGame'; gameId: number; focus: GameDialogOption }
+  /** The computer runs `running`; `gameId` is the game that the user asked for. */
+  | { kind: 'otherGame'; running: { gameId: number; title: string | null }; gameId: number; focus: GameDialogOption };
+
+/** The options of each dialog, one under the other; the first is the safe answer and has the start focus. */
+export const DIALOG_OPTIONS: Record<GameDialog['kind'], readonly GameDialogOption[]> = {
+  endGame: ['cancel', 'confirm'],
+  otherGame: ['back', 'replace', 'cancel'],
+};
+
 export interface ComputerNav {
   hostId: string;
   body: ComputerBody;
@@ -44,10 +58,16 @@ export interface ComputerNav {
   bar: BarButton | null;
   /** The screen was entered before the state of the computer was known: the first message with it sets the start focus. */
   entry: boolean;
-  /** The `requestId` of the game that this screen asked for last, so only its `gameResult` counts. */
+  /** The `requestId` of the launch or the end that this screen asked for last, so only its `gameResult` counts. */
   requested: string | null;
-  /** The game whose client did not close, for the line under the name; `null` without such a failure. */
-  closeFailed: { title: string | null } | null;
+  /** The game of that request, for the dialog of a conflict: the `gameResult` does not have it. */
+  requestedGame: number | null;
+  /** The `requestId` of the last "Disconnect"; only the failure of the close of the client counts for it. */
+  disconnecting: string | null;
+  /** The open dialog, or `null`. While it is open, it takes every Action and click. */
+  dialog: GameDialog | null;
+  /** What did not close, for the line under the name: the client of a game, or the game on the computer; `null` without such a failure. */
+  closeFailed: { kind: 'client'; title: string | null } | { kind: 'game' } | null;
 }
 
 export type ComputerIntent =
@@ -55,7 +75,9 @@ export type ComputerIntent =
   | { type: 'openMoonlight' }
   | { type: 'openLink' }
   /** `gameId` `null` is the return to the window of the live session. `focus.ts` adds the `requestId`. */
-  | { type: 'launchGame'; hostId: string; gameId: number | null };
+  | { type: 'launchGame'; hostId: string; gameId: number | null; replaceRunning?: true }
+  | { type: 'endGame'; hostId: string; gameId: number }
+  | { type: 'disconnectGame'; hostId: string };
 
 export interface ComputerStep {
   nav: ComputerNav;
@@ -63,7 +85,11 @@ export interface ComputerStep {
 }
 
 /** An element of the screen that a click can hit. */
-export type ComputerTarget = { kind: 'game'; gameId: number } | { kind: 'computerButton'; button: ComputerButton } | { kind: 'barButton'; button: BarButton };
+export type ComputerTarget =
+  | { kind: 'game'; gameId: number }
+  | { kind: 'computerButton'; button: ComputerButton }
+  | { kind: 'barButton'; button: BarButton }
+  | { kind: 'gameDialog'; option: GameDialogOption };
 
 /**
  * What the screen shows for `computer`; `previous` is what it shows now, or `null` when it opens. An open grid does not turn into a message of
@@ -113,15 +139,31 @@ export function openComputer(computer: ShellComputer, lastGame: number | undefin
     bar: bar?.buttons[0] ?? null,
     entry: computer.state === 'checking',
     requested: null,
+    requestedGame: null,
+    disconnecting: null,
+    dialog: null,
     closeFailed: null,
   };
   return body === 'grid' ? atGame(nav, computer, lastGame ?? null) : nav;
 }
 
-/** The focus of a button of the bar that is gone goes to the first button of the bar, or back to the body (AD-30). */
+/**
+ * The focus of a button of the bar that is gone goes to the first button of the bar, or back to the body (AD-30). From "End the game" it goes to
+ * "Disconnect" when the bar has it.
+ */
 function keepBar(nav: ComputerNav, bar: SessionBar | null, now: number): ComputerNav {
   if (nav.bar === null || bar?.buttons.includes(nav.bar)) return nav;
-  return { ...nav, bar: bar?.buttons[0] ?? null, blockedUntil: now + BLOCK_MS };
+  const next = nav.bar === 'endGame' && bar?.buttons.includes('disconnect') ? 'disconnect' : (bar?.buttons[0] ?? null);
+  return { ...nav, bar: next, blockedUntil: now + BLOCK_MS };
+}
+
+/** A dialog closes when the grid turns into a message, and the question of the end also when the bar cannot end its game any more. */
+function keepDialog(nav: ComputerNav, previous: ComputerBody, bar: SessionBar | null, now: number): ComputerNav {
+  const { dialog } = nav;
+  // The bar stands above a message too, so a dialog that opened there stays.
+  const gridGone = previous === 'grid' && nav.body !== 'grid';
+  if (dialog === null || (!gridGone && (dialog.kind === 'otherGame' || bar?.endGameId === dialog.gameId))) return nav;
+  return { ...nav, dialog: null, blockedUntil: now + BLOCK_MS };
 }
 
 /** A new `moonlight` message. A move of the focus here is not the move of the user: OK and click wait 500 ms (AD-29). */
@@ -132,10 +174,15 @@ export function updateComputer(
   outdated = false,
   bar: SessionBar | null = null,
 ): ComputerNav {
+  return keepDialog(followComputer(nav, computer, now, outdated, bar), nav.body, bar, now);
+}
+
+/** The focus of the screen after a new `moonlight` message. */
+function followComputer(nav: ComputerNav, computer: ShellComputer, now: number, outdated: boolean, bar: SessionBar | null): ComputerNav {
   if (nav.entry && computer.state !== 'checking') {
-    const { opened, failedAfter, requested, closeFailed } = nav;
+    const { opened, failedAfter, requested, requestedGame, disconnecting, dialog, closeFailed } = nav;
     const start = openComputer(computer, nav.gameId ?? undefined, outdated, bar);
-    return { ...start, opened, failedAfter, requested, closeFailed, blockedUntil: now + BLOCK_MS };
+    return { ...start, opened, failedAfter, requested, requestedGame, disconnecting, dialog, closeFailed, blockedUntil: now + BLOCK_MS };
   }
   const body = bodyOf(computer, nav.body, outdated);
   const blockedUntil = now + BLOCK_MS;
@@ -156,7 +203,7 @@ export function updateComputer(
 export function showState(nav: ComputerNav, computer: ShellComputer, now: number, outdated = false): ComputerNav {
   const body = bodyOf(computer, null, outdated);
   if (body === nav.body || body === 'grid') return nav;
-  return { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, bar: null, blockedUntil: now + BLOCK_MS };
+  return { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, bar: null, dialog: null, blockedUntil: now + BLOCK_MS };
 }
 
 /** The place after one step of an arrow. The arrows stop at the edges; Down from a full row to a shorter one goes to the last cover. */
@@ -186,13 +233,45 @@ function press(from: ComputerNav, button: ComputerButton): ComputerStep {
 }
 
 /** A game starts, or the window of the live session comes back. The line of an earlier failure goes. */
-function launch(nav: ComputerNav, gameId: number | null): ComputerStep {
-  return { nav: { ...nav, closeFailed: null, failedAfter: null }, intent: { type: 'launchGame', hostId: nav.hostId, gameId } };
+function launch(nav: ComputerNav, gameId: number | null, replaceRunning = false): ComputerStep {
+  const intent: ComputerIntent = { type: 'launchGame', hostId: nav.hostId, gameId, ...(replaceRunning && { replaceRunning }) };
+  return { nav: { ...nav, closeFailed: null, failedAfter: null }, intent };
+}
+
+/** OK on an option of the open dialog. Only "End the game" and "End it and start the new one" end a game (AD-30). */
+function choose(nav: ComputerNav, dialog: GameDialog, option: GameDialogOption): ComputerStep {
+  const closed: ComputerNav = { ...nav, dialog: null };
+  if (dialog.kind === 'endGame') {
+    if (option !== 'confirm') return { nav: closed };
+    return { nav: { ...closed, closeFailed: null, failedAfter: null }, intent: { type: 'endGame', hostId: nav.hostId, gameId: dialog.gameId } };
+  }
+  if (option === 'back') return launch(closed, dialog.running.gameId);
+  if (option === 'replace') return launch(closed, dialog.gameId, true);
+  return { nav: closed };
+}
+
+/** An Action under the open dialog: Up and Down between its options, Back is "Cancel". */
+function dialogStep(nav: ComputerNav, dialog: GameDialog, action: Action, now: number): ComputerStep {
+  if (action.kind === 'ok') return action.phase !== 'press' || now < nav.blockedUntil ? { nav } : choose(nav, dialog, dialog.focus);
+  if (action.kind === 'back') return action.phase === 'press' ? { nav: { ...nav, dialog: null } } : { nav };
+  if (action.kind !== 'up' && action.kind !== 'down') return { nav };
+  const options = DIALOG_OPTIONS[dialog.kind];
+  const next = options[options.indexOf(dialog.focus) + (action.kind === 'up' ? -1 : 1)];
+  return next === undefined ? { nav } : { nav: { ...nav, dialog: { ...dialog, focus: next } } };
 }
 
 function pressBar(nav: ComputerNav, bar: SessionBar, button: BarButton): ComputerStep {
-  if (button === 'openMoonlight') return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
-  return launch(nav, bar.gameId);
+  switch (button) {
+    case 'openMoonlight':
+      return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
+    case 'disconnect':
+      return { nav: { ...nav, closeFailed: null }, intent: { type: 'disconnectGame', hostId: nav.hostId } };
+    case 'endGame':
+      // Only the dialog sends the end of the game.
+      return { nav: bar.endGameId === null ? nav : { ...nav, dialog: { kind: 'endGame', gameId: bar.endGameId, focus: 'cancel' } } };
+    default:
+      return launch(nav, bar.gameId);
+  }
 }
 
 /** An arrow with the focus on the bar: Left and Right between its buttons, Down to the grid or the message. */
@@ -204,8 +283,9 @@ function barStep(nav: ComputerNav, buttons: readonly BarButton[], kind: Action['
 }
 
 /**
- * An Action on the open screen; Back and Home are not here (`focus.ts`). OK on a cover starts the game, long OK does nothing. Up from the first
- * row and from the buttons of a message goes to the session bar. Every Action of the user ends the wait for the start focus.
+ * An Action on the open screen; Home and the Back without a dialog are not here (`focus.ts`). OK on a cover starts the game, long OK does
+ * nothing. Up from the first row and from the buttons of a message goes to the session bar. Every Action of the user ends the wait for the start
+ * focus.
  */
 export function computerAction(
   nav: ComputerNav,
@@ -215,6 +295,7 @@ export function computerAction(
   bar: SessionBar | null = null,
 ): ComputerStep {
   const current = nav.entry ? { ...nav, entry: false } : nav;
+  if (current.dialog !== null) return dialogStep(current, current.dialog, action, now);
   if (action.kind === 'ok') {
     if (action.phase !== 'press' || now < current.blockedUntil) return { nav: current };
     if (current.bar !== null) return bar === null ? { nav: current } : pressBar(current, bar, current.bar);
@@ -246,6 +327,12 @@ export function computerClick(
 ): ComputerStep {
   const current = nav.entry ? { ...nav, entry: false } : nav;
   if (now < current.blockedUntil) return { nav: current };
+  const { dialog } = current;
+  // Under an open dialog only its options get a click; without it such a click is late.
+  if (dialog !== null || target.kind === 'gameDialog') {
+    if (dialog === null || target.kind !== 'gameDialog' || !DIALOG_OPTIONS[dialog.kind].includes(target.option)) return { nav: current };
+    return choose(current, dialog, target.option);
+  }
   if (target.kind === 'barButton') {
     return bar?.buttons.includes(target.button) ? pressBar({ ...current, bar: target.button }, bar, target.button) : { nav: current };
   }

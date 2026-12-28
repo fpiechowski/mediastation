@@ -2,9 +2,19 @@ namespace MediaStation.Core.Contracts;
 
 /// <summary>
 /// The user chose a game on the screen of a computer, or the button of its session bar (AD-26, AD-30). Without <see cref="GameId"/> the request is a return to
-/// the window of the live session of <see cref="HostId"/>. <see cref="RequestId"/> correlates the one <see cref="GameResult"/>.
+/// the window of the live session of <see cref="HostId"/>. <see cref="RequestId"/> correlates the one <see cref="GameResult"/>. With
+/// <see cref="ReplaceRunning"/> the user chose "End it and start the new one": another running game ends before the start.
 /// </summary>
-public sealed record LaunchGame(string RequestId, string HostId, int? GameId = null) : Intent;
+public sealed record LaunchGame(string RequestId, string HostId, int? GameId = null, bool ReplaceRunning = false) : Intent;
+
+/// <summary>
+/// The user confirmed "End the game" for the game of <see cref="HostId"/> (AD-30). <see cref="GameId"/> is the game of the session bar: another game that
+/// Core knows refuses the request.
+/// </summary>
+public sealed record EndGame(string RequestId, string HostId, int? GameId = null) : Intent;
+
+/// <summary>The user chose "Disconnect": the client of the session in the background closes without <c>quit</c> (AD-30).</summary>
+public sealed record DisconnectGame(string RequestId, string HostId) : Intent;
 
 /// <summary>
 /// The stream window of the live Moonlight client of <see cref="AppId"/> was gone for 3 s while the process lives (AD-30). It goes out once for each session.
@@ -15,6 +25,8 @@ public sealed record StreamWindowLost(string AppId) : Event;
 public enum GameAction
 {
     Launch,
+    End,
+    Disconnect,
 }
 
 /// <summary>Why a request about a game did not do it (AD-30).</summary>
@@ -36,6 +48,9 @@ public enum GameErrorCode
     UnknownGame,
 
     MoonlightMissing,
+
+    /// <summary>The computer still runs a game after <c>quit</c>, or the end cannot be confirmed.</summary>
+    EndFailed,
 }
 
 /// <summary>Another game runs on the computer; <see cref="Title"/> is <c>null</c> when the list of its games does not have it.</summary>
@@ -46,13 +61,17 @@ public sealed record GameConflict(int GameId, string? Title)
 }
 
 /// <summary>
-/// The one answer to <see cref="LaunchGame"/>, envelope type <c>gameResult</c> (AD-26): <c>ok</c> in the step that starts the client or returns to its window.
-/// A conflict has <c>ok: false</c>, no error code and <see cref="Conflict"/>.
+/// The one answer to <see cref="LaunchGame"/>, <see cref="EndGame"/> or <see cref="DisconnectGame"/>, envelope type <c>gameResult</c> (AD-26). A start is
+/// <c>ok</c> in the step that starts the client or returns to its window, an end after the read of the computer that follows <c>quit</c>, and a disconnect
+/// after the end of the client. A conflict has <c>ok: false</c>, no error code and <see cref="Conflict"/>.
 /// </summary>
 public sealed record GameResult(string RequestId, GameAction Action, bool Ok, GameErrorCode? ErrorCode, GameConflict? Conflict);
 
 /// <summary>The game that the Orchestrator is about to start.</summary>
 public sealed record StartingGame(string HostId, int GameId);
+
+/// <summary>The end of a game that runs: from <c>quit</c> to the read of the computer that follows it. <see cref="GameId"/> is <c>null</c> when Core knows none.</summary>
+public sealed record EndingGame(string HostId, int? GameId);
 
 /// <summary>
 /// The live session of a game, after its stream window showed (AD-30). <see cref="Title"/> is <c>null</c> when no list has the game;

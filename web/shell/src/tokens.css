@@ -1186,6 +1186,7 @@ body {
   font-size: var(--card-title-size);
   font-weight: var(--card-title-weight);
   line-height: var(--card-title-line);
+  overflow-wrap: anywhere;
 }
 
 .dialog__body {

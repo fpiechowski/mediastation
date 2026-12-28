@@ -256,11 +256,38 @@ public class MoonlightQuitLoopTests
         Assert.Empty(fixture.Writes);
     }
 
+    // Ticket 3.7 (DW-307): the window of `quit` shows while the user is in MediaStation, and MediaStation is on top again within 2 s.
+    [Fact]
+    public void The_window_of_quit_is_minimized_and_MediaStation_shows_within_2_s()
+    {
+        using var fixture = new Fixture();
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.QuitExitCode = null;
+        var process = fixture.ToBackground();
+        var closedAt = fixture.Elapsed;
+        var before = fixture.Windows.Count;
+
+        fixture.Loop.Post(new CloseApp(AppId));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.Rig.Windows.Add(new WindowInfo(901, fixture.Rig.QuitProcesses[0].Id, "Qt673QWindowIcon", Visible: true, HasOwner: false));
+        fixture.AdvanceUntil(() => fixture.Windows.Skip(before).Any(command => command is ShowShell));
+
+        var took = fixture.Elapsed - closedAt;
+        Assert.True(took < TimeSpan.FromSeconds(2), $"MediaStation showed after {took}");
+        var commands = fixture.Windows.Skip(before).ToList();
+        var minimize = commands.FindIndex(command => command is MinimizeWindow { Hwnd: 901 });
+        Assert.InRange(minimize, 0, commands.FindLastIndex(command => command is ShowShell) - 1);
+        process.Exit();
+        fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     private sealed class Fixture : IDisposable, IPreferencesPort
     {
         private readonly ConcurrentQueue<ShellSnapshot> _published = new();
         private readonly ConcurrentQueue<int> _unmutes = new();
+        private readonly ConcurrentQueue<WindowCommand> _windowCommands = new();
         private readonly TimerScheduler _timers;
         private OrchestratorLoop? _loop;
 
@@ -274,7 +301,7 @@ public class MoonlightQuitLoopTests
             _timers = new TimerScheduler(Rig.Time, message => _loop?.Post(message));
             var router = new CommandRouter(
                 new Dictionary<AppType, IAppHostPort> { [AppType.Moonlight] = Rig.Port },
-                new LogWindowManagerPort(Rig.Log),
+                new RecordingWindowManager(this),
                 new RecordingAudioRouter(this),
                 new InputHubRoutingPort(new InputRoutingState(), Rig.Log),
                 new SilentKeyInjection(),
@@ -301,6 +328,9 @@ public class MoonlightQuitLoopTests
         public OrchestratorLoop Loop => _loop!;
 
         public IReadOnlyCollection<int> Unmutes => _unmutes;
+
+        /// <summary>The window commands, in order.</summary>
+        public IReadOnlyList<WindowCommand> Windows => _windowCommands.ToArray();
 
         /// <summary>How many <c>quit</c> processes had started when the last <see cref="UnmuteProcessTree"/> was executed.</summary>
         public int QuitStartsAtUnmute { get; private set; } = -1;
@@ -360,6 +390,11 @@ public class MoonlightQuitLoopTests
         {
             _unmutes.Enqueue(rootPid);
             QuitStartsAtUnmute = Rig.QuitStarts.Count;
+        }
+
+        private sealed class RecordingWindowManager(Fixture fixture) : IWindowManagerPort
+        {
+            public void Execute(WindowCommand command) => fixture._windowCommands.Enqueue(command);
         }
 
         private sealed class RecordingAudioRouter(Fixture fixture) : IAudioRouterPort

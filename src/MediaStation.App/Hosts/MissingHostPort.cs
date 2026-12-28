@@ -67,6 +67,20 @@ public sealed class MissingHostPort : IAppHostPort
         _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
     }
 
+    /// <summary>No host, no <c>quit</c>: the failure goes to the Orchestrator, which then asks the computer.</summary>
+    public void QuitGame(QuitGame command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        _log.Warn(Src, "quitWithoutHost", new Dictionary<string, object?>
+        {
+            ["cmdId"] = command.CmdId,
+            ["appId"] = command.AppId,
+        });
+
+        _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
+    }
+
     /// <summary>
     /// Brak hosta to brak żywej aplikacji do adopcji, więc sonda milczy: bez Eventu i bez wpisu logu (cmdId nie ma
     /// korelacji, a <c>warn</c> per aplikacja przy każdym starcie byłby stałym szumem).
