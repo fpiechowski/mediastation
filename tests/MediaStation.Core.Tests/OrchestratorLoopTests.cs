@@ -1603,6 +1603,65 @@ public class OrchestratorLoopTests
         Assert.All(log.Entries, entry => Assert.DoesNotContain(marker, JsonSerializer.Serialize(entry.Data)));
     }
 
+    /// <summary>Ticket 3.6 (AD-30): <c>gameResult</c> goes after the <c>moonlight</c> of its step, and the log has ids and codes only.</summary>
+    [Fact]
+    public void The_answer_to_a_game_goes_after_the_computers_and_is_logged_with_ids()
+    {
+        const string host = "host-00000000-0000-4000-8000-000000000001";
+        var log = new RecordingLog();
+        var order = new ConcurrentQueue<string>();
+        var dispatched = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), moonlightCatalog: true),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    dispatched.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log,
+            publishMoonlight: _ => order.Enqueue("moonlight"),
+            publishGameResult: _ => order.Enqueue("gameResult"));
+        loop.Start();
+        WaitFor(() => dispatched.OfType<ReadMoonlightStore>().Any());
+        loop.Post(new MoonlightStoreRead(
+            dispatched.OfType<ReadMoonlightStore>().First().CmdId,
+            MoonlightStoreStatus.Ok,
+            null,
+            [new MoonlightComputer(host, "TEST-PC-1", true, [new MoonlightGame(1, "TEST-GAME-1")])]));
+        loop.Post(new LaunchGame("g1", host, 1));
+        WaitFor(() => dispatched.OfType<AskMoonlightComputers>().Any(ask => ask.BeforeStart));
+        var ask = dispatched.OfType<AskMoonlightComputers>().Single(ask => ask.BeforeStart);
+
+        loop.Post(new MoonlightComputerRead(ask.CmdId, host, true, RunningGame.Of(9)));
+        WaitFor(() => order.Contains("gameResult"));
+
+        var sent = order.ToArray();
+        Assert.Equal("moonlight", sent[Array.IndexOf(sent, "gameResult") - 1]);
+        var answered = Assert.Single(log.Entries, entry => entry.Msg == "gameResult");
+        Assert.Equal(("g1", false, (int?)9), ((string)answered.Data!["requestId"]!, (bool)answered.Data["ok"]!, (int?)answered.Data["conflictGameId"]));
+
+        // The session: its window shows, the window goes, and the computer does not answer. The end is lost, which is a warning.
+        loop.Post(new LaunchGame("g2", host, 1));
+        WaitFor(() => dispatched.OfType<AskMoonlightComputers>().Count(ask => ask.BeforeStart) == 2);
+        loop.Post(new MoonlightComputerRead(dispatched.OfType<AskMoonlightComputers>().Last(ask => ask.BeforeStart).CmdId, host, true, RunningGame.None));
+        WaitFor(() => dispatched.OfType<StartApp>().Any());
+        var session = dispatched.OfType<StartApp>().Last().AppId;
+        loop.Post(new AppWindowAttached(session, 0x500, 5000, Adopted: false));
+        loop.Post(new StreamWindowLost(session));
+        WaitFor(() => dispatched.OfType<AskMoonlightComputers>().Last() is { BeforeStart: false } last && last.CmdId > ask.CmdId && log.Entries.Count(entry => entry.Msg == "moonlightSession") >= 2);
+        loop.Post(new MoonlightComputerRead(dispatched.OfType<AskMoonlightComputers>().Last().CmdId, host, false, RunningGame.Unknown));
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "moonlightSession" && entry.Level == LogLevel.Warn));
+
+        var entries = log.Entries.Where(entry => entry.Msg == "moonlightSession").ToArray();
+        Assert.All(entries[..^1], entry => Assert.Equal(LogLevel.Info, entry.Level));
+        Assert.Equal((host, (int?)1, "lost"), ((string)entries[^1].Data!["hostId"]!, (int?)entries[^1].Data!["gameId"], (string)entries[^1].Data!["outcome"]!));
+        Assert.All(log.Entries, entry => Assert.DoesNotContain("TEST-", JsonSerializer.Serialize(entry.Data)));
+    }
+
     /// <summary>
     /// Ticket 8.3: the loop logs the keyboard decisions (<c>oskOpened</c>, <c>oskClosed</c>, <c>oskIgnored</c>) and the log-only port logs every command,
     /// both without any text.

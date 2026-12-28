@@ -23,7 +23,7 @@ public sealed partial class Orchestrator
     private OrchestratorResult OnStop(string appId, bool restart)
     {
         var intent = restart ? nameof(RestartApp) : nameof(CloseApp);
-        if (!_appsById.TryGetValue(appId, out var app))
+        if (!_appsById.TryGetValue(appId, out var app) || ReferenceEquals(app, _session))
         {
             return Ignored(intent, appId, "nieznany appId");
         }

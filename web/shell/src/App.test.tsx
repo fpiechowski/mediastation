@@ -166,6 +166,32 @@ describe('the view that the Shell draws', () => {
     expect(line()).toBe(before);
   });
 
+  it('brings the answer about a game and the failure of Moonlight to the open screen (AD-30)', () => {
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
+    const message = (rev: number, state: string, openFailure: object | null = null) =>
+      emit({
+        v: 1,
+        type: 'moonlight',
+        payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure, computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }] },
+      });
+    const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    message(1, 'on');
+    press('down');
+    press('ok');
+    press('ok');
+    expect(sent()).toContainEqual(['launchGame', { requestId: 'g1', hostId: 'host-1', gameId: 1 }]);
+
+    message(2, 'on', { seq: 1, reason: 'moonlightMissing' });
+    expect(container.querySelector('.computer .page-status')!.textContent).toBe('Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama.');
+
+    message(3, 'off', { seq: 1, reason: 'moonlightMissing' });
+    emit({ v: 1, type: 'gameResult', payload: { requestId: 'g1', action: 'launch', ok: false, errorCode: 'computerOff', conflict: null } });
+    expect(container.querySelector('.computer__heading')!.textContent).toBe('Ten komputer nie odpowiada');
+  });
+
   it('keeps OK and click of the open screen waiting 500 ms after its message changes (AD-29)', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };

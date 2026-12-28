@@ -1305,6 +1305,88 @@ body {
   color: var(--focus-ink);
 }
 
+.computer__button--ghost {
+  background: transparent;
+  color: var(--text-2);
+}
+
+/* components.session-bar: the place above the grid on tabs-top, 96px. It clips the bar, which scrolls away with the grid (--grid-offset). */
+.session-slot {
+  position: absolute;
+  top: var(--tabs-top);
+  left: var(--gutter);
+  right: var(--gutter);
+  height: 96px;
+  overflow: hidden;
+}
+
+.session-bar {
+  height: 96px;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 0 32px;
+  border-radius: 20px;
+  background: var(--surface);
+  transform: translateY(var(--grid-offset, 0px));
+  transition: transform var(--focus-duration) ease-out;
+}
+
+.session-bar__icon {
+  flex: none;
+  font-size: var(--row-label-line);
+}
+
+.session-bar__text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.session-bar__line,
+.session-bar__other {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.session-bar__line {
+  font-size: var(--row-label-size);
+  font-weight: var(--row-label-weight);
+  line-height: var(--row-label-line);
+}
+
+.session-bar__other {
+  font-size: var(--row-sub-size);
+  line-height: var(--row-sub-line);
+  color: var(--text-2);
+}
+
+.session-bar__edge {
+  flex: none;
+}
+
+/* Only the name of the game is cut. */
+.session-bar__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.session-bar__buttons {
+  flex: none;
+  display: flex;
+  gap: var(--space-3);
+  list-style: none;
+}
+
+/* The chip "Uruchamiam…" on a cover. */
+.cover__chip {
+  left: var(--space-2);
+  bottom: var(--space-2);
+}
+
 /* The current value of a list of options. */
 .dialog__check {
   margin-left: auto;

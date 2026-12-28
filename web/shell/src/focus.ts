@@ -3,10 +3,12 @@
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
+import type { GameResult } from '../../contracts/generated/game-result';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import { failureSeq, isMissing } from './moonlightRows';
-import { computerAction, computerClick, openComputer, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
+import { computerAction, computerClick, openComputer, showState, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
+import { sessionBar } from './sessionBar';
 import {
   applySettingsAction,
   applySettingsClick,
@@ -64,6 +66,10 @@ export interface FocusState {
   computer: ComputerNav | null;
   /** The game that the user chose last on the screen of each computer, by `hostId`; lives until the page reloads. */
   lastGames: Partial<Record<string, number>>;
+  /** The number of the last `launchGame`, for its `requestId`. */
+  lastRequest: number;
+  /** The name of the game of the last session, for the line of a client that does not close. */
+  sessionTitle: string | null;
 }
 
 /** Pozycje AppMenu w kolejności: indeks 0 „Uruchom ponownie”, 1 „Zamknij”. */
@@ -83,6 +89,8 @@ export const initialFocusState: FocusState = {
   moonlight: null,
   computer: null,
   lastGames: {},
+  lastRequest: 0,
+  sessionTitle: null,
 };
 
 /** Cel `focusRequest.target` oznaczający fokus startowy (FocusRequest.DefaultTarget w Core). */
@@ -104,7 +112,8 @@ function focusTile(state: FocusState, tile: AppTile): FocusState {
  * kafelek pierwszej niepustej zakładki (inaczej ekran nie ma fokusu i OK nic nie uruchamia), `<appId>` → ten kafelek
  * i jego zakładka. Nieznany `appId` zostawia fokus bez zmian (a `seq` i tak jest zużyty). With no tile at all, `default`
  * goes to the settings button. A new `seq` closes the menu, the settings and the screen of a computer; the end of the window that the screen or
- * the settings opened keeps them (AD-26).
+ * the settings opened keeps them (AD-26). A request with `gameId` is the end of a game that ran in the foreground: the screen of its computer
+ * opens again at that game, and the `moonlight` message of the same step sets its start focus (AD-30).
  */
 export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): FocusState {
   const request = snapshot.focusRequest;
@@ -118,7 +127,12 @@ export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): F
 
   const closed: FocusState = { ...state, menu: null, computer: null, settings: closeSettings(state.settings) };
   const noTiles: FocusState = request.target === DEFAULT_TARGET ? { ...closed, zone: 'settings', focusedAppId: null } : closed;
-  return { ...(target ? focusTile(closed, target) : noTiles), appliedSeq: request.seq };
+  const next: FocusState = { ...(target ? focusTile(closed, target) : noTiles), appliedSeq: request.seq };
+  const gameId = request.gameId ?? null;
+  const computer = gameId === null ? undefined : next.moonlight?.computers.find((entry) => entry.hostId === request.target);
+  if (gameId === null || computer === undefined) return next;
+  const nav = openComputer(computer, gameId, isOutdated(next.moonlight), sessionBar(next.moonlight, computer.hostId));
+  return { ...next, computer: { ...nav, entry: true }, lastGames: { ...next.lastGames, [computer.hostId]: gameId } };
 }
 
 /** The Home or the focus request that comes from the window that the open screen opened: `appId` is its entry. */
@@ -138,11 +152,32 @@ const isOutdated = (moonlight: ShellMoonlight | null) => moonlight?.program?.sta
 
 /** A `moonlight` message: the open screen follows its computer, and the Moonlight section its rows. A computer that is gone leaves the Game tab (AD-29). */
 export function applyMoonlight(state: FocusState, moonlight: ShellMoonlight, apps: readonly AppTile[], now: number): FocusState {
-  const next: FocusState = { ...state, moonlight, settings: moonlightArrived(state.settings, state.moonlight, moonlight, now) };
+  const next: FocusState = {
+    ...state,
+    moonlight,
+    settings: moonlightArrived(state.settings, state.moonlight, moonlight, now),
+    sessionTitle: moonlight.session ? (moonlight.session.title ?? null) : state.sessionTitle,
+  };
   if (next.computer === null) return next;
   const computer = shownComputer(next);
   if (computer === undefined) return reconcileTiles({ ...next, computer: null, activeTab: 'game' }, apps);
-  return { ...next, computer: updateComputer(next.computer, computer, now, isOutdated(moonlight)) };
+  return { ...next, computer: updateComputer(next.computer, computer, now, isOutdated(moonlight), sessionBar(moonlight, computer.hostId)) };
+}
+
+/**
+ * The answer to the `launchGame` of the open screen (AD-30): a computer that is off or unpaired turns the grid into its message, and a client
+ * that does not close gives the line under the name. Every other answer shows through the `moonlight` message.
+ */
+export function applyGameResult(state: FocusState, result: GameResult, now: number): FocusState {
+  const nav = state.computer;
+  if (nav === null || nav.requested !== result.requestId) return state;
+  const done: ComputerNav = { ...nav, requested: null };
+  const computer = shownComputer(state);
+  if ((result.errorCode === 'computerOff' || result.errorCode === 'computerUnpaired') && computer !== undefined) {
+    return { ...state, computer: showState(done, computer, now, isOutdated(state.moonlight)) };
+  }
+  if (result.errorCode === 'appCloseFailed') return { ...state, computer: { ...done, closeFailed: { title: state.sessionTitle } } };
+  return { ...state, computer: done };
 }
 
 /** An Action on the screen of a computer: Back and Home leave it, except the Home from the window that this screen opened. */
@@ -153,18 +188,24 @@ function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly A
   }
   const computer = shownComputer(state);
   if (computer === undefined) return { state };
-  const step = computerAction(nav, computer, action, now);
-  return { state: atComputer(state, step.nav, step.intent), intent: step.intent };
+  const step = computerAction(nav, computer, action, now, sessionBar(state.moonlight, nav.hostId));
+  return atComputer(state, step.nav, step.intent);
 }
 
 /**
- * The new state of the screen; a cover that the user moved to is the last chosen game of the computer. An OK that opens the Moonlight window
- * remembers the last failure, so only a newer one shows its line.
+ * The new state of the screen; a cover that the user moved to is the last chosen game of the computer. An OK that opens the Moonlight window or
+ * starts a game remembers the last failure, so only a newer one shows its line. A launch gets its `requestId` here.
  */
-function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent | undefined): FocusState {
-  const nav = intent?.type === 'openMoonlight' ? { ...next, failedAfter: failureSeq(state.moonlight) } : next;
+function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent | undefined): ActionResult {
+  const lastRequest = intent?.type === 'launchGame' ? state.lastRequest + 1 : state.lastRequest;
+  const sent: FocusIntent | undefined = intent?.type === 'launchGame' ? { ...intent, requestId: `g${lastRequest}` } : intent;
+  let nav = next;
+  if (sent?.type === 'openMoonlight' || sent?.type === 'launchGame') nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
+  // A second OK before the answer is refused as busy; the answer that counts stays the one of the first request.
+  if (sent?.type === 'launchGame' && nav.requested === null) nav = { ...nav, requested: sent.requestId };
   const moved = nav.gameId !== null && nav.gameId !== state.computer?.gameId;
-  return { ...state, computer: nav, lastGames: moved ? { ...state.lastGames, [nav.hostId]: nav.gameId! } : state.lastGames };
+  const lastGames = moved ? { ...state.lastGames, [nav.hostId]: nav.gameId! } : state.lastGames;
+  return { state: { ...state, computer: nav, lastGames, lastRequest }, intent: sent };
 }
 
 /** The focused tile left the snapshot (it is hidden): the first tile of the tab, or the tab row when the tab is empty. */
@@ -216,7 +257,12 @@ export function viewOf(state: FocusState): ViewChanged {
 }
 
 /** Intent do wysłania przez most. */
-export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | ComputerIntent | SettingIntent;
+export type FocusIntent =
+  | { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string }
+  | { type: 'installUpdate' }
+  | Exclude<ComputerIntent, { type: 'launchGame' }>
+  | { type: 'launchGame'; requestId: string; hostId: string; gameId: number | null }
+  | SettingIntent;
 
 export interface ActionResult {
   state: FocusState;
@@ -284,7 +330,8 @@ export function applyAction(
         const computer = state.moonlight?.computers.find((entry) => entry.hostId === focused.appId);
         // With no Moonlight the tile of a computer does nothing.
         if (action.phase !== 'press' || computer === undefined || focused.state === 'unavailable') return { state };
-        return { state: { ...state, computer: openComputer(computer, state.lastGames[computer.hostId], isOutdated(state.moonlight)) } };
+        const bar = sessionBar(state.moonlight, computer.hostId);
+        return { state: { ...state, computer: openComputer(computer, state.lastGames[computer.hostId], isOutdated(state.moonlight), bar) } };
       }
       const openMenu = { state: { ...state, menu: { appId: focused.appId, item: 0 } } };
       if (action.phase === 'long') {
@@ -374,12 +421,12 @@ export function applyClick(
   now = 0,
 ): ActionResult {
   if (shellOsk) return { state };
-  if (target.kind === 'game' || target.kind === 'computerButton') {
+  if (target.kind === 'game' || target.kind === 'computerButton' || target.kind === 'barButton') {
     // Without the screen these targets are late and do nothing.
     const computer = shownComputer(state);
     if (state.computer === null || computer === undefined) return { state };
-    const step = computerClick(state.computer, computer, target, now);
-    return { state: atComputer(state, step.nav, step.intent), intent: step.intent };
+    const step = computerClick(state.computer, computer, target, now, sessionBar(state.moonlight, computer.hostId));
+    return atComputer(state, step.nav, step.intent);
   }
   if (state.computer !== null) return { state };
   if (isSettingsTarget(target)) {

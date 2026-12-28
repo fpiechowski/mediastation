@@ -51,7 +51,7 @@ public sealed partial class Orchestrator
         // A computer has no process, so its value goes to the disk at once.
         _appsById.TryGetValue(change.AppId, out var app);
         var appId = change.AppId;
-        if ((app is null && !IsComputer(appId)) || (app is not null && app == _link) || IsRemoving(appId))
+        if ((app is null && !IsComputer(appId)) || (app is not null && (app == _link || app == _session)) || IsRemoving(appId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -60,6 +60,15 @@ public sealed partial class Orchestrator
         {
             // A show cancels the hide that waits; the close itself goes on.
             _closeWaits.Remove(appId);
+            if (_hideAfterSession?.HostId == appId)
+            {
+                _hideAfterSession = null;
+            }
+        }
+        else if (_hideAfterSession?.HostId == appId)
+        {
+            _hideAfterSession = (changeId, appId);
+            return OrchestratorResult.None;
         }
         else if (_closeWaits.ContainsKey(appId))
         {
@@ -78,6 +87,12 @@ public sealed partial class Orchestrator
         if (change.Hidden == (last?.Hidden ?? IsChosenHidden(_preferences, appId)))
         {
             return Answer(changeId, null);
+        }
+
+        // The game of a computer is only disconnected: its client ends, then the write goes (AD-30).
+        if (change.Hidden && app is null && HideAfterSession(changeId, appId) is { } afterSession)
+        {
+            return afterSession;
         }
 
         return change.Hidden && app is not null

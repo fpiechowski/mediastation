@@ -19,6 +19,12 @@ public static class BuiltInConfig
     /// <summary>The id of the internal entry <c>link</c> that opens the website of Moonlight (AD-26); also the name of its browser profile.</summary>
     public const string LinkAppId = "moonlight-link";
 
+    /// <summary>The id of the internal entry of the game session (AD-30).</summary>
+    public const string MoonlightSessionId = "moonlight-session";
+
+    /// <summary>The entry of the game session without a target: no tile, no probe and no file has it.</summary>
+    public static MoonlightApp SessionTile(string id) => new(id, AppCategory.Game, "Moonlight", "moonlight.png") { IsSession = true };
+
     /// <summary>The entry of the whole Moonlight application: a <c>moonlight</c> entry in app mode.</summary>
     public static MoonlightApp MoonlightTile(string id) => new(id, AppCategory.Game, "Moonlight", "moonlight.png");
 

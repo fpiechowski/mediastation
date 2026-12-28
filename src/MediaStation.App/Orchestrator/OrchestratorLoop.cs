@@ -30,6 +30,7 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<TextFieldMessage>? _publishText;
     private readonly Action<ShellPrograms>? _publishPrograms;
     private readonly Action<ShellMoonlight>? _publishMoonlight;
+    private readonly Action<GameResult>? _publishGameResult;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -49,7 +50,8 @@ public sealed class OrchestratorLoop : IDisposable
         Action<SettingResult>? publishSettingResult = null,
         Action<TextFieldMessage>? publishText = null,
         Action<ShellPrograms>? publishPrograms = null,
-        Action<ShellMoonlight>? publishMoonlight = null)
+        Action<ShellMoonlight>? publishMoonlight = null,
+        Action<GameResult>? publishGameResult = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -66,6 +68,7 @@ public sealed class OrchestratorLoop : IDisposable
         _publishMoonlight = publishMoonlight;
         _publishSettingResult = publishSettingResult;
         _publishText = publishText;
+        _publishGameResult = publishGameResult;
         _log = log;
         _thread = new Thread(Run)
         {
@@ -266,6 +269,26 @@ public sealed class OrchestratorLoop : IDisposable
         else
         {
             _log.Info(Src, "closeResolved", data);
+        }
+    }
+
+    private void LogGameSession(GameSessionTrace trace)
+    {
+        var data = new Dictionary<string, object?>
+        {
+            ["state"] = Name(trace.State),
+            ["hostId"] = trace.HostId,
+            ["gameId"] = trace.GameId,
+            ["outcome"] = trace.Outcome is { } outcome ? Name(outcome) : null,
+            ["exitCode"] = trace.ExitCode,
+        };
+        if (trace.Outcome is SessionOutcome.Lost or SessionOutcome.StartFailed)
+        {
+            _log.Warn(Src, "moonlightSession", data);
+        }
+        else
+        {
+            _log.Info(Src, "moonlightSession", data);
         }
     }
 
@@ -550,6 +573,24 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.Moonlight is { } moonlight)
                 {
                     _publishMoonlight?.Invoke(moonlight);
+                }
+
+                // AD-30: the answer to `launchGame` goes after the `moonlight` of the same step. The log gets ids and codes only, never a title.
+                foreach (var answer in result.GameResults)
+                {
+                    _log.Info(Src, "gameResult", new Dictionary<string, object?>
+                    {
+                        ["requestId"] = answer.RequestId,
+                        ["ok"] = answer.Ok,
+                        ["errorCode"] = answer.ErrorCode is { } gameError ? Name(gameError) : null,
+                        ["conflictGameId"] = answer.Conflict?.GameId,
+                    });
+                    _publishGameResult?.Invoke(answer);
+                }
+
+                if (result.GameSession is { } session)
+                {
+                    LogGameSession(session);
                 }
 
                 if (result.Programs is { } programs)

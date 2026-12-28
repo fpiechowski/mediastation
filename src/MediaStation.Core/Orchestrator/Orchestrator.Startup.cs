@@ -40,6 +40,12 @@ public sealed partial class Orchestrator
 
         foreach (var app in _apps)
         {
+            // The session is no tile, and its client of an earlier instance is not adopted here.
+            if (ReferenceEquals(app, _session))
+            {
+                continue;
+            }
+
             // An adopted application would have no tile (AD-25).
             if (IsHidden(app.AppId))
             {

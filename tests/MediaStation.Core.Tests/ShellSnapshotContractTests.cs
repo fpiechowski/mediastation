@@ -172,6 +172,20 @@ public class ShellSnapshotContractTests
             json);
     }
 
+    // A session of a game in the background (AD-30): the tile of its computer says so; without one the field is an explicit null.
+    [Fact]
+    public void The_computer_of_a_tile_has_its_session_or_an_explicit_null()
+    {
+        var tile = new AppSnapshot("host-a", AppCategory.Game, AppLifecycleState.NotRunning, "TEST-PC-1", null, AppType.Moonlight, null, null,
+            new ComputerSnapshot(ComputerState.On, null, new ComputerSession(null, true)));
+
+        var json = ContractJson.Serialize(PlaceholderSnapshot with { Apps = [tile, tile with { Computer = new ComputerSnapshot(ComputerState.Off, null) }] });
+
+        Assert.Contains("""computer":{"state":"on","game":null,"session":{"title":null,"gameEnded":true}}}""", json);
+        Assert.Contains("""computer":{"state":"off","game":null,"session":null}}""", json);
+        Assert.Equal(tile, ContractJson.Deserialize<ShellSnapshot>(json)!.Apps[0]);
+    }
+
     [Fact]
     public void Ready_envelope_parses_with_null_payload()
     {

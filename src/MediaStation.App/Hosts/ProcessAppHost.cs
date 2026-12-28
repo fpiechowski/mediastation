@@ -722,6 +722,24 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
         }
     }
 
+    /// <summary>
+    /// Posts a fact of a live session by the rule of <see cref="TryPostWindow"/>: nothing for a session that is stopping, whose exit was reported or that is
+    /// no longer the app's (<c>false</c>), so no fact follows its <see cref="ProcessExited"/>.
+    /// </summary>
+    protected bool TryPostSessionFact(string appId, TSession session, IOrchestratorMessage fact)
+    {
+        lock (_gate)
+        {
+            if (session.Stopping || session.ExitReported || !_sessions.TryGetValue(appId, out var current) || !ReferenceEquals(current, session))
+            {
+                return false;
+            }
+
+            _post(fact);
+            return true;
+        }
+    }
+
     /// <summary>An unexpected exception of a command: the entry named by the host and <see cref="ErrorCode.Unexpected"/>.</summary>
     protected void Fail(Command command, Exception ex)
     {

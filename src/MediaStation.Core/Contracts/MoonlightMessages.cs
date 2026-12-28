@@ -12,9 +12,10 @@ public sealed record ReadMoonlightStore(long CmdId) : Command(CmdId);
 
 /// <summary>
 /// Command of the Orchestrator to the Moonlight catalog port (AD-29): ask each computer of <see cref="HostIds"/> for its state. The port answers with exactly
-/// one <see cref="MoonlightComputerRead"/> per computer, also after an error. No address is in this contract.
+/// one <see cref="MoonlightComputerRead"/> per computer, also after an error. No address is in this contract. <see cref="BeforeStart"/> marks the question
+/// before the start of a game (AD-30): its HTTP and HTTPS answers together fit in a shorter time.
 /// </summary>
-public sealed record AskMoonlightComputers(long CmdId, IReadOnlyList<string> HostIds) : Command(CmdId);
+public sealed record AskMoonlightComputers(long CmdId, IReadOnlyList<string> HostIds, bool BeforeStart = false) : Command(CmdId);
 
 /// <summary>
 /// Command of the Orchestrator to the Moonlight catalog port (AD-29): read the games of one computer. The port answers with exactly one

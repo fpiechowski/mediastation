@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Browser;
 using MediaStation.App.Hosts.Moonlight;
@@ -91,6 +92,121 @@ public class MoonlightHostTests
         Assert.Equal(@"C:\Program Files\Moonlight Game Streaming", launch.Data["workingDirectory"]);
         Assert.Equal(info.ArgumentList.ToArray(), Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["args"]));
         Assert.Contains("--display-mode borderless --mute-on-focus-loss", (string)launch.Data["commandLine"]!, StringComparison.Ordinal);
+    }
+
+    // --- The session of a game started from the screen of a computer (AD-30) ---
+
+    private static readonly MoonlightApp PcSession = new(AppId, AppCategory.Game, "Moonlight", "moonlight.png", "alder", "TEST-GAME-1") { IsSession = true };
+
+    [Fact]
+    public async Task A_session_stop_closes_the_stream_window_without_quit()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal([process.Id + 2L], rig.PostedCloses);
+        Assert.IsType<ProcessExited>(rig.Posted[2]);
+        Assert.Equal(new CommandCompleted(2), rig.Posted[3]);
+    }
+
+    [Fact]
+    public async Task A_session_whose_stream_window_is_gone_for_3_seconds_reports_it_once_and_keeps_the_client()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        // The Qt window is no stream window.
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Windows.Remove(process.Id + 2);
+        await rig.AdvanceUntil(() => rig.Posted.OfType<StreamWindowLost>().Any());
+        await rig.AdvanceFor(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(new StreamWindowLost(AppId), Assert.Single(rig.Posted.OfType<StreamWindowLost>()));
+        Assert.Equal(0, process.KillCalls);
+        Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStreamWindowLost");
+    }
+
+    [Fact]
+    public async Task A_session_start_logs_no_name_of_a_game()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        Assert.Contains("TEST-GAME-1", Assert.Single(rig.Starts).ArgumentList);
+        var args = Assert.IsAssignableFrom<IReadOnlyList<string>>(Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch").Data!["args"]);
+        Assert.Equal("<game>", args[2]);
+        Assert.DoesNotContain("TEST-GAME-1", string.Join('\n', rig.Log.Entries.SelectMany(e => e.Data?.Values.Select(v => v is IEnumerable<string> list ? string.Join(' ', list) : v?.ToString()) ?? [])));
+    }
+
+    [Fact]
+    public async Task A_stream_window_that_comes_back_within_3_seconds_reports_nothing()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        var stream = new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false);
+        rig.Windows.Add(stream);
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        foreach (var _ in new[] { 1, 2 })
+        {
+            rig.Windows.Remove(stream.Hwnd);
+            await rig.AdvanceFor(TimeSpan.FromSeconds(2));
+            rig.Windows.Add(stream);
+            await rig.AdvanceFor(TimeSpan.FromSeconds(2));
+        }
+
+        Assert.Empty(rig.Posted.OfType<StreamWindowLost>());
+    }
+
+    [Fact]
+    public async Task A_session_start_that_times_out_logs_no_line_of_the_client()
+    {
+        var rig = new Rig(entry: PcSession) { ClientLog = ["serverinfo request failed: HostNotFoundError TEST-GAME-1"] };
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(901, process.Id, QtClass, Visible: true, HasOwner: false));
+        process.OnKill = () => rig.Windows.Remove(901);
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitLog("appLaunch");
+
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 1);
+        await rig.WaitLog("moonlightStartFailed");
+
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+        Assert.True(failed.Data!.ContainsKey("failedStage"));
+        Assert.False(failed.Data.ContainsKey("moonlightLogHints"));
+        Assert.DoesNotContain("TEST-GAME-1", JsonSerializer.Serialize(rig.Log.Entries.Select(e => e.Data)));
+    }
+
+    [Fact]
+    public async Task A_session_client_that_ends_reports_its_exit_code()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+
+        process.ExitCodeValue = 3;
+        process.Exit();
+        await rig.AdvanceUntil(() => rig.Posted.OfType<ProcessExited>().Any());
+
+        Assert.Equal(3, Assert.Single(rig.Posted.OfType<ProcessExited>()).ExitCode);
     }
 
     /// <summary>The tile in app mode (AD-11): no <c>host</c> and no <c>app</c>, so no <c>stream</c> arguments and no <c>quit</c> (backlog-30).</summary>

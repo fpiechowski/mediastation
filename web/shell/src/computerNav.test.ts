@@ -3,7 +3,7 @@ import type { Action } from '../../contracts/generated/action';
 import type { ShellComputer, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { BLOCK_MS, bodyOf, type ComputerBody } from './computerNav';
-import { applyAction, applyClick, applyFocusRequest, applyMoonlight, initialFocusState, shownComputer, viewOf, type FocusState } from './focus';
+import { applyAction, applyClick, applyFocusRequest, applyGameResult, applyMoonlight, initialFocusState, shownComputer, viewOf, type FocusState } from './focus';
 
 // The screen of a computer of Moonlight (AD-29). All names, ids and titles are made up.
 
@@ -100,17 +100,18 @@ describe('the grid (E03-REQ-07)', () => {
     expect(focus(key(open(), 'right', 0, 'repeat').state)).toBe(2);
   });
 
-  it.each(['press', 'long'] as const)('OK (%s) on a cover sends nothing', (phase) => {
-    const state = open();
+  it('OK on a cover starts the game, and long OK does nothing', () => {
+    const state = press(open(), 'right');
 
-    expect(key(state, 'ok', 0, phase)).toEqual({ state, intent: undefined });
+    expect(key(state, 'ok').intent).toEqual({ type: 'launchGame', requestId: 'g1', hostId: HOST, gameId: 2 });
+    expect(key(state, 'ok', 0, 'long').intent).toBeUndefined();
   });
 
-  it('a click moves the focus to the cover and sends nothing', () => {
+  it('a click moves the focus to the cover and starts the game', () => {
     const step = applyClick(open(), apps, { kind: 'game', gameId: 9 });
 
     expect(focus(step.state)).toBe(9);
-    expect(step.intent).toBeUndefined();
+    expect(step.intent).toEqual({ type: 'launchGame', requestId: 'g1', hostId: HOST, gameId: 9 });
   });
 
   it('keeps the last chosen game of the computer for the next opening', () => {
@@ -285,5 +286,162 @@ describe('the Moonlight window (E03-REQ-09)', () => {
     expect(request(opened(), 'other')).toMatchObject({ computer: null, focusedAppId: 'other' });
     expect(request(open(), WHOLE).computer).toBeNull();
     expect(request(open(), 'default').computer).toBeNull();
+  });
+});
+
+describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
+  const running = { gameId: 2, title: 'TEST-GAME-2' };
+  const session = (part: Partial<NonNullable<ShellMoonlight['session']>> = {}) => ({ hostId: HOST, gameId: 2, title: 'TEST-GAME-2', background: true, gameEnded: false, ...part });
+  const lost = { hostId: HOST, gameId: 3, outcome: 'lost' as const, otherGameTitle: null };
+  const failed = { hostId: HOST, gameId: 3, outcome: 'startFailed' as const, otherGameTitle: null };
+
+  const message = (part: Partial<ShellComputer> = {}, extra: Partial<ShellMoonlight> = {}): ShellMoonlight => ({ ...moonlight(computer(part)), ...extra });
+  const enter = (part: Partial<ShellComputer> = {}, extra: Partial<ShellMoonlight> = {}) => key(applyMoonlight(home, message(part, extra), apps, 0), 'ok').state;
+  const next = (state: FocusState, part: Partial<ShellComputer> = {}, extra: Partial<ShellMoonlight> = {}, now = 1000) =>
+    applyMoonlight(state, message(part, extra), apps, now);
+  const bar = (state: FocusState) => state.computer?.bar ?? null;
+  const sent = (state: FocusState, now = 0) => key(state, 'ok', now).intent;
+
+  it.each<[string, Partial<ShellComputer>, Partial<ShellMoonlight>, string, number | null]>([
+    ['a running game', { running }, {}, 'backToGame', 2],
+    ['the live session', { running }, { session: session() }, 'backToGame', null],
+    ['the picture of an ended game', {}, { session: session({ gameEnded: true }) }, 'backToPicture', null],
+    ['a lost connection', {}, { lastOutcome: lost }, 'backToGame', 3],
+    ['a failed start before the running game', { running }, { lastOutcome: failed }, 'tryAgain', 3],
+  ])('the screen opens on the bar of %s', (_, part, extra, button, gameId) => {
+    const state = enter(part, extra);
+
+    expect(bar(state)).toBe(button);
+    expect(sent(state)).toEqual({ type: 'launchGame', requestId: 'g1', hostId: HOST, gameId });
+  });
+
+  it('a computer with no session and no outcome has no bar, and Up stays on the first row', () => {
+    const state = enter({}, { lastOutcome: { ...lost, hostId: 'host-2' }, session: session({ hostId: 'host-2' }) });
+
+    expect(bar(state)).toBeNull();
+    expect(bar(press(state, 'up'))).toBeNull();
+  });
+
+  it('the arrows go between the buttons of the bar, down to the last chosen game and up from the first row', () => {
+    const state = enter({}, { lastOutcome: failed });
+
+    expect(bar(press(state, 'right'))).toBe('openMoonlight');
+    expect(sent(press(state, 'right'))).toEqual({ type: 'openMoonlight' });
+    expect(bar(press(state, 'right', 'right'))).toBe('openMoonlight');
+    expect(bar(press(state, 'right', 'left'))).toBe('tryAgain');
+    expect(press(state, 'down', 'right').computer).toMatchObject({ bar: null, gameId: 2 });
+    expect(bar(press(state, 'down', 'right', 'up'))).toBe('tryAgain');
+    expect(bar(press(state, 'down', 'down', 'up'))).toBeNull();
+  });
+
+  it('Up from the buttons of a message goes to the bar, and Down comes back', () => {
+    const state = enter({ state: 'off', games: [] }, { lastOutcome: lost });
+
+    expect(bar(state)).toBe('backToGame');
+    expect(press(state, 'down').computer).toMatchObject({ bar: null, button: 'checkAgain' });
+    expect(bar(press(state, 'down', 'up'))).toBe('backToGame');
+  });
+
+  it('a click on a button of the bar presses it', () => {
+    const state = enter({}, { lastOutcome: failed });
+
+    expect(applyClick(state, apps, { kind: 'barButton', button: 'openMoonlight' }).intent).toEqual({ type: 'openMoonlight' });
+    expect(applyClick(state, apps, { kind: 'barButton', button: 'backToGame' }).intent).toBeUndefined();
+  });
+
+  it('a bar that appears or goes does not move the focus of the grid', () => {
+    const state = press(enter(), 'right');
+    const shown = next(state, { running });
+
+    expect(shown.computer).toEqual(state.computer);
+    expect(next(shown).computer).toEqual(state.computer);
+  });
+
+  it('a focused button that goes leaves the focus on the first button or on the game, and OK waits 500 ms', () => {
+    const state = enter({}, { lastOutcome: failed });
+    const other = next(press(state, 'right'), {}, { lastOutcome: lost });
+    const gone = next(state);
+
+    expect(other.computer).toMatchObject({ bar: 'backToGame', blockedUntil: 1000 + BLOCK_MS });
+    expect(gone.computer).toMatchObject({ bar: null, gameId: 1, blockedUntil: 1000 + BLOCK_MS });
+    expect(sent(gone, 1499)).toBeUndefined();
+  });
+
+  it('the second sentence that goes leaves the focus and does not block', () => {
+    const state = press(enter({}, { lastOutcome: { ...failed, otherGameTitle: 'TEST-GAME-2' } }), 'right');
+
+    expect(next(state, {}, { lastOutcome: failed }).computer).toEqual(state.computer);
+  });
+
+  it('a screen that opens while the computer is checked takes the start focus with the first state, and blocks OK', () => {
+    const checking = enter({ state: 'checking' });
+    const known = next(checking, { running });
+
+    expect(bar(checking)).toBeNull();
+    expect(known.computer).toMatchObject({ bar: 'backToGame', entry: false, blockedUntil: 1000 + BLOCK_MS });
+  });
+
+  it('an Action of the user ends the wait for the start focus', () => {
+    const checking = press(enter({ state: 'checking' }), 'right');
+
+    expect(next(checking, { running }).computer).toMatchObject({ bar: null, gameId: 2 });
+  });
+
+  const request = (state: FocusState, gameId: number | null) =>
+    applyFocusRequest(state, { rev: 3, screen: 'placeholder', configErrors: [], apps, focusRequest: { target: HOST, seq: 2, gameId }, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: '', computersUnreadable: false, configRecovery: null });
+
+  it.each([true, false])('the end of a game in the foreground brings the screen back at that game (screen open: %s)', (opened) => {
+    const start = opened ? enter() : applyMoonlight(home, message(), apps, 0);
+    const back = next(request(start, 5), {}, { lastOutcome: lost });
+
+    expect(back.computer).toMatchObject({ hostId: HOST, gameId: 5, bar: 'backToGame', entry: false, blockedUntil: 1000 + BLOCK_MS });
+    expect(viewOf(back)).toEqual({ view: 'computer', hostId: HOST });
+  });
+
+  it('a focus request with no game closes the screen', () => {
+    expect(request(enter(), null).computer).toBeNull();
+  });
+
+  it.each(['computerOff', 'computerUnpaired'] as const)('a launch that finds the computer %s turns the grid into the message', (errorCode) => {
+    const launched = key(enter(), 'ok').state;
+    const state = errorCode === 'computerOff' ? 'off' : 'unpaired';
+    const changed = next(launched, { state });
+    const result = applyGameResult(changed, { requestId: 'g1', action: 'launch', ok: false, errorCode, conflict: null }, 3000);
+
+    expect(changed.computer!.body).toBe('grid');
+    expect(result.computer).toMatchObject({ body: state, button: errorCode === 'computerOff' ? 'checkAgain' : 'openMoonlight', blockedUntil: 3000 + BLOCK_MS });
+  });
+
+  it('a client that does not close gives its game in the line; a result of another request changes nothing', () => {
+    const launched = key(press(next(enter(), {}, { session: session() }, 0), 'down', 'right'), 'ok').state;
+    const failure = { action: 'launch' as const, ok: false, errorCode: 'appCloseFailed' as const, conflict: null };
+
+    expect(applyGameResult(launched, { ...failure, requestId: 'g9' }, 0)).toEqual(launched);
+    expect(applyGameResult(launched, { ...failure, requestId: 'g1' }, 0).computer).toMatchObject({ closeFailed: { title: 'TEST-GAME-2' }, requested: null });
+    // Core can drop the session before the answer arrives: the line keeps the title.
+    const ended = next(launched, {}, { session: null }, 0);
+    expect(applyGameResult(ended, { ...failure, requestId: 'g1' }, 0).computer).toMatchObject({ closeFailed: { title: 'TEST-GAME-2' } });
+  });
+
+  it('a second OK before the answer does not replace the request that the screen waits for', () => {
+    const once = key(enter(), 'ok').state;
+    const twice = key(once, 'ok');
+
+    expect(twice.intent).toMatchObject({ type: 'launchGame', requestId: 'g2' });
+    expect(twice.state.computer!.requested).toBe('g1');
+  });
+
+  it('the Home of the window that "Open Moonlight" of the bar opened keeps the screen', () => {
+    const opened = key(press(enter({}, { lastOutcome: failed }), 'right'), 'ok').state;
+    const after = applyAction(opened, apps, action('home', 'press', WHOLE), undefined, null, 0).state;
+
+    expect(after.computer?.hostId).toBe(HOST);
+  });
+
+  it('a new launch forgets the earlier failures of the line', () => {
+    const state = key(enter(), 'ok').state;
+    const failure = applyGameResult(state, { requestId: 'g1', action: 'launch', ok: false, errorCode: 'appCloseFailed', conflict: null }, 0);
+
+    expect(key(failure, 'ok').state.computer).toMatchObject({ closeFailed: null, requested: 'g2' });
   });
 });

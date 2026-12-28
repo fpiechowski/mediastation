@@ -72,7 +72,7 @@ public sealed partial class Orchestrator
     // The Home that the Shell gets says which app it took from the foreground (AD-26); read before the step changes the state.
     private ActionMessage WithFromApp(ActionMessage action) =>
         action is { Kind: ActionKind.Home, Phase: ActionPhase.Press }
-            ? action with { FromAppId = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground)?.AppId }
+            ? action with { FromAppId = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground) is { } app ? ReturnIdOf(app) : null }
             : action;
 
     private static bool IsShellAction(ActionMessage action) => action.Kind switch
@@ -174,7 +174,7 @@ public sealed partial class Orchestrator
         return left with
         {
             Commands = commands,
-            Actions = [press with { Kind = ActionKind.Home, FromAppId = app.AppId }],
+            Actions = [press with { Kind = ActionKind.Home, FromAppId = ReturnIdOf(app) }],
         };
     }
 

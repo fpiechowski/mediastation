@@ -128,3 +128,25 @@ describe('tileStatus of a computer of Moonlight (AD-29)', () => {
     expect(computer('on', { title: null })).toEqual({ chip: { icon: 'play_arrow', label: 'W grze' }, line: { text: 'Włączony', dot: false } });
   });
 });
+
+describe('tileStatus of a session in the background (AD-30)', () => {
+  const background = (session: { title: string | null; gameEnded: boolean }, language: 'pl' | 'en' = 'pl') =>
+    tileStatus({ state: 'background', type: 'moonlight', contentTitle: null, unavailableReason: null, computer: { state: 'off', game: null, session } }, language);
+  const muted = { icon: 'volume_off', label: 'Wyciszony' };
+
+  it('names the game of the session, whatever the computer says', () => {
+    expect(background({ title: 'TEST-GAME-1', gameEnded: false })).toEqual({
+      chip: muted,
+      line: { text: 'W tle · TEST-GAME-1', dot: true, titled: { lead: 'W tle · ', title: 'TEST-GAME-1', tail: '' } },
+    });
+    expect(background({ title: 'TEST-GAME-1', gameEnded: false }, 'en').line?.text).toBe('In the background · TEST-GAME-1');
+  });
+
+  it.each([
+    { title: 'TEST-GAME-1', gameEnded: true },
+    { title: null, gameEnded: false },
+  ])('says only that it is muted for %j', (session) => {
+    expect(background(session)).toEqual({ chip: muted, line: { text: 'W tle · wyciszony', dot: true } });
+    expect(background(session, 'en').line?.text).toBe('In the background · muted');
+  });
+});

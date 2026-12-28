@@ -3,7 +3,8 @@
 // computer and then the sentence for a list that cannot be read. All names are fakes.
 //
 // The case saves screenshots in `pl` and `en` at three scales to `artifacts/l3-computers/`: a TV of 1080p at 100%, and a TV of 4K at 150% and 300% of
-// Windows. It checks the texts, that no chip, line or name is cut (the title of a long game has an ellipsis), that OK on a computer sends nothing while
+// Windows. It checks the texts, also of a session in the background (ticket 3.6), that no chip, line or name is cut (the title of a long game has an
+// ellipsis), that OK on a computer sends nothing while
 // the Shell has no `moonlight` message (its screen is shell-computer-screen.edge.test.ts), and that the Shell tells the host which screen it draws.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +41,7 @@ type Language = 'pl' | 'en';
 
 const LONG_TITLE = 'Test Game with a very long title that does not fit on the line of one tile';
 
-const tile = (appId: string, title: string, computer: { state: string; game: { title: string | null } | null } | null) => ({
+const tile = (appId: string, title: string, computer: { state: string; game: { title: string | null } | null; session?: { title: string | null; gameEnded: boolean } | null } | null) => ({
   appId,
   category: 'game',
   state: 'notRunning',
@@ -52,8 +53,8 @@ const tile = (appId: string, title: string, computer: { state: string; game: { t
   computer,
 });
 
-const computer = (number: number, state: string, game: { title: string | null } | null = null) =>
-  tile(`host-00000000-0000-4000-8000-00000000000${number}`, `TEST-PC-${number}`, { state, game });
+const computer = (number: number, state: string, game: { title: string | null } | null = null, session: { title: string | null; gameEnded: boolean } | null = null) =>
+  tile(`host-00000000-0000-4000-8000-00000000000${number}`, `TEST-PC-${number}`, { state, game, session });
 
 const snapshot = (rev: number, apps: ReturnType<typeof tile>[], computersUnreadable = false) => ({
   rev,
@@ -68,22 +69,29 @@ const snapshot = (rev: number, apps: ReturnType<typeof tile>[], computersUnreada
   configRecovery: null,
 });
 
-/** Three states for each snapshot, because a row of 1080p has the space of three tiles. */
+/** Three computers for each snapshot, because a row of 1080p has the space of three tiles. */
 const PAGES = [
   { name: 'first', snapshot: snapshot(1, [computer(1, 'checking'), computer(2, 'on'), computer(3, 'on', { title: LONG_TITLE })]) },
   { name: 'second', snapshot: snapshot(2, [computer(4, 'off'), computer(5, 'unpaired'), computer(6, 'on', { title: null })]) },
-  { name: 'unreadable', snapshot: snapshot(3, [tile('moonlight-app', 'Moonlight', null)], true) },
+  // A session of a game in the background (AD-30): a long name of the game, and a game that the computer no longer gives.
+  {
+    name: 'background',
+    snapshot: snapshot(3, [computer(7, 'on', null, { title: LONG_TITLE, gameEnded: false }), computer(8, 'on', null, { title: 'TEST-GAME-1', gameEnded: true }), computer(9, 'off', null, { title: null, gameEnded: false })]),
+  },
+  { name: 'unreadable', snapshot: snapshot(4, [tile('moonlight-app', 'Moonlight', null)], true) },
 ] as const;
 
 const EXPECTED: Record<Language, Record<(typeof PAGES)[number]['name'], { chips: string[]; lines: string[]; note: string[] }>> = {
   pl: {
     first: { chips: ['play_arrowW grze'], lines: ['Sprawdzam…', 'Włączony', `Działa: ${LONG_TITLE}`], note: [] },
     second: { chips: ['power_settings_newWyłączony', 'link_offNiesparowany', 'play_arrowW grze'], lines: ['Nie odpowiada w sieci domowej', 'Sparuj w oknie Moonlight', 'Włączony'], note: [] },
+    background: { chips: ['volume_offWyciszony', 'volume_offWyciszony', 'volume_offWyciszony'], lines: [`W tle · ${LONG_TITLE}`, 'W tle · wyciszony', 'W tle · wyciszony'], note: [] },
     unreadable: { chips: [], lines: [''], note: ['Nie widzę listy komputerów. Wybierz grę w Moonlight.'] },
   },
   en: {
     first: { chips: ['play_arrowIn game'], lines: ['Checking…', 'On', `Running: ${LONG_TITLE}`], note: [] },
     second: { chips: ['power_settings_newOff', 'link_offNot paired', 'play_arrowIn game'], lines: ['Not answering on the home network', 'Pair it in the Moonlight window', 'On'], note: [] },
+    background: { chips: ['volume_offMuted', 'volume_offMuted', 'volume_offMuted'], lines: [`In the background · ${LONG_TITLE}`, 'In the background · muted', 'In the background · muted'], note: [] },
     unreadable: { chips: [], lines: [''], note: ['I cannot read the list of computers. Choose a game in Moonlight.'] },
   },
 };
@@ -176,7 +184,7 @@ describe('L3 Shell: the tiles of the Moonlight computers in the built Shell', ()
         expect(await textsOf(current, '.tile .chip'), page.name).toEqual(expected.chips);
         expect(await textsOf(current, '.tiles-note'), page.name).toEqual(expected.note);
         expect(await evaluate(current, CUT), `${language} ${page.name} at ${size.scale}`).toEqual([]);
-        if (page.name === 'first') {
+        if (page.name === 'first' || page.name === 'background') {
           expect(await evaluate(current, `((e) => e.scrollWidth > e.clientWidth)(document.querySelector('.tile__title'))`)).toBe(true);
         }
 

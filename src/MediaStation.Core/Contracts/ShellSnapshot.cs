@@ -62,8 +62,18 @@ public sealed record ComputerGame(string? Title)
     public override string ToString() => $"ComputerGame {{ TitleLength = {Title?.Length ?? 0} }}";
 }
 
-/// <summary>The part of a tile that only a computer has; <see cref="Game"/> is <c>null</c> when no running game is known.</summary>
-public sealed record ComputerSnapshot(ComputerState State, ComputerGame? Game);
+/// <summary>A game session of this device with the computer that is in the background; <see cref="Title"/> is <c>null</c> when no list has the game.</summary>
+public sealed record ComputerSession(string? Title, bool GameEnded)
+{
+    // A title is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"ComputerSession {{ TitleLength = {Title?.Length ?? 0}, GameEnded = {GameEnded} }}";
+}
+
+/// <summary>
+/// The part of a tile that only a computer has; <see cref="Game"/> is <c>null</c> when no running game is known, and <see cref="Session"/> is set only while a
+/// session of this device with the computer is in the background (AD-30).
+/// </summary>
+public sealed record ComputerSnapshot(ComputerState State, ComputerGame? Game, ComputerSession? Session = null);
 
 /// <summary>
 /// Kafelek aplikacji w snapshocie; <see cref="AppId"/> jest stabilnym kluczem fokusu UI (AD-16),
@@ -92,9 +102,9 @@ public sealed record AppSnapshot(
 
 /// <summary>
 /// Żądanie fokusu dla UI (AD-16). <see cref="Target"/> to <see cref="DefaultTarget"/> albo <c>appId</c>;
-/// UI stosuje każde nowe <see cref="Seq"/> dokładnie raz.
+/// UI stosuje każde nowe <see cref="Seq"/> dokładnie raz. <see cref="GameId"/> is set only for a return to the game of the computer <see cref="Target"/> (AD-30).
 /// </summary>
-public sealed record FocusRequest(string Target, long Seq)
+public sealed record FocusRequest(string Target, long Seq, int? GameId = null)
 {
     /// <summary>Zakładka Video, pierwszy kafelek, a bez kafelków Video pierwszy kafelek pierwszej niepustej zakładki (zimny start, restart, wybudzenie).</summary>
     public const string DefaultTarget = "default";

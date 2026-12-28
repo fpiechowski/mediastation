@@ -41,6 +41,11 @@ public sealed partial class Orchestrator
             return OnRestartDelayOver();
         }
 
+        if (_request is { } request && request.TimerId == elapsed.TimerId)
+        {
+            return OnStartAnswerTimeout();
+        }
+
         if (_textTimerId != 0 && elapsed.TimerId == _textTimerId)
         {
             return OnTextFinishTimeout();
@@ -88,6 +93,12 @@ public sealed partial class Orchestrator
             if (!_appsById.TryGetValue(appId, out var app) || app.State != AppLifecycleState.Starting)
             {
                 return OrchestratorResult.None;
+            }
+
+            // The session asks its computer and closes its client; no late window is expected (AD-30).
+            if (ReferenceEquals(app, _session))
+            {
+                return OnSessionStartFailed(processAlive: true);
             }
 
             var failed = EnterFailed(app, wasForeground: false, processAlive: true);

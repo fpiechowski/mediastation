@@ -30,6 +30,9 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     /// <summary>The time of one read of one computer, over HTTP and HTTPS together (E03-REQ-12).</summary>
     public static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>The time of the question before the start of a game, over HTTP and HTTPS together (AD-30): Core waits 2 seconds for it.</summary>
+    public static readonly TimeSpan BeforeStartTimeout = TimeSpan.FromMilliseconds(1800);
+
     /// <summary>The time of one read of the games of one computer, covers included (AD-29).</summary>
     public static readonly TimeSpan GamesTimeout = TimeSpan.FromSeconds(30);
 
@@ -115,7 +118,7 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         ArgumentNullException.ThrowIfNull(command);
         foreach (var hostId in command.HostIds)
         {
-            _ = Task.Run(() => AskOneAsync(command.CmdId, hostId));
+            _ = Task.Run(() => AskOneAsync(command.CmdId, hostId, command.BeforeStart ? BeforeStartTimeout : ReadTimeout));
         }
     }
 
@@ -439,14 +442,14 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     }
 
     // Exactly one answer for each asked computer, also after an error.
-    private async Task AskOneAsync(long cmdId, string hostId)
+    private async Task AskOneAsync(long cmdId, string hostId, TimeSpan timeout)
     {
         var answer = new MoonlightComputerRead(cmdId, hostId, false, RunningGame.Unknown);
         try
         {
             if (Find(hostId) is { } computer)
             {
-                using var term = new CancellationTokenSource(ReadTimeout, _time);
+                using var term = new CancellationTokenSource(timeout, _time);
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token, term.Token);
                 if (await ReplyOfAsync(computer, limit.Token).ConfigureAwait(false) is { } found)
                 {

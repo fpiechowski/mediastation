@@ -43,9 +43,19 @@ const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 
   moonlightMissing: 'tile.line.moonlightMissing',
 };
 
-/** The chip and the line of a computer of Moonlight (AD-29, DESIGN.md `host-tile`). A computer that is on has no chip, unless a game runs. */
+/**
+ * The chip and the line of a computer of Moonlight (AD-29, DESIGN.md `host-tile`). A computer that is on has no chip, unless a game runs. A
+ * session in the background says so before the state of the computer (AD-30).
+ */
 function computerStatus(computer: NonNullable<AppSnapshot['computer']>, language: Language): TileStatus {
   const line = (value: string): TileLine => ({ text: value, dot: false });
+  if (computer.session) {
+    const chip = { icon: 'volume_off', label: text(language, 'tile.chip.muted') };
+    const { title, gameEnded } = computer.session;
+    if (gameEnded || !title) return { chip, line: { text: text(language, 'tile.line.backgroundMuted'), dot: true } };
+    const [lead = '', tail = ''] = text(language, 'tile.line.inBackground', { game: '\0' }).split('\0');
+    return { chip, line: { text: `${lead}${title}${tail}`, dot: true, titled: { lead, title, tail } } };
+  }
   switch (computer.state) {
     case 'checking':
       return { chip: null, line: line(text(language, 'tile.line.checking')) };

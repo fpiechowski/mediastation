@@ -440,7 +440,8 @@ public static class CompositionRoot
             bridge.PublishSettingResult,
             bridge.PublishText,
             bridge.PublishPrograms,
-            bridge.PublishMoonlight);
+            bridge.PublishMoonlight,
+            bridge.PublishGameResult);
         postsTo = loop;
 
         // AD-29: the program of the Moonlight hosts is the one that the Orchestrator gave to the port, else the one of settings.json or of the default folder.

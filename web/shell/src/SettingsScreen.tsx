@@ -371,7 +371,7 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
       {hide && asked && (
         <Dialog
           title={text(language, 'dialog.hide.title')}
-          body={text(language, 'dialog.hide.body', { name: asked.title })}
+          body={asked.kind === 'computer' ? text(language, 'dialog.hide.computer') : text(language, 'dialog.hide.body', { name: asked.title })}
           options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.hide.${id}`) }))}
           focused={shellOsk ? null : hide.button}
           onClick={(button) => onClick?.({ kind: 'dialogButton', button })}

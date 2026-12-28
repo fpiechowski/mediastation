@@ -159,6 +159,15 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
+    /// <summary>Adds the answer to one <c>launchGame</c> and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
+    public void PublishGameResult(GameResult result)
+    {
+        if (_outbox.PublishGameResult(result))
+        {
+            ScheduleFlush();
+        }
+    }
+
     /// <summary>Adds one message of a text field (AD-27) and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
     public void PublishText(TextFieldMessage message)
     {
@@ -229,7 +238,7 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
-    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem), <c>settings</c>, <c>programs</c>, <c>settingResult</c> i Actions; wyjątek wysyłki nie przerywa reszty.</summary>
+    /// <summary>Wysyła na wątku UI to, co czeka w outboxie: snapshot (z logiem), <c>settings</c>, <c>programs</c>, <c>settingResult</c>, <c>gameResult</c> i Actions; wyjątek wysyłki nie przerywa reszty.</summary>
     private void Flush()
     {
         foreach (var delivery in _outbox.Drain())
@@ -267,6 +276,16 @@ public sealed class ShellBridge : IShellTextSink
                     _log.Warn(Src, "shellSettingResultDropped", new Dictionary<string, object?>
                     {
                         ["changeId"] = lost.ChangeId,
+                        ["reason"] = ShellOutbox.NotReady,
+                    });
+                    break;
+                case ShellDelivery.GameResultDelivery { Result: var started }:
+                    TrySend(ContractJson.Serialize(Envelope.GameResult(started)), Envelope.GameResultType, null, null);
+                    break;
+                case ShellDelivery.DroppedGameResult { Result: var unheard }:
+                    _log.Warn(Src, "shellGameResultDropped", new Dictionary<string, object?>
+                    {
+                        ["requestId"] = unheard.RequestId,
                         ["reason"] = ShellOutbox.NotReady,
                     });
                     break;

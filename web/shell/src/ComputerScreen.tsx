@@ -7,6 +7,8 @@ import { useNow } from './Header';
 import { formatClock } from './headerInfo';
 import { gridOffset } from './layout';
 import { openFailureOf } from './moonlightRows';
+import { SessionBar } from './SessionBar';
+import { sessionBar } from './sessionBar';
 import { text, type Language } from './text';
 import { useImage } from './useImage';
 
@@ -41,13 +43,21 @@ const BUTTON_LABELS = {
   openDownload: 'moonlight.openDownload',
 } as const satisfies Record<ComputerButton, string>;
 
-/** A cover with the name of the game under it; with no image, the title on a gradient (DESIGN.md → cover-tile). */
-function Cover({ game, focused, onClick }: { game: ShellGame; focused: boolean; onClick: () => void }) {
+/** A cover with the name of the game under it; with no image, the title on a gradient (DESIGN.md → cover-tile). `starting` is its chip. */
+function Cover({ game, focused, starting, onClick }: { game: ShellGame; focused: boolean; starting: string | null; onClick: () => void }) {
   const [url, fail] = useImage(game.cover);
   return (
     <li className={focused ? 'cover cover--focused' : 'cover'} onClick={onClick}>
       <div className="cover__art">
         {url !== null ? <img className="cover__image" src={url} alt="" onError={fail} /> : <span className="cover__title">{game.title}</span>}
+        {starting !== null && (
+          <span className="chip cover__chip">
+            <span className="material-symbols" aria-hidden="true">
+              progress_activity
+            </span>
+            {starting}
+          </span>
+        )}
       </div>
       <div className="cover__name">{game.title}</div>
     </li>
@@ -55,8 +65,8 @@ function Cover({ game, focused, onClick }: { game: ShellGame; focused: boolean; 
 }
 
 /**
- * The screen of a computer (AD-29): its name and the clock, the line of its state, and the grid of covers or a message with buttons. The place of
- * the session bar stays empty (ticket 3.6). With `shellOsk` nothing has the focus. A left click goes to `onClick`.
+ * The screen of a computer (AD-29): its name and the clock, the line of its state, the session bar (AD-30), and the grid of covers or a message
+ * with buttons. With `shellOsk` nothing has the focus. A left click goes to `onClick`.
  */
 export function ComputerScreen({
   language,
@@ -75,32 +85,47 @@ export function ComputerScreen({
   computer: ShellComputer;
   nav: ComputerNav;
   shellOsk: boolean;
-  /** The `moonlight` message, for the failure of the last "Open Moonlight". */
+  /** The `moonlight` message, for the session bar, the game that starts and the failure of the last "Open Moonlight". */
   moonlight?: ShellMoonlight | null;
   onClick?: (target: ClickTarget) => void;
 }) {
   const live = useNow();
-  const offset = gridOffset(Math.floor(nav.gameIndex / COLUMNS));
+  // With the focus on the bar the bar is in view; below the first row the bar scrolls away with the grid.
+  const offset = nav.bar !== null ? 0 : gridOffset(Math.floor(nav.gameIndex / COLUMNS));
+  const bar = sessionBar(moonlight, computer.hostId);
+  const starting = moonlight?.startingGame?.hostId === computer.hostId ? moonlight.startingGame.gameId : null;
+  const bodyFocus = !shellOsk && nav.bar === null;
   const message = nav.body === 'grid' ? null : MESSAGES[nav.body];
   // Why the Moonlight window did not open takes the place of the state of the computer.
   const failure = openFailureOf(moonlight, nav.failedAfter);
   return (
-    <main className="screen computer" aria-label={computer.name}>
+    <main className="screen computer" aria-label={computer.name} style={{ '--grid-offset': `${offset}px` } as CSSProperties}>
       <header className="computer__bar">
         <h1 className="computer__name">{computer.name}</h1>
         <time className="clock">{formatClock(now ?? live, clock)}</time>
       </header>
-      <p className="page-status" role={failure ? 'status' : undefined}>
-        {failure ? text(language, failure === 'moonlightMissing' ? 'moonlight.missing' : 'computer.openMoonlightFailed') : computerLine(computer, nav.body, language)}
+      <p className="page-status" role={failure || nav.closeFailed ? 'status' : undefined}>
+        {failure
+          ? text(language, failure === 'moonlightMissing' ? 'moonlight.missing' : 'computer.openMoonlightFailed')
+          : nav.closeFailed
+            ? text(language, 'settings.closeFailed', { name: nav.closeFailed.title ?? 'Moonlight' })
+            : computerLine(computer, nav.body, language)}
       </p>
+      <SessionBar
+        language={language}
+        bar={bar}
+        focused={shellOsk ? null : nav.bar}
+        onClick={(button) => onClick?.({ kind: 'barButton', button })}
+      />
       {message === null ? (
         <div className="cover-grid">
-          <ul className="cover-grid__list" style={{ '--grid-offset': `${offset}px` } as CSSProperties}>
+          <ul className="cover-grid__list">
             {computer.games.map((game) => (
               <Cover
                 key={game.gameId}
                 game={game}
-                focused={!shellOsk && game.gameId === nav.gameId}
+                focused={bodyFocus && game.gameId === nav.gameId}
+                starting={game.gameId === starting ? text(language, 'computer.starting') : null}
                 onClick={() => onClick?.({ kind: 'game', gameId: game.gameId })}
               />
             ))}
@@ -115,7 +140,7 @@ export function ComputerScreen({
               {BODY_BUTTONS[nav.body].map((button) => (
                 <li
                   key={button}
-                  className={!shellOsk && button === nav.button ? 'computer__button computer__button--focused' : 'computer__button'}
+                  className={bodyFocus && button === nav.button ? 'computer__button computer__button--focused' : 'computer__button'}
                   onClick={() => onClick?.({ kind: 'computerButton', button })}
                 >
                   {text(language, BUTTON_LABELS[button])}

@@ -3,9 +3,10 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ShellComputer } from '../../contracts/generated/shell-moonlight';
+import type { ShellComputer, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import { ComputerScreen, computerLine } from './ComputerScreen';
-import { openComputer } from './computerNav';
+import { openComputer, type ComputerNav } from './computerNav';
+import { sessionBar } from './sessionBar';
 import type { Language } from './text';
 import { forgetFailedImages } from './useImage';
 
@@ -140,5 +141,76 @@ describe('clicks and covers', () => {
     act(() => root.render(<div />));
     render(computer());
     expect(container.querySelector('img')).toBeNull();
+  });
+});
+
+describe('the session bar and the game that starts (AD-30)', () => {
+  const moonlight = (part: Partial<ShellMoonlight> = {}, computerPart: Partial<ShellComputer> = {}): ShellMoonlight => ({
+    rev: 1,
+    moonlightAppId: 'moonlight',
+    linkAppId: null,
+    refreshing: false,
+    program: null,
+    openFailure: null,
+    computers: [computer(computerPart)],
+    ...part,
+  });
+  const draw = (message: ShellMoonlight, language: Language = 'pl', nav: Partial<ComputerNav> = {}) => {
+    const value = message.computers[0]!;
+    const start = openComputer(value, undefined, false, sessionBar(message, value.hostId));
+    return renderToStaticMarkup(
+      <ComputerScreen language={language} now={NOW} computer={value} nav={{ ...start, ...nav }} moonlight={message} shellOsk={false} />,
+    );
+  };
+  const barText = (markup: string) => markup.match(/<div class="session-slot">(.*?)<div class="cover-grid">/)![1]!.replace(/<[^>]+>/g, '|');
+  const outcome = (part: Partial<NonNullable<ShellMoonlight['lastOutcome']>>) => ({ lastOutcome: { hostId: 'host-1', gameId: 1, outcome: 'lost' as const, ...part } });
+  const session = (gameEnded: boolean) => ({ session: { hostId: 'host-1', gameId: 1, title: 'TEST-GAME-1', background: true, gameEnded } });
+
+  it.each<[string, ShellMoonlight, string, string[]]>([
+    ['a running game', moonlight({}, { running: { gameId: 1, title: 'TEST-GAME-1' } }), 'sports_esports', ['Działa: ', 'TEST-GAME-1', 'Wróć do gry']],
+    ['a running game with no name', moonlight({}, { running: { gameId: 9, title: null } }), 'sports_esports', ['W grze', 'Wróć do gry']],
+    ['an ended game in the background', moonlight(session(true)), 'computer', ['Obraz z tego komputera jest w tle', 'Wróć do obrazu']],
+    ['a lost connection', moonlight(outcome({})), 'error', ['Połączenie z grą zostało przerwane', 'Wróć do gry']],
+    ['a failed start', moonlight(outcome({ outcome: 'startFailed', otherGameTitle: 'TEST-GAME-2' })), 'error', ['Nie udało się połączyć z grą', 'Na tym komputerze działa ', 'TEST-GAME-2', '.', 'Spróbuj ponownie', 'Otwórz Moonlight']],
+  ])('shows the bar of %s with the focus on its first button, not on a cover', (_, message, icon, texts) => {
+    const markup = draw(message);
+
+    expect(barText(markup).split('|').filter((part) => part !== '')).toEqual([icon, ...texts]);
+    expect(markup.match(/computer__button--focused/g)).toHaveLength(1);
+    expect(markup).not.toContain('cover--focused');
+  });
+
+  it('speaks English and keeps the name of the other game apart, so only the name is cut', () => {
+    const markup = draw(moonlight(outcome({ outcome: 'startFailed', otherGameTitle: 'TEST-GAME-2' })), 'en');
+
+    expect(markup).toContain('Could not connect to the game');
+    expect(markup).toContain('<span class="session-bar__name">TEST-GAME-2</span><span class="session-bar__edge"> is running on this computer.</span>');
+    expect(markup).toContain('<li class="computer__button computer__button--ghost">Open Moonlight</li>');
+  });
+
+  it('keeps the empty place of the bar without a session', () => {
+    expect(draw(moonlight())).toContain('<div class="session-slot"></div>');
+  });
+
+  it('shows "Uruchamiam…" on the cover of the game that starts on this computer', () => {
+    const starting = (hostId: string) => draw(moonlight({ startingGame: { hostId, gameId: 2 } })).match(/Uruchamiam…/g);
+
+    expect(starting('host-1')).toHaveLength(1);
+    expect(starting('host-2')).toBeNull();
+  });
+
+  it('keeps the bar in view while it has the focus, also when the last game is far down', () => {
+    const games = Array.from({ length: 14 }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
+    const message = moonlight({}, { games, running: { gameId: 1, title: 'TEST-GAME-1' } });
+    const far = { gameId: 13, gameIndex: 12 };
+
+    expect(draw(message, 'pl', { ...far, bar: 'backToGame' })).toContain('--grid-offset:0px');
+    expect(draw(message, 'pl', { ...far, bar: null })).not.toContain('--grid-offset:0px');
+  });
+
+  it('says that the game did not close in place of the line', () => {
+    expect(draw(moonlight(), 'pl', { closeFailed: { title: 'TEST-GAME-1' } })).toContain(
+      '<p class="page-status" role="status">Nie udało się zamknąć aplikacji TEST-GAME-1. Spróbuj jeszcze raz.</p>',
+    );
   });
 });

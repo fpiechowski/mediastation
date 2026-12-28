@@ -297,6 +297,15 @@ public sealed partial class Orchestrator
             _entries = [.. _entries, link];
         }
 
+        // The one entry of the game session (AD-30): a game starts only from a computer, so only with the catalog.
+        if (moonlightCatalog && _configErrors.Count == 0)
+        {
+            var session = AppRegistry.SessionEntry(_entries);
+            AddApp(session, null, own: false);
+            _session = _appsById[session.Id];
+            _entries = [.. _entries, session];
+        }
+
         ApplyMoonlightAbsence();
     }
 
@@ -344,10 +353,13 @@ public sealed partial class Orchestrator
             ProgramsRead read => OnProgramsRead(read),
             ActionMessage action => OnAction(action),
             LaunchApp launch => OnLaunchApp(launch),
+            LaunchGame game => OnLaunchGame(game),
             CloseApp close => OnStop(close.AppId, restart: false),
             RestartApp restart => OnStop(restart.AppId, restart: true),
             AppWindowAttached attached => OnAppWindowAttached(attached),
+            ProcessExited exited when IsSession(exited.AppId) => OnSessionExited(exited),
             ProcessExited exited => OnProcessExited(exited),
+            StreamWindowLost lost => OnStreamWindowLost(lost),
             CdpLost lost => OnLiveFailure(lost.AppId),
             PageVersionRejected rejected => OnLiveFailure(rejected.AppId),
             PageBackAnswered answered => OnBackAnswered(answered),
@@ -361,13 +373,16 @@ public sealed partial class Orchestrator
             PageTextFocusReported textFocus => OnPageTextFocus(textFocus),
             TimerElapsed elapsed => OnTimerElapsed(elapsed),
             CommandCompleted completed => OnCommandCompleted(completed),
+            // A failed start of the game ends the session; the host has no client left (FailStartedProcess).
+            CommandFailed failed when _session is not null && _pendingStarts.GetValueOrDefault(failed.CmdId) == _session.AppId
+                => OnSessionStartFailed(processAlive: false),
             CommandFailed failed => OnCommandFailed(failed),
             ForegroundChanged changed => OnForegroundChanged(changed),
             OskCloseRequested closeRequested => OnOskCloseRequested(closeRequested),
             ViewChanged view => OnViewChanged(view),
             DisplayStateChanged display => OnDisplayStateChanged(display),
             MoonlightStoreRead read => OnMoonlightStoreRead(read),
-            MoonlightComputerRead read => OnMoonlightComputerRead(read),
+            MoonlightComputerRead read => OnComputerRead(read),
             MoonlightGamesRead read => OnMoonlightGamesRead(read),
             RefreshHosts refresh => OnRefreshHosts(refresh),
             OpenMoonlight => OnOpenMoonlight(),
@@ -398,6 +413,9 @@ public sealed partial class Orchestrator
 
         // SettleElevated after SettleCloses, so it sees a removal that starts in this step.
         result = CloseText(SettleElevated(SettleCloses(ApplyForegroundPolicy(CloseAbandonedBack(result), transitionBefore, windowResult))), textBefore);
+
+        // The game session follows the states that the step left (AD-30).
+        result = SettleGame(result);
 
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
