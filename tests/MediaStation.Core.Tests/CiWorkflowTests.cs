@@ -533,8 +533,9 @@ public class CiWorkflowTests
         var used = new HashSet<int>();
         foreach (var (file, path) in References(sources, [.. roots]))
         {
+            // The list of test data `"a", "b"` is also joined to `a/b`, so an exception holds for each path that starts with its path.
             var place = ExistingPart(root, path, roots);
-            var exception = Array.FindIndex(notReads, n => n.File == file && (n.Path is null || n.Path == path || n.Path == place));
+            var exception = Array.FindIndex(notReads, n => n.File == file && (n.Path is null || n.Path == place || (path + "/").StartsWith(n.Path + "/", StringComparison.Ordinal)));
             if (exception >= 0)
             {
                 used.Add(exception);
@@ -638,10 +639,11 @@ public class CiWorkflowTests
     private static string Normalize(string literal)
     {
         var path = PathPrefix.Replace(literal.Replace("\\\\", "/", StringComparison.Ordinal).Replace('\\', '/'), string.Empty);
-        var query = path.IndexOf('?');
-        if (query >= 0)
+        // A query, or the text of a sentence that starts with a path (no path of the repository under a skipped folder has a space).
+        var tail = path.IndexOfAny(['?', ' ', '\n']);
+        if (tail >= 0)
         {
-            path = path[..query];
+            path = path[..tail];
         }
 
         var segments = path.Split('/');
