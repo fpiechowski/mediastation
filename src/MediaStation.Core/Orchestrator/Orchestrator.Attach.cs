@@ -35,7 +35,13 @@ public sealed partial class Orchestrator
             || app is { State: AppLifecycleState.Unavailable, UnavailableReason: not null })
         {
             TakeElevated(app, attached);
-            return OnAdopt(app, attached.Hwnd, attached.OtherHwnds, attached.RootPid, attached.Adopted);
+            if (ReferenceEquals(app, _session))
+            {
+                return OnAdoptSession(attached);
+            }
+
+            app.RunsMoonlight = IsMoonlightEntry(app);
+            return CloseSecondClient(app, OnAdopt(app, attached.Hwnd, attached.OtherHwnds, attached.RootPid, attached.Adopted));
         }
 
         if (app.State == AppLifecycleState.Failed)
@@ -72,6 +78,14 @@ public sealed partial class Orchestrator
         }
 
         if (app.State != AppLifecycleState.Starting)
+        {
+            return OrchestratorResult.None;
+        }
+
+        // The window of the client of before, found while the session starts another game: the host closes that client (AD-30).
+        if (ReferenceEquals(app, _session)
+            && attached.Game is { } game
+            && (_target is null || game.HostId != _target.HostId || game.GameId != _target.GameId))
         {
             return OrchestratorResult.None;
         }

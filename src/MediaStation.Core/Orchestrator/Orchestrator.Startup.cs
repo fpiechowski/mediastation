@@ -40,9 +40,14 @@ public sealed partial class Orchestrator
 
         foreach (var app in _apps)
         {
-            // The session is no tile, and its client of an earlier instance is not adopted here.
+            // The session is no tile: its client of an earlier instance is adopted only for a game of the catalog (AD-30).
             if (ReferenceEquals(app, _session))
             {
+                if (GamesToAdopt() is { Count: > 0 } games)
+                {
+                    commands.Add(new ProbeExisting(NextCmdId(), app.AppId) { Games = games });
+                }
+
                 continue;
             }
 

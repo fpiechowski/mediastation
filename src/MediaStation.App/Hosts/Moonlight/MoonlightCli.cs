@@ -56,14 +56,18 @@ internal static partial class MoonlightCli
     }
 
     /// <summary>
-    /// The fields of the <c>moonlightHostEnabled</c> entry (ticket 5.6): the number of Moonlight entries and the client that <see cref="ResolveExecutable"/> finds.
-    /// The <c>clientExe</c> key is always there; its value is <c>null</c> when the client file does not exist.
+    /// The fields of the <c>moonlightHostEnabled</c> entry (ticket 5.6): the number of Moonlight entries and where the client of the start comes from, in the
+    /// order of the path that the host gets: the choice of the user (<paramref name="chosen"/>), <c>moonlightExe</c> of <c>settings.json</c>
+    /// (<paramref name="configured"/>) or the default folder. The <c>programSource</c> key is always there; its value is <c>null</c> when that file does not
+    /// exist. No path goes in the log, because a folder can hold the name of the Windows account (DW-660).
     /// </summary>
-    public static IReadOnlyDictionary<string, object?> HostEnabledFields(int apps, string? configured, string programFiles, Func<string, bool> exists) =>
+    public static IReadOnlyDictionary<string, object?> HostEnabledFields(int apps, string? chosen, string? configured, string programFiles, Func<string, bool> exists) =>
         new Dictionary<string, object?>
         {
             ["apps"] = apps,
-            ["clientExe"] = ResolveExecutable(configured, programFiles, exists),
+            ["programSource"] = ResolveExecutable(chosen ?? configured, programFiles, exists) is null
+                ? null
+                : chosen is not null ? "choice" : configured is not null ? "settings" : "default",
         };
 
     /// <summary>
@@ -450,6 +454,32 @@ internal static partial class MoonlightCli
         }
 
         return ProcessRoots.Topmost(matching, parents);
+    }
+
+    /// <summary>Whether a command line is <c>&lt;client&gt; stream ...</c>, of any computer and game.</summary>
+    public static bool IsStreamLine(string? commandLine) =>
+        SplitCommandLine(commandLine) is { Count: > 1 } tokens && string.Equals(tokens[1], "stream", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The processes of the client file <paramref name="exe"/> that can be a client (AD-30): not the helpers <c>quit</c>, <c>list</c> and <c>pair</c>,
+    /// and not a process whose command line cannot be read, which may be one of them.
+    /// </summary>
+    public static IEnumerable<ProcessCommandLine> ClientsOf(IEnumerable<ProcessCommandLine> processes, string exe)
+    {
+        ArgumentNullException.ThrowIfNull(processes);
+
+        if (!ProcessRoots.TryFullPath(exe, out var exeFull))
+        {
+            return [];
+        }
+
+        return processes.Where(process =>
+            SplitCommandLine(process.CommandLine) is { Count: > 0 } tokens
+            && !(tokens.Count > 1 && (tokens[1].Equals("quit", StringComparison.OrdinalIgnoreCase)
+                || tokens[1].Equals("list", StringComparison.OrdinalIgnoreCase)
+                || tokens[1].Equals("pair", StringComparison.OrdinalIgnoreCase)))
+            && ProcessRoots.TryFullPath(process.ExecutablePath, out var full)
+            && string.Equals(full, exeFull, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>

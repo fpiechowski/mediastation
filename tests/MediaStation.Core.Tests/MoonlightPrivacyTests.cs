@@ -108,6 +108,33 @@ public sealed class MoonlightPrivacyTests : IDisposable
         }
     }
 
+    // Ticket 3.12 (DW-660): the folder of the program can hold the name of the Windows account, so the log of the host has no path.
+    [Fact]
+    public async Task No_folder_of_the_program_reaches_the_log_of_the_host()
+    {
+        const string Folder = "TEST-ACCOUNT-SECRET";
+        const string Exe = @"C:\TEST-ACCOUNT-SECRET\Moonlight.exe";
+        var rig = new MoonlightHostTests.Rig { ConfiguredExe = Exe, ExistingFiles = [Exe] };
+        rig.Client(900, exe: Exe, commandLine: $"\"{Exe}\"");
+
+        await rig.StartAttached(1);
+        rig.Port.Stop(new StopApp(2, "moonlight-pc"));
+        await rig.WaitCompleted(2);
+        rig.StartThrows = true;
+        rig.Port.Start(new StartApp(3, "moonlight-pc"));
+        await TestWait.UntilAsync(() => rig.Posted.OfType<CommandFailed>().Any(), () => "The start did not fail.", ct: TestContext.Current.CancellationToken);
+        rig.ExistingFiles = [];
+        rig.Port.Start(new StartApp(4, "moonlight-pc"));
+        await TestWait.UntilAsync(() => rig.Posted.OfType<CommandFailed>().Count() == 2, () => "The start did not fail.", ct: TestContext.Current.CancellationToken);
+
+        var entries = rig.Log.Entries.ToList();
+        Assert.Contains(entries, entry => entry.Msg == "moonlightForeignClientClosed");
+        Assert.Contains(entries, entry => entry.Msg == "appLaunch");
+        Assert.Contains(entries, entry => entry.Msg == "moonlightQuit");
+        Assert.Equal(2, entries.Count(entry => entry.Msg == "moonlightStartFailed"));
+        Assert.All(entries, entry => Assert.DoesNotContain(Folder, entry.Msg + " " + JsonSerializer.Serialize(entry.Data), StringComparison.OrdinalIgnoreCase));
+    }
+
     private IOrchestratorMessage Next() =>
         _posted.TryTake(out var message, (int)TestWait.HangGuard.TotalMilliseconds, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
 

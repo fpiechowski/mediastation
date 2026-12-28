@@ -293,6 +293,7 @@ public sealed partial class Orchestrator
         _preferences = config.Preferences;
         _initialPreferences = config.InitialPreferences;
         _inputConfig = config.Input;
+        _configuredExe = config.Settings.MoonlightExe;
         _inputLearned = config.Preferences.Learned;
         _learning = new RemoteLearning(time);
         _moonlightCatalog = moonlightCatalog;
@@ -433,6 +434,9 @@ public sealed partial class Orchestrator
         // The game session follows the states that the step left (AD-30).
         result = SettleGame(result);
 
+        // Also without a session: a tile of Moonlight waits for the client of before (AD-30).
+        result = SettleClientStart(result);
+
         // After the policy, which is where a switch from outside changes states (AD-7, "Kierunek DW-110").
         ForgetTextFocusOfEndedApps();
 
@@ -550,6 +554,9 @@ public sealed partial class Orchestrator
 
         /// <summary>The entry comes from <c>ownApps</c> (AD-26): only such a tile changes its tab, its program or is removed.</summary>
         public bool Own { get; init; }
+
+        /// <summary>The last start or adoption of this <c>native</c> entry was of the Moonlight program, so its process is a client (AD-30).</summary>
+        public bool RunsMoonlight { get; set; }
 
         public AppType Type { get; } = type;
 

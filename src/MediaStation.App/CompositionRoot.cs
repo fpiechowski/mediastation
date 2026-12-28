@@ -804,7 +804,7 @@ public static class CompositionRoot
     private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post, Func<string?> moonlightExe)
     {
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));
+        log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Preferences.MoonlightProgram, config.Settings.MoonlightExe, programFiles, File.Exists));
         return new MoonlightHost(
             log,
             post,
