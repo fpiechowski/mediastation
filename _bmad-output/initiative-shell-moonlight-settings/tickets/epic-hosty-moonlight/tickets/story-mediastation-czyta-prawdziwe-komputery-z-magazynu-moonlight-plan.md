@@ -302,3 +302,9 @@ Przegląd `bmad-review` na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 202
 - Edge-case 4 — nowy komputer z `hostsbackup` nie ma gier do następnego odczytu. Tak każe wiersz S1, a chwila zapisu jest krótka.
 - Edge-case 5 — po resecie Moonlight zostają stare kafelki. Tak każe wiersz E3.
 - Edge-case 7 — opis commita `dd3cedf8` mówi, że zablokowany plik nie ginie. Historii nie zmieniamy; resztę problemu opisuje `DW-NEW-3.10-1`.
+
+**Weryfikacja po poprawkach** (ALDER, 2026-12-28):
+- `dotnet test --filter "Category!=Desktop"` -- kod 0, 9101/9101, 0 czerwonych, 0 pominiętych, commit `8b9f30438460ec5020ada0e32c55489830c557a3` (`%TEMP%\mediastation-briefs\3.10-review-test-1.log`). Późniejsze commity zmieniają tylko `_bmad-output/`.
+- `git diff --name-only 34e5d716 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, pusty wynik.
+- Pięć pozycji live z `## Verification`: `not-applicable`, powód `live checks off`.
+- Pełnej bramki przegląd nie uruchamia; biegnie przy scaleniu.
