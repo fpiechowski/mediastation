@@ -155,6 +155,21 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 - Krótsza droga: nie ma. E05-REQ-09 wymaga czasu całej bramki i każdego kroku z biegu `GATE PASS`. Trzy długie kroki (`selftests`, `dotnet-test`, `npm-test-edge`) dają większość czasu, więc biegi pojedynczych kroków nie są krótsze niż jeden bieg bramki.
 - Po zgodzie: nowy klon z końcowego kodu, usunięcie plików spod filtra i commit w klonie, `5.2-measure.ps1`, potem `%TEMP%\ms52-dev\apply_measure.py <log> <sekundy>` (tabela, limity w skrypcie i w workflowach, zdanie o pomiarze i o liczbie biegów), limity w AD-20 i nowa bramka.
 
+### Próba 2 (2026-12-28, ran on ALDER)
+
+**Obliczenie czasu na 2 rdzeniach (E05-REQ-09). To szacunek, nie pomiar.**
+- Źródła: czasy kroków z biegów `ci.yml` 49750872416, 51779111288, 51861799793, 52159626217 i 52231283453 (runner publicznego repo, 4 vCPU; `gh run view --log`) i z logów bramki scalenia na ALDER w `%TEMP%\mediastation-briefs\`: `2.7-merge-gate-2.log`, `2.8-merge-gate-2.log`, `3.2-merge-gate.log`, `3.3-merge-gate-2.log`, `3.4-merge-gate.log`, `4.4-merge-gate-1.log`, `4.4-merge-gate-2.log`, `5.1-merge-gate-1.log`, `6.1-merge-gate-1.log`, `backlog-63-merge-gate.log`, `backlog-64-merge-gate-1.log`, `backlog-66-merge-gate-1.log`, `backlog-66-merge-gate-2.log`. Żaden krok nie był dłuższy na ALDER niż w CI.
+- Przeliczenie: czas na 2 rdzeniach = 2 × najdłuższy czas kroku. Zapas: limit kroku = 2 × ten czas, w górę do 5 min, co najmniej 5 min; job = 2 × suma + 15 min, w górę do 10 min.
+- Najdłuższe czasy (s): `dotnet-test` 710,9; `dotnet-list-desktop` 3,4; `npm-ci` 14,1; `npm-contracts` 6,0; `npm-build-shell` 9,0; `npm-typecheck` 7,1; `npm-test` 62,4; `npm-test-edge` 631,9; `selftests` 1801; `check-checks-module` 240,2 i 192,7; `check-run-entries` 42,1 i 38,3; `check-dpad-verdict` 31,3 i 25,2; `check-watch-keys-prompt` 123,2 i 118,8; `check-dpad-title-steps` 6,6 i 6,7; `check-dpad-login-step` 7,4 i 7,6; `check-log-append` 10,7 i 6,5; `coverage-map` 8,9. Czasy na 2 rdzeniach i limity: tabela w `docs/release.md`.
+- Wynik: suma 8224 s; job 2 × 8224 s + 15 min = 289,1 min → `timeout-minutes: 290`; największy limit kroku 125 min (`selftests`) = `-StepTimeoutMinutes`; jeden bieg ok. 138 min.
+- `selftests` 1801 s to dolna granica: w biegu 52231283453 limit 30 min zatrzymał krok. Artefakt (`%TEMP%\mediastation-briefs\ci-red-2\artifact\selftests.out.tmp`, zapisał go Ticket Lead) ma wszystkie 58 self-testów checków w 1534,7 s; `node --test` jeszcze biegł.
+- Czerwone CI na `master` (be7bc8c1) ma tę przyczynę: limit 30 min kroku `selftests`. Po scaleniu biletu limit to 125 min.
+- Pierwszy bieg `ci.yml` w prywatnym repo daje prawdziwe czasy. Ta pozycja E05-REQ-09 jest otwarta w akceptacji epiki, nie spełniona.
+
+**Scalenie `master`:** `a62c435c`; jeden konflikt w `deferred-work.md`, zostały obie strony.
+
+**Po przeglądzie:** `e27cb632` (poprawki), `26a918a2` (nowe czasy z biegu 52231283453).
+
 ## Plan Change Log
 
 ### 2026-12-28 — obliczenie w miejsce pomiaru (Dev 5.2 #2, ran on ALDER)
