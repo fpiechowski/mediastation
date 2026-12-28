@@ -478,3 +478,12 @@ Etap przeglądu (`bmad-review`, sesja `f2db60c5-6ebf-4b87-8a0a-92eaebb4ab20`) na
 - `[low]` EC13: ponowienie tej samej gry nie zapamiętuje jej jako własnej — dotyczy tylko prośby w czasie oceny końca, która sama się nie uda. Pewny odczyt i tak pokazuje grę.
 
 EC2 i ADV9, a także ADV8 i EC6 opisują te same miejsca. ADV8 ma jedną część poprawioną i jedną odrzuconą; w liczbach jest po stronie `patch`.
+
+### Scalenie `master` (z 3.8)
+
+Polecenie Epic Leada z 2026-12-28, po triage: scal `master` przed handoffem. Zmienia ono zdanie briefu „nie scalaj 3.8”. Scalony `master` to `ace5a5e6`, commit scalenia to `ec81c438`.
+
+- Konflikty w 10 plikach. Obie strony miały już kod 3.8 i 4.1, więc różniły się głównie kolejnością i komentarzami. Wspólne miejsca mają teraz postać z `master`, a dodatki 3.6 zostają (`launchGame`, `gameResult`, `streamWindowLost`, pola sesji).
+- `deferred-work.md`: zostają numerowane wpisy `DW-660` do `DW-663` z `master`. Kopie `DW-NEW-3.8-1` i `DW-NEW-3.8-2` usunięte.
+- Git scalił bez konfliktu dwa podwojenia i oba są usunięte: drugie wywołanie `LogOverriddenLearned` w `ConfigLoader.cs` i trzecie `press('down')` w `App.test.tsx`.
+- `master` przyniósł warunek `StopFailed` w `HasMoonlightClient` i `ApplyMoonlightAbsence`. Jest zgodny z `SessionClientAlive` po poprawce tego przeglądu.
