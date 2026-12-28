@@ -1333,6 +1333,11 @@ describe('"Game from Moonlight" (E03-REQ-17)', () => {
     expect(moonlightArrived(open, computers(), { ...computers(), computers: [] }, 0)).toMatchObject({ view: 'addKind', kindRow: 'moonlightGame' });
   });
 
+  it('a click on a computer opens the games of that computer', () => {
+    const clicked = applySettingsClick(go(kinds(), 'ok'), { kind: 'gameComputerRow', hostId: 'host-2' }, values, stopped, computers());
+    expect(clicked.nav).toMatchObject({ view: 'games', gameHost: 'host-2', gamePick: { hostId: 'host-2' } });
+  });
+
   it('a click on a game takes that game for the OK', () => {
     const open = go(kinds(), 'ok', 'ok');
     const clicked = applySettingsClick(open, { kind: 'gameRow', gameId: 2 }, values, stopped, computers());

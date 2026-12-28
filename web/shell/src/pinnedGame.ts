@@ -123,13 +123,14 @@ export function homeDialogStep(dialog: HomeDialog, action: Action): { dialog: Ho
 }
 
 /**
- * A new snapshot: the line and the dialog of a tile that is gone go, and the question of the end also when the menu of the tile cannot end its
- * game any more.
+ * A new snapshot: the line, the request and the dialog of a tile that is gone go, and the question of the end also when the menu of the tile
+ * cannot end its game any more.
  */
 export function followHome(home: HomeNav, apps: readonly AppTile[], now: number): HomeNav {
   const tileOf = (appId: string) => apps.filter(isPinned).find((app) => app.appId === appId);
   let next = home;
   if (next.error !== null && tileOf(next.error.appId) === undefined) next = { ...next, error: null };
+  if (next.requested !== null && tileOf(next.requested.appId) === undefined) next = { ...next, requested: null };
   const { dialog } = next;
   if (dialog === null) return next;
   const tile = tileOf(dialog.appId);

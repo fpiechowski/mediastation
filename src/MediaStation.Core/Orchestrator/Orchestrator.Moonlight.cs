@@ -57,7 +57,9 @@ public sealed partial class Orchestrator
     private bool _computersShown;
     private bool _roundTimerSet;
     private long? _roundStartedAt;
-    private bool _roundPinsOnly;
+
+    // The computers of the last round when it asked only those of the pinned games, else null.
+    private string[]? _roundPins;
 
     private MoonlightStoreError? _storeErrorToLog;
 
@@ -483,11 +485,11 @@ public sealed partial class Orchestrator
         var shownNow = !_computersShown;
         _computersShown = true;
 
-        // The Game tab with no visible computer asks only the computers of its visible pinned games (AD-29). When the set grows again, all are asked.
+        // The Game tab with no visible computer asks only the computers of its visible pinned games (AD-29). A computer that joins the set starts a round.
         var pinsOnly = _view is { View: ShellView.Home } && !_computers.Exists(computer => !IsHidden(computer.Known.HostId));
-        var widened = _roundPinsOnly && !pinsOnly;
-        _roundPinsOnly = pinsOnly;
         var targets = pinsOnly ? PinnedComputers() : _computers;
+        var widened = _roundPins is { } last && targets.Exists(computer => !last.Contains(computer.Known.HostId));
+        _roundPins = pinsOnly ? [.. targets.Select(computer => computer.Known.HostId)] : null;
         var elapsed = _roundStartedAt is { } started ? _time.GetElapsedTime(started) : MoonlightPolicy.Interval;
         var full = forced || widened || (shownNow && elapsed >= MoonlightPolicy.Interval) || (timer && elapsed >= MoonlightPolicy.Interval - MoonlightPolicy.TimerSlack);
 

@@ -151,12 +151,14 @@ function focusTile(state: FocusState, tile: AppTile): FocusState {
  * i jego zakładka. Nieznany `appId` zostawia fokus bez zmian (a `seq` i tak jest zużyty). With no tile at all, `default`
  * goes to the settings button. A new `seq` closes the menu, the settings and the screen of a computer; the end of the window that the screen or
  * the settings opened keeps them (AD-26). A request with `gameId` is the end of a game that ran in the foreground: the screen of its computer
- * opens again at that game, and the `moonlight` message of the same step sets its start focus (AD-30).
+ * opens again at that game, and the `moonlight` message of the same step sets its start focus (AD-30). OK waits 500 ms when the request takes
+ * the focus from an open menu or dialog, or gives it to a pinned game.
  */
-export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): FocusState {
+export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot, now = 0): FocusState {
   const request = snapshot.focusRequest;
   if (request === null || request.seq === state.appliedSeq) return state;
   if (keepsScreen(state, request.target)) return { ...state, menu: null, appliedSeq: request.seq };
+  const interrupted = state.menu !== null || state.home.dialog !== null;
   // The dialog of the home screen goes with its menu; the request stays, so its late answer still counts on the home screen.
   state = { ...state, home: { ...state.home, dialog: null } };
 
@@ -164,6 +166,7 @@ export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): F
     request.target === DEFAULT_TARGET
       ? CATEGORIES.flatMap((category) => tilesOf(snapshot.apps, category))[0]
       : snapshot.apps.find((app) => app.appId === request.target);
+  if (interrupted || (target !== undefined && isPinned(target))) state = blockHome(state, now);
 
   const closed: FocusState = { ...state, menu: null, computer: null, settings: closeSettings(state.settings) };
   const noTiles: FocusState = request.target === DEFAULT_TARGET ? { ...closed, zone: 'settings', focusedAppId: null } : closed;
@@ -173,6 +176,11 @@ export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): F
   if (gameId === null || computer === undefined) return next;
   const nav = openComputer(computer, gameId, isOutdated(next.moonlight), sessionBar(next.moonlight, computer.hostId));
   return { ...leaveHome(next), computer: { ...nav, entry: true }, lastGames: { ...next.lastGames, [computer.hostId]: gameId } };
+}
+
+/** The focus of the home screen moved without the user: OK and click wait 500 ms (AD-29). */
+function blockHome(state: FocusState, now: number): FocusState {
+  return { ...state, home: { ...state.home, blockedUntil: now + BLOCK_MS } };
 }
 
 /** The Home or the focus request that comes from the window that the open screen opened: `appId` is its entry. */
@@ -200,7 +208,7 @@ export function applyMoonlight(state: FocusState, moonlight: ShellMoonlight, app
   };
   if (next.computer === null) return next;
   const computer = shownComputer(next);
-  if (computer === undefined) return reconcileTiles({ ...next, computer: null, activeTab: 'game' }, apps);
+  if (computer === undefined) return reconcileTiles({ ...next, computer: null, activeTab: 'game' }, apps, now);
   return { ...next, computer: updateComputer(next.computer, computer, now, isOutdated(moonlight), sessionBar(moonlight, computer.hostId)) };
 }
 
@@ -267,8 +275,8 @@ function leaveHome(state: FocusState): FocusState {
 }
 
 /**
- * The Intent of a tile gets its `requestId` or `changeId`. A start while a start or an end waits is refused as busy, so the answer that counts stays
- * the earlier one. Core takes a start while a disconnect waits, so that start replaces the disconnect.
+ * The Intent of a tile gets its `requestId` or `changeId`. Core refuses every request while a start or an end waits, and a second disconnect, as
+ * busy, so the answer that counts stays the earlier one. It takes a start or an end while a disconnect waits, so that one replaces the disconnect.
  */
 function atHome(state: FocusState, intent: HomeIntent, appId: string): ActionResult {
   const lastRequest = state.lastRequest + 1;
@@ -278,7 +286,7 @@ function atHome(state: FocusState, intent: HomeIntent, appId: string): ActionRes
   const requestId = `g${lastRequest}`;
   const gameId = intent.type === 'disconnectGame' ? null : intent.gameId;
   // Only a disconnect has no game.
-  const keep = intent.type === 'launchGame' && state.home.requested !== null && state.home.requested.gameId !== null;
+  const keep = state.home.requested !== null && (state.home.requested.gameId !== null || intent.type === 'disconnectGame');
   const requested = keep ? state.home.requested : { requestId, appId, hostId: intent.hostId, gameId };
   const error = state.home.error?.appId === appId ? null : state.home.error;
   return { state: { ...state, lastRequest, home: { ...state.home, requested, error } }, intent: { ...intent, requestId } };
@@ -288,7 +296,7 @@ function atHome(state: FocusState, intent: HomeIntent, appId: string): ActionRes
 function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly AppTile[], action: Action, now: number): ActionResult {
   if ((action.kind === 'back' && nav.dialog === null && nav.menu === null) || action.kind === 'home') {
     if (action.phase !== 'press' || (action.kind === 'home' && keepsScreen(state, action.fromAppId))) return { state };
-    return { state: reconcileTiles({ ...state, computer: null }, apps) };
+    return { state: reconcileTiles({ ...state, computer: null }, apps, now) };
   }
   const computer = shownComputer(state);
   if (computer === undefined) return { state };
@@ -333,11 +341,11 @@ function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent
   return { state: { ...state, computer: nav, lastGames, lastRequest }, intent: sent };
 }
 
-/** The focused tile left the snapshot (it is hidden): the first tile of the tab, or the tab row when the tab is empty. */
-function reconcileTiles(state: FocusState, apps: readonly AppTile[]): FocusState {
+/** The focused tile left the snapshot (hidden or unpinned): the first tile of the tab, and OK waits, or the tab row when the tab is empty. */
+function reconcileTiles(state: FocusState, apps: readonly AppTile[], now: number): FocusState {
   if (state.zone !== 'tiles' || state.focusedAppId === null || apps.some((app) => app.appId === state.focusedAppId)) return state;
   const first = tilesOf(apps, state.activeTab)[0];
-  return first ? focusTile(state, first) : { ...state, zone: 'tabs', focusedAppId: null };
+  return first ? blockHome(focusTile(state, first), now) : { ...state, zone: 'tabs', focusedAppId: null };
 }
 
 /**
@@ -367,8 +375,8 @@ export function reconcileMenu(state: FocusState, apps: readonly AppTile[], shell
 export function applySnapshot(state: FocusState, snapshot: ShellSnapshot, now = 0): FocusState {
   const menu = reconcileMenu(state, snapshot.apps, snapshot.shellOsk, now);
   const home = followHome(menu.home, snapshot.apps, now);
-  const reconciled = reconcileTiles(home === menu.home ? menu : { ...menu, home }, snapshot.apps);
-  return applyFocusRequest(reconcileUpdate(reconciled, snapshot.update), snapshot);
+  const reconciled = reconcileTiles(home === menu.home ? menu : { ...menu, home }, snapshot.apps, now);
+  return applyFocusRequest(reconcileUpdate(reconciled, snapshot.update), snapshot, now);
 }
 
 /** The offer is gone (`available: false`) while the focus stood on the button: the focus goes to the settings button. */
@@ -415,7 +423,7 @@ export interface ActionResult {
  * While the learning screen is on, `learningNav` takes every Action.
  * OK (`press`) on the tile of a computer opens its screen, when `moonlight` has it; while it is open, `computerNav` takes every Action but Back
  * and Home. The tile of a pinned game follows `pinnedGame.ts`: its OK depends on its state, long OK always opens its menu, and its dialog takes
- * every Action. `now` is the clock of the 500 ms rule.
+ * every Action. Home from a game puts the focus on the tile that Core names in `fromAppId` (AD-26). `now` is the clock of the 500 ms rule.
  */
 export function applyAction(
   state: FocusState,
@@ -424,6 +432,23 @@ export function applyAction(
   update: UpdateSnapshot = NO_UPDATE,
   values: ShellSettings | null = null,
   now = 0,
+): ActionResult {
+  const step = screenAction(state, apps, action, update, values, now);
+  if (action.kind !== 'home' || action.phase !== 'press') return step;
+  const { computer, settings, learning } = step.state;
+  if (computer !== null || settings.open || learning.screen !== null) return step;
+  const tile = apps.find((app) => app.appId === action.fromAppId && (isPinned(app) || app.computer !== null));
+  return tile === undefined ? step : { ...step, state: focusTile(step.state, tile) };
+}
+
+/** An Action on the screen that is open now. */
+function screenAction(
+  state: FocusState,
+  apps: readonly AppTile[],
+  action: Action,
+  update: UpdateSnapshot,
+  values: ShellSettings | null,
+  now: number,
 ): ActionResult {
   if (state.learning.screen !== null) {
     const step = applyLearningAction(state.learning, action);
@@ -437,6 +462,8 @@ export function applyAction(
   }
   if (state.home.dialog !== null) return applyDialogAction(state, state.home.dialog, apps, action, now);
   if (state.menu !== null) return applyMenuAction(state, state.menu, apps, action, now);
+  // Something moved under the focus: a tile, a menu or a dialog left the screen without an OK of the user (AD-29).
+  if (action.kind === 'ok' && now < state.home.blockedUntil) return { state };
   if (state.zone === 'update') return applyUpdateAction(state, action, update);
   if (state.zone === 'settings') return applyHeaderAction(state, action, update);
   const tiles = tilesOf(apps, state.activeTab);
@@ -475,7 +502,7 @@ export function applyAction(
         const nav = openComputer(computer, state.lastGames[computer.hostId], isOutdated(state.moonlight), bar);
         return { state: { ...leaveHome(state), computer: nav } };
       }
-      if (isPinned(focused)) return applyPinnedOk(state, focused, action, now);
+      if (isPinned(focused)) return applyPinnedOk(state, focused, action);
       const openMenu: ActionResult = { state: { ...state, menu: { appId: focused.appId, item: 'restart' } } };
       if (action.phase === 'long') {
         return focused.state === 'background' || focused.state === 'failed' ? openMenu : { state };
@@ -496,9 +523,8 @@ export function applyAction(
  * OK on the tile of a pinned game: long OK opens its menu; OK starts the game or returns to it, opens the screen of a computer that is off or
  * unpaired, or opens the menu of a failed game. The line of an earlier failure goes.
  */
-function applyPinnedOk(state: FocusState, app: PinnedTile, action: Action, now: number): ActionResult {
-  // Something moved under the focus: a dialog left the screen without an OK of the user (AD-29).
-  if ((action.phase !== 'press' && action.phase !== 'long') || now < state.home.blockedUntil) return { state };
+function applyPinnedOk(state: FocusState, app: PinnedTile, action: Action): ActionResult {
+  if (action.phase !== 'press' && action.phase !== 'long') return { state };
   const error = state.home.error?.appId === app.appId ? null : state.home.error;
   const cleared: FocusState = { ...state, home: { ...state.home, error } };
   const openMenu: ActionResult = { state: { ...cleared, menu: { appId: app.appId, item: pinnedMenu(app)[0]! } } };
@@ -526,7 +552,9 @@ function applyDialogAction(state: FocusState, dialog: NonNullable<HomeNav['dialo
   const step = homeDialogStep(dialog, action);
   const next: FocusState = { ...state, home: { ...state.home, dialog: step.dialog } };
   const intent = step.choice === undefined ? null : homeDialogChoice(dialog, step.choice, apps);
-  return intent === null ? { state: next } : atHome(next, intent, dialog.appId);
+  // "Back to the running game" is a request of the tile of that game, when it has one.
+  const appId = (intent?.type === 'launchGame' ? intent.appId : undefined) ?? dialog.appId;
+  return intent === null ? { state: next } : atHome(next, intent, appId);
 }
 
 /** Focus on the settings button: see `applyAction`. */
@@ -646,9 +674,9 @@ export function applyClick(
       return applyAction({ ...state, menu: { ...state.menu!, item: target.item } }, apps, PRESS, update, values, now);
     }
     case 'settingsButton':
-      return applyAction({ ...state, zone: 'settings', focusedAppId: null }, apps, PRESS, update, values);
+      return applyAction({ ...state, zone: 'settings', focusedAppId: null }, apps, PRESS, update, values, now);
     case 'update':
-      return update.available ? applyAction({ ...state, zone: 'update', focusedAppId: null }, apps, PRESS, update, values) : { state };
+      return update.available ? applyAction({ ...state, zone: 'update', focusedAppId: null }, apps, PRESS, update, values, now) : { state };
     case 'tab':
       return { state: { ...state, zone: 'tabs', activeTab: target.category, focusedAppId: null } };
     case 'tile': {

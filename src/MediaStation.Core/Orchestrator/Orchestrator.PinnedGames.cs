@@ -16,6 +16,9 @@ public sealed partial class Orchestrator
     // The tiles of the pinned games in the last snapshot: the last part of a step publishes again when they differ.
     private AppSnapshot[] _publishedPins = [];
 
+    // The pinned game that was unpinned while an end ran on its computer: a failed end disconnects its client then.
+    private PinnedGame? _unpinnedInEnd;
+
     private PinnedGame? PinOf(string appId) => _preferences.PinnedGames.FirstOrDefault(pin => pin.Id == appId);
 
     private PinnedGame? PinOf(string hostId, int gameId) => _preferences.PinnedGames.FirstOrDefault(pin => Is(pin, hostId, gameId));
@@ -68,7 +71,8 @@ public sealed partial class Orchestrator
             }
         }
 
-        if (ComputerOf(change.HostId) is not { } computer || StartableGame(computer, change.GameId) is not { } game)
+        // The file takes only a positive id.
+        if (change.GameId <= 0 || ComputerOf(change.HostId) is not { } computer || StartableGame(computer, change.GameId) is not { } game)
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -111,21 +115,38 @@ public sealed partial class Orchestrator
         return new OrchestratorResult([Write(changeId, new TileRemovedPreference(change.AppId, WithProfile: false))], null);
     }
 
-    // The tile of an unpinned game left: its client in the background closes with no `quit` (AD-30). An end of the game that runs closes it by itself.
+    // The tile of an unpinned game left: its client in the background closes with no `quit` (AD-30). An end on its computer that runs closes it by
+    // itself, and `SettleUnpinnedInEnd` closes it when that end fails.
     private void DisconnectUnpinned(SessionStep step, PinnedGame pin)
     {
         if (_session is not { State: AppLifecycleState.Background }
             || !_windowShown
             || _end is not null
-            || _ending?.HostId == pin.HostId
             || _target is not { } target
             || !Is(pin, target.HostId, target.GameId))
         {
             return;
         }
 
+        if (_ending?.HostId == pin.HostId)
+        {
+            _unpinnedInEnd = pin;
+            return;
+        }
+
         RememberOwnGame(string.Empty, 0);
         CloseSession(step);
+    }
+
+    // The end of a game is over. A client that it did not close goes now, unless the user pinned the game again.
+    private void SettleUnpinnedInEnd(SessionStep step, bool ended)
+    {
+        var pin = _unpinnedInEnd;
+        _unpinnedInEnd = null;
+        if (!ended && pin is not null && PinOf(pin.HostId, pin.GameId) is null)
+        {
+            DisconnectUnpinned(step, pin);
+        }
     }
 
     // ----- The tile -----

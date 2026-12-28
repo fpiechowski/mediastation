@@ -246,7 +246,7 @@ public sealed partial class Orchestrator
                 // The user can confirm only the end of the game that the dialog names (E03-REQ-16). With no such confirmation the dialog asks.
                 _namedConflict = (request.HostId, game.GameId!.Value);
                 _request = null;
-                step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, NameOf(computer, game.GameId!.Value))));
+                step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, GameName(computer, game.GameId!.Value))));
                 step.Changed = true;
                 return;
             case BeforeStart.Replace:
@@ -856,7 +856,7 @@ public sealed partial class Orchestrator
         last.Outcome == SessionOutcome.StartFailed
         && ComputerOf(last.HostId) is { Checking: false, Answered: true, Game: { Kind: RunningGameKind.Game, GameId: { } running } } computer
         && running != last.GameId
-            ? NameOf(computer, running)
+            ? GameName(computer, running)
             : null;
 
     // The tile of a computer whose session is in the background.

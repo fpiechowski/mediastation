@@ -7205,3 +7205,23 @@ evidence: Chipy i linie stanów („Uruchamiam…”, „Wstrzymane”, „Nie o
 reason: Stan sprzed biletu; 3.9 nie zmienia zachowania ani tekstów kafelków MVP. Naprawa: przenieść te teksty do słowników `pl` i `en` i przejść na `text(language, …)`.
 owner: backlog
 status: open
+
+### DW-NEW-3.9-2: kafelek przypiętej gry w tle nie pokazuje, że gra się kończy
+origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`PinnedState`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: Wiersz `Background` stoi przed wierszem końca gry. Po potwierdzonym „Zakończ grę” kafelek gry w tle ma dalej chip „Wyciszony” i całe menu, aż `quit` i następny odczyt się skończą. Następne OK dostaje `busy` i nic nie pokazuje.
+reason: Kolejność stanów jest w tabeli planu 3.9, a kafelek komputera działa tak samo. Naprawa: w `PinnedState` sprawdzać trwający koniec tej gry przed `Background` i zdecydować, co pokazuje wtedy kafelek komputera.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-3: gra odpięta w trakcie startu działa bez kafelka, gdy jej komputer jest ukryty
+origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`OnUnpinGame`, `DisconnectUnpinned`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: `OnUnpinGame` nie anuluje prośby o start, a `DisconnectUnpinned` działa tylko dla sesji w `Background`. Gra startuje dalej. Po Home wyciszony klient nie ma kafelka gry ani komputera, więc z ekranu głównego nie da się do niego wrócić ani go rozłączyć.
+reason: Matryca 3.9 każe „zero `StopApp`” przy odpięciu w trakcie startu i nie mówi o ukrytym komputerze. Naprawa: przy ukrytym komputerze anulować czekający start jak `HideAfterSession`, a w `Starting` rozłączyć klienta po wejściu w `Background`.
+owner: backlog
+status: open

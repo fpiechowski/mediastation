@@ -84,13 +84,15 @@ public partial class OrchestratorGameSessionTests
         Assert.Equal(SettingErrorCode.UnknownTile, Assert.Single(step.SettingResults).ErrorCode);
     }
 
-    [Fact]
-    public void A_pin_of_a_game_with_no_name_writes_nothing()
+    [Theory]
+    [InlineData(1, " ")]
+    [InlineData(0, "TEST-GAME-0")]
+    public void A_pin_of_a_game_with_no_name_or_with_an_id_that_the_file_refuses_writes_nothing(int gameId, string title)
     {
         Ready();
-        StoredAgain(new MoonlightComputer(A, "TEST-PC-1", true, [new MoonlightGame(1, " "), Game(2)]));
+        StoredAgain(new MoonlightComputer(A, "TEST-PC-1", true, [new MoonlightGame(gameId, title), Game(2)]));
 
-        var step = Change(new PinGame(A, 1));
+        var step = Change(new PinGame(A, gameId));
 
         Assert.Empty(step.Commands.OfType<ApplyPreferenceChange>());
         Assert.Equal(SettingErrorCode.UnknownTile, Assert.Single(step.SettingResults).ErrorCode);
@@ -204,6 +206,88 @@ public partial class OrchestratorGameSessionTests
         var stored = Confirm(Change(new UnpinGame(pin)));
 
         Assert.Equal(Session, Assert.Single(stored.Commands.OfType<StopApp>()).AppId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void An_unpin_during_the_end_of_the_game_waits_for_the_end_and_closes_the_client_once(bool ends)
+    {
+        var pin = Pinned(1);
+        Running(1);
+        Home();
+        var quit = Assert.Single(End(1).Commands.OfType<QuitGame>());
+
+        var stored = Confirm(Change(new UnpinGame(pin)));
+
+        Assert.Empty(stored.Commands.OfType<StopApp>());
+        var ended = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, ends ? 0 : 1))), ends ? RunningGame.None : RunningGame.Of(1));
+        Assert.Equal(ends, Assert.Single(ended.GameResults).Ok);
+        Assert.Equal(Session, Assert.Single(ended.Commands.OfType<StopApp>()).AppId);
+        Assert.Single(_sent.OfType<QuitGame>());
+    }
+
+    [Fact]
+    public void A_failed_end_keeps_the_client_of_a_game_that_is_still_pinned()
+    {
+        Pinned(1);
+        Running(1);
+        Home();
+        var quit = Assert.Single(End(1).Commands.OfType<QuitGame>());
+
+        var ended = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, 1))), RunningGame.Of(1));
+
+        Assert.False(Assert.Single(ended.GameResults).Ok);
+        Assert.Empty(ended.Commands.OfType<StopApp>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_game_whose_tile_was_unpinned_during_the_start_returns_to_its_computer(bool home)
+    {
+        var pin = Pinned(1);
+        var launch = LaunchTile(pin, 1);
+        Confirm(Change(new UnpinGame(pin)));
+        Reply(Ask(launch), RunningGame.None);
+        Attach();
+
+        if (home)
+        {
+            Assert.Equal(A, Assert.Single(Home().Actions).FromAppId);
+            return;
+        }
+
+        Reply(Ask(Exit()), RunningGame.None);
+        Assert.Equal((A, (int?)1), (_snapshot.FocusRequest!.Target, _snapshot.FocusRequest.GameId));
+    }
+
+    [Fact]
+    public void The_tile_is_stopping_while_its_client_disconnects()
+    {
+        var pin = Pinned(1);
+        Running(1);
+        Home();
+
+        Step(new DisconnectGame("d-1", A));
+        Assert.Equal(AppLifecycleState.Stopping, Tile(pin).State);
+
+        Exit();
+        Assert.Equal(AppLifecycleState.NotRunning, Tile(pin).State);
+    }
+
+    [Fact]
+    public void A_running_pinned_game_that_left_the_list_has_the_name_of_its_pin_in_the_conflict_and_after_a_failure()
+    {
+        var pin = Pinned(1);
+        Pinned(2);
+        StoredAgain(new MoonlightComputer(A, "TEST-PC-1", true, [Game(1)]), new MoonlightComputer(B, "TEST-PC-2", true, [Game(3)]));
+
+        Assert.Equal("TEST-GAME-2", Assert.Single(Reply(Ask(LaunchTile(pin, 1)), RunningGame.Of(2)).GameResults).Conflict!.Title);
+
+        Reply(Ask(LaunchTile(pin, 1)), RunningGame.None);
+        Reply(Ask(Exit()), RunningGame.Of(2));
+        Assert.Equal("TEST-GAME-2", Tile(pin).OtherGameTitle);
     }
 
     [Fact]
@@ -556,6 +640,39 @@ public partial class OrchestratorGameSessionTests
         var shown = Confirm(Change(new SetTileHidden(B, false)));
 
         Assert.Contains(B, Ask(shown).HostIds);
+    }
+
+    [Fact]
+    public void A_pinned_game_shown_again_has_its_computer_asked_at_once_while_every_computer_is_hidden()
+    {
+        Pinned(1);
+        var other = Assert.Single(Confirm(Change(new PinGame(B, 3))).SettingResults).Args!["appId"];
+        Read(RunningGame.None);
+        Confirm(Change(new SetTileHidden(A, true)));
+        Confirm(Change(new SetTileHidden(B, true)));
+        Confirm(Change(new SetTileHidden(other, true)));
+        Step(new ViewChanged(ShellView.Home, Tab: AppCategory.Game));
+        _time.Advance(MoonlightPolicy.Interval);
+        var alone = Ask(Step(new TimerElapsed(MoonlightPolicy.TimerId)));
+        Assert.Equal([A], alone.HostIds);
+        Reply(alone, RunningGame.None);
+
+        var shown = Confirm(Change(new SetTileHidden(other, false)));
+
+        Assert.Contains(B, Ask(shown).HostIds);
+    }
+
+    [Fact]
+    public void A_restart_does_not_probe_for_a_hidden_pinned_game_of_a_hidden_computer()
+    {
+        var pin = Pinned(1);
+        Confirm(Change(new SetTileHidden(A, true)));
+        Confirm(Change(new SetTileHidden(pin, true)));
+        var config = Config() with { Preferences = _preferences, Computers = [new MoonlightComputer(A, "TEST-PC-1", true, [Game(1)])] };
+
+        var started = new CoreOrchestrator(config, _time, moonlightCatalog: true).Handle(new OrchestratorStarted());
+
+        Assert.DoesNotContain(started.Commands.OfType<ProbeExisting>(), probe => probe.Games.Any(game => game.HostId == A));
     }
 
     [Theory]

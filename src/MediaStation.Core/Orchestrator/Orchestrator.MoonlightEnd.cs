@@ -127,6 +127,8 @@ public sealed partial class Orchestrator
             ClearEndedGame(step, ending.HostId);
         }
 
+        SettleUnpinnedInEnd(step, ok);
+
         // The answer of "End the game" does not wait for the end of the client.
         if (ending.RequestId is { } requestId)
         {

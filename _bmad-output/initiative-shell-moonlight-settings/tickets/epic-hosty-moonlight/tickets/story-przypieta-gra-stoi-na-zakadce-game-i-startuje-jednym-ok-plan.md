@@ -41,6 +41,20 @@ deferred:
     location: |-
       web/shell/src/tileView.ts, web/shell/src/focus.ts (MENU_ITEMS)
     severity: medium
+  - summary: |-
+      DW-NEW-3.9-2: kafelek gry w tle nie pokazuje „Zamykam…”, gdy trwa „Zakończ grę”.
+    evidence: |-
+      W `PinnedState` wiersz `Background` stoi przed wierszem końca gry, jak w tabeli planu.
+    location: |-
+      src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs (PinnedState)
+    severity: medium
+  - summary: |-
+      DW-NEW-3.9-3: gra odpięta w trakcie startu działa dalej bez żadnego kafelka, gdy jej komputer jest ukryty.
+    evidence: |-
+      `OnUnpinGame` nie anuluje startu, a `DisconnectUnpinned` działa tylko w `Background`.
+    location: |-
+      src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs (OnUnpinGame, DisconnectUnpinned)
+    severity: medium
 ---
 
 <intent-contract>
@@ -381,3 +395,37 @@ Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28. Ran `bmad-build-auto` (route `
 - Nic nie biegło na prawdziwym Moonlight ani na UM760; to akceptacja epiki.
 - 3.11 biegnie równolegle i może dotykać tych samych plików; scala je Epic Lead.
 - „Uruchom ponownie” i „Dodaj komputer w sekcji Moonlight.” nie mają wzoru w UX.
+
+## Independent review
+
+Etap review na ALDER (`B760 Pro RS/D4`), 2026-12-28. Przegląd `bmad-review` diffu `3c4789d6..a7c859a6` bez pliku planu. Trzy soczewki: adversarial (A), edge-case-hunter (E), verification-gap (V). Soczewki redakcyjne pominięte: treść to kod. Decyzje są `(auto)`.
+
+41 uwag: 30 `patch`, 2 `defer`, 9 `reject`. Uwagi o tej samej przyczynie stoją w jednym wierszu.
+
+| Uwaga | Waga | Decyzja | Treść i powód |
+|---|---|---|---|
+| A1, E1, E2 | medium | patch | Kafelek albo dialog znika pod fokusem, a OK na innym rodzaju kafelka nie czeka 500 ms. Blokada działa teraz na całym ekranie głównym, także dla kliku. |
+| A2, E3 | medium | patch | `focusRequest` zamyka menu albo dialog i przenosi fokus bez blokady. Blokada działa, gdy było otwarte menu albo dialog, i gdy cel to przypięta gra. Zwykły `focusRequest` kafelka MVP działa bez zmian. |
+| A3, E4, V13 | medium | patch | „Rozłącz” albo „Zakończ grę” w trakcie startu nadpisuje prośbę, więc konflikt albo „komputer wyłączony” ginie. |
+| A7, E8 | medium | patch | Odpięcie w trakcie „Zakończ grę”, które się nie uda, zostawia klienta. Core rozłącza go po nieudanym końcu. |
+| A8, E11 | medium | patch | Przypięcie pokazane ponownie przy ukrytych komputerach ma stary stan do 20 s. Nowy komputer w zbiorze zaczyna rundę. |
+| A9 | medium | patch | Home z gry nie stawia fokusu na kafelku z `fromAppId` (AD-26). Dotyczy tylko kafelka komputera i przypiętej gry. |
+| E5 | low | patch | Błąd po „Wróć do działającej gry” stoi pod złym kafelkiem. |
+| E6 | low | patch | Dialog konfliktu dla kafelka, którego już nie ma. Prośba znika z kafelkiem. |
+| E12, E13 | low | patch | Konflikt i `otherGameTitle` nie znają nazwy przypiętej gry spoza listy. |
+| E14 | low | patch | Przypięcie gry z `gameId` ≤ 0 zapisuje wpis, który odczyt odrzuca. |
+| V1–V11 | low | patch | Brak testów dla reguł z tego biletu. Testy dodane. |
+| V12 | low | patch | Nazwa testu długiego OK na okładce mówiła starą regułę. |
+| A4 | medium | defer | DW-NEW-3.9-2. Kolejność stanów jest w tabeli planu, a zmiana dotyka też kafelka komputera i menu. |
+| A6 | medium | defer | DW-NEW-3.9-3. Matryca każe „zero `StopApp`” przy odpięciu w trakcie startu, więc potrzebna jest decyzja. |
+| A5 | — | reject | Nieudany zapis z menu nie daje linii. Tak każe AD-26 („Miejsce wyniku”). |
+| A10 | — | reject | Linia błędu stoi do następnego OK. Tak każą Design Notes. |
+| A11 | — | reject | Spóźnione „komputer wyłączony” otwiera ekran komputera. Design Notes wyłączają tylko przypadek innego otwartego ekranu, a OK czeka 500 ms. |
+| A12 | low | reject | Odpięcie nie odpowiada na czekające ukrycie. Tak działa też `OnRemoveTile`, a skutek wymaga nieudanego zapisu. |
+| A13, E7, E9 | low | reject | Okno jednego zapisu pliku. Shell nie daje wtedy „Przypnij”, a start przy odpięciu ma w matrycy ten sam wynik. |
+| E10 | — | reject | `hostMissing` przy nieczytelnym magazynie: komputera nie ma w katalogu, więc plan każe ten powód. |
+| E15 | low | reject | Komputer znika z katalogu przy grze na pierwszym planie. Magazynu nikt wtedy nie czyta. |
+
+**Weryfikacja (ALDER, na kodzie commita z poprawkami):**
+
+Pełne przebiegi są w toku.

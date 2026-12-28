@@ -604,6 +604,17 @@ describe('"Game from Moonlight" and the page of a pinned game (E03-REQ-17)', () 
     expect(html.match(/setting-row--focused/g)).toHaveLength(1);
   });
 
+  it('shows the message of the computer in place of the games: an outdated Moonlight, or a computer that is off with no known game', () => {
+    const view = nav({ view: 'games', gamePick: { hostId: 'host-1', gameId: null, changeId: null } });
+    const outdated = { ...moonlight, program: { state: 'outdated' as const, version: '5.0.0' } };
+    const off = { ...moonlight, computers: [{ ...moonlight.computers[0]!, state: 'off' as const, listState: 'none' as const, games: [] }] };
+    for (const [message, note] of [[outdated, 'Zaktualizuj Moonlight, żeby zobaczyć gry'], [off, 'Ten komputer nie odpowiada']] as const) {
+      const html = draw(view, message as unknown as typeof moonlight);
+      expect(texts(html, 'setting-row__label')).toEqual([]);
+      expect(html).toContain(note);
+    }
+  });
+
   it('has "Unpin" on the page of the tile, and its hide dialog says that the game goes on', () => {
     const page = { view: 'tile', section: 'tiles', row: 'game-0000000a', pageRow: 'switch' } as const;
     const html = draw(nav(page));

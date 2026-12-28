@@ -103,11 +103,13 @@ describe('the grid (E03-REQ-07)', () => {
     expect(focus(key(open(), 'right', 0, 'repeat').state)).toBe(2);
   });
 
-  it('OK on a cover starts the game, and long OK does nothing', () => {
+  it('OK on a cover starts the game, and long OK opens its menu and sends nothing', () => {
     const state = press(open(), 'right');
 
     expect(key(state, 'ok').intent).toEqual({ type: 'launchGame', requestId: 'g1', hostId: HOST, gameId: 2 });
-    expect(key(state, 'ok', 0, 'long').intent).toBeUndefined();
+    const long = key(state, 'ok', 0, 'long');
+    expect(long.intent).toBeUndefined();
+    expect(long.state.computer?.menu).toEqual({ gameId: 2, item: 'start' });
   });
 
   it('a click moves the focus to the cover and starts the game', () => {

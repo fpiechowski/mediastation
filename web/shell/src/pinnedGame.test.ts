@@ -194,6 +194,14 @@ describe('the items of the menu (E03-REQ-18)', () => {
     expect(ok(next, ended, 'press', 1000 + BLOCK_MS).intent).toEqual({ type: 'disconnectGame', requestId: 'g1', hostId: HOST });
   });
 
+  it.each([pinned(), pinned({ running: true }), pinned({ computer: 'off' }), pinned({}, { state: 'starting' })])(
+    'a new snapshot keeps the open menu',
+    (app) => {
+      const menu = open(app);
+      expect(applySnapshot(menu, snapshot([app]), 1000).menu).toEqual(menu.menu);
+    },
+  );
+
   it('a click on an item that the menu does not have does nothing', () => {
     const app = pinned();
     const state = open(app);
@@ -233,6 +241,70 @@ describe('what moves or waits under the focus on the home screen (E03-REQ-18, AD
     const started = ok(press(left, apps, 'right').state, apps);
     expect(started.intent).toMatchObject({ type: 'launchGame', requestId: 'g2' });
     expect(started.state.home.requested).toMatchObject({ requestId: 'g2', appId: OTHER });
+  });
+
+  it.each(['disconnect', 'endGame'] as const)('%s of another tile while a start waits keeps the start, so its conflict still asks', (item) => {
+    const idle = pinned({ gameId: 2 }, { title: 'TEST-GAME-2' }, OTHER);
+    const apps = [idle, background];
+    const menu = ok(press(ok(home(apps), apps).state, apps, 'right').state, apps, 'long').state;
+    const chosen = applyClick(menu, apps, { kind: 'menuItem', item });
+    const sent = item === 'disconnect' ? chosen : applyClick(chosen.state, apps, { kind: 'gameDialog', option: 'confirm' });
+    expect(sent.intent).toMatchObject({ requestId: 'g2' });
+    const busy = applyGameResult(sent.state, result('g2', { errorCode: 'busy' }), 0);
+    expect(applyGameResult(busy, result('g1', { conflict: { gameId: 1, title: null } }), 0).home.dialog).toMatchObject({ kind: 'otherGame', appId: OTHER });
+  });
+
+  it('a tile that leaves under the focus gives it to the first tile, and OK and click wait on every kind of tile', () => {
+    const netflix: AppTile = { ...pinned(), appId: 'netflix', type: 'web', pinnedGame: null };
+    const menu = ok(press(home([netflix, other]), [netflix, other], 'right').state, [netflix, other], 'long').state;
+    const next = applySnapshot(ok(menu, [netflix, other]).state, snapshot([netflix]), 1000);
+    expect(next).toMatchObject({ focusedAppId: 'netflix', menu: null });
+    expect(ok(next, [netflix], 'press', 1000 + BLOCK_MS - 1)).toEqual({ state: next });
+    const click = (now: number) => applyClick(next, [netflix], { kind: 'tile', appId: 'netflix' }, undefined, null, false, now).intent;
+    expect(click(1000 + BLOCK_MS - 1)).toBeUndefined();
+    expect(click(1000 + BLOCK_MS)).toEqual({ type: 'launchApp', appId: 'netflix' });
+    const settings = applyClick(next, [netflix], { kind: 'settingsButton' }, undefined, null, false, 1000 + BLOCK_MS);
+    expect(settings.state.settings.open).toBe(true);
+  });
+
+  it('a focus request closes the menu and the dialog, moves the focus, and OK waits; the request still counts', () => {
+    const apps = [background, other];
+    const asks = { ...snapshot(apps), focusRequest: { target: OTHER, seq: 9, gameId: null } };
+    const menu = ok(home(apps), apps, 'long').state;
+    const dialog = ok(press(menu, apps, 'down').state, apps).state;
+    for (const state of [menu, dialog]) {
+      const next = applySnapshot(state, asks, 1000);
+      expect(next).toMatchObject({ focusedAppId: OTHER, menu: null, home: { dialog: null, blockedUntil: 1000 + BLOCK_MS } });
+      expect(ok(next, apps, 'press', 1000 + BLOCK_MS - 1)).toEqual({ state: next });
+    }
+    const late = applyGameResult(applySnapshot(ok(home(apps), apps).state, asks, 0), result('g1', { conflict: { gameId: 2, title: null } }), 0);
+    expect(late.home.dialog).not.toBeNull();
+  });
+
+  it('the answer to a tile that is gone opens nothing', () => {
+    const started = ok(home([other, background]), [other, background]).state;
+    const gone = applySnapshot(started, snapshot([background]), 0);
+    expect(applyGameResult(gone, result('g1', { conflict: { gameId: 1, title: null } }), 0).home.dialog).toBeNull();
+  });
+
+  it('Home from a game puts the focus on its tile, and Home from an app of the MVP moves nothing', () => {
+    const apps = [background, other];
+    const from = (fromAppId: string | null) => applyAction(home(apps), apps, { ...action('home'), fromAppId }).state;
+    expect(from(OTHER)).toMatchObject({ focusedAppId: OTHER, activeTab: 'game', zone: 'tiles' });
+    expect(from('netflix').focusedAppId).toBe(PIN);
+    expect(from(null).focusedAppId).toBe(PIN);
+    const settings = applyClick(home(apps), apps, { kind: 'settingsButton' }).state;
+    expect(applyAction(settings, apps, { ...action('home'), fromAppId: OTHER }).state).toMatchObject({ focusedAppId: OTHER, settings: { open: false } });
+  });
+
+  it('a late "computer off" on the screen of a computer closes the menu of a cover', () => {
+    const host: AppTile = { ...pinned(), appId: HOST, computer: { state: 'on', game: null }, pinnedGame: null };
+    const started = ok(ok(home([host]), [host]).state, [host]).state;
+    const menu = ok(started, [host], 'long').state;
+    const off = applyMoonlight(menu, moonlight({ state: 'off' }), [host], 0);
+    expect(off.computer?.menu).not.toBeNull();
+    const next = applyGameResult(off, result(off.computer!.requested!, { errorCode: 'computerOff' }), 2000);
+    expect(next.computer).toMatchObject({ body: 'off', menu: null, dialog: null, blockedUntil: 2000 + BLOCK_MS });
   });
 
   it('OK on the tile waits after its dialog closed by itself', () => {
@@ -290,6 +362,9 @@ describe('the answer to a start from a tile (E03-REQ-18)', () => {
       appId: PIN,
       replaceRunning: true,
     });
+    // "Back to the running game" is a request of the tile of that game, so its line stands there.
+    const back = ok(conflict, apps, 'press', after).state;
+    expect(applyGameResult(back, result('g2', { errorCode: 'appCloseFailed' }), 0).home.error).toMatchObject({ appId: OTHER });
     const cancel = ok(press(replace, apps, 'down', after).state, apps, 'press', after);
     expect(cancel.intent).toBeUndefined();
     expect(cancel.state.home.dialog).toBeNull();
@@ -303,6 +378,13 @@ describe('the answer to a start from a tile (E03-REQ-18)', () => {
     const next = applyGameResult(settings, result('g1', { conflict: { gameId: 2, title: null } }), 0);
     expect(next.home.dialog).toBeNull();
     expect(next.computer).toBeNull();
+    // Also when that screen is closed again before the answer.
+    const back = press(settings, apps, 'home').state;
+    for (const part of [{ conflict: { gameId: 2, title: null } }, { errorCode: 'computerOff' as const }]) {
+      const late = applyGameResult(back, result('g1', part), 0);
+      expect(late.home.dialog).toBeNull();
+      expect(late.computer).toBeNull();
+    }
   });
 
   it('a second start before the answer keeps the first request, so its answer counts', () => {
