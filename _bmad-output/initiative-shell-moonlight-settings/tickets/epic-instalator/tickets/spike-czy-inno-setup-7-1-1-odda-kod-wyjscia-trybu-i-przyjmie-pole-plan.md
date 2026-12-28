@@ -322,6 +322,6 @@ Workflow `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (A
 | Próba z wstawionymi błędami: zaślepka wisi, instalator bez `/trialroot` | `TRIAL FAIL`, kod 1, `PASS clean`, `PASS machine`; nic w korzeniu dysku (`6.1-review-trial-mutation.log`) |
 | Pozostałości po wszystkich biegach | 0 kluczy `InnoTrial` i `InnoPinTest`, 0 folderów próby |
 | `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 | kod 0, `SELFTEST PASS (55 cases)` w obu (`6.1-review-selftest-51.log`, `-7.log`) |
-| `tools/run-gates.ps1 -Ref 6.1-review` | jeszcze nie uruchomiona; czeka na zgodę Leada (kolejka bramek) |
+| `tools/run-gates.ps1 -Ref 6.1-review` | na `bbe2d015` (kod z `cca87cb3`): kod 0, `GATE PASS`; `DOTNET passed=8028 failed=0 skipped=0 desktopExcluded=110`, `MAP gap=0`; 6447 s razem z czekaniem na mutex, z tego ok. 2450 s kroków (`6.1-review-gate-1.log`) |
 
 Live: `not-applicable`, powód `live checks off`.
