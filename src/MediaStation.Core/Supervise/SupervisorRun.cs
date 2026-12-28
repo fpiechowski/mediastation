@@ -165,6 +165,7 @@ public interface IConfigStamp
 /// <param name="Probation">The probation file.</param>
 /// <param name="ConfigBlocked">The config-blocked event of the supervisor (AD-17, ticket 14.4): the child sets it when its home screen comes with config errors. Same type as the readiness event, another name.</param>
 /// <param name="Config">The time of the newest write in <c>config\</c>.</param>
+/// <param name="Shutdown">The shutdown event of <c>--shutdown</c> (AD-32): after it the run ends with 0, starts nothing and changes no file.</param>
 /// <param name="SessionEnd">The signal that the Windows session ends (AD-17, ticket 14.14): after it an end of the child without readiness is no failed start.</param>
 public sealed record SupervisorPorts(
     IChildLauncher Launcher,
@@ -175,6 +176,7 @@ public sealed record SupervisorPorts(
     IProbationFile Probation,
     IReadinessEvent ConfigBlocked,
     IConfigStamp Config,
+    IReadinessEvent Shutdown,
     ISessionEndSignal SessionEnd);
 
 /// <summary>
@@ -196,6 +198,8 @@ public sealed record SupervisorContext(string ExePath, string WorkingDirectory, 
 /// first readiness also removes the <c>configErrors</c> entries of the rejected list (AD-17, DW-594).
 /// The run also ends when the Windows session ends (<see cref="SupervisorPorts.SessionEnd"/>, AD-17, ticket 14.14): the signal is read after every exit of the child, before every start and when a start throws.
 /// After it no end of the child is a failed start, and there is no rollback, no handoff and no restart; the probation file and the rejected list stay as they are, and the run ends with the code of the last child.
+/// The run ends with <see cref="ExitCode.Ok"/> when <c>--shutdown</c> sets <see cref="SupervisorPorts.Shutdown"/> (AD-32, <c>superviseShutdown</c>): the event is read before every start,
+/// after every exit of the child, when a start throws and after a failed handoff, and it ends a backoff wait. It is an end on request and no failed start.
 /// </summary>
 public static class SupervisorRun
 {
@@ -238,6 +242,11 @@ public static class SupervisorRun
                 return EndOnSessionEnd(log, endedBeforeStart, lastPid, lastExitCode);
             }
 
+            if (ports.Shutdown.IsSet)
+            {
+                return EndOnShutdown(log, lastPid, lastExitCode);
+            }
+
             ports.Readiness.Reset();
             ports.ConfigBlocked.Reset();
 
@@ -252,6 +261,11 @@ public static class SupervisorRun
                 if (ports.SessionEnd.Reason is { } endedOnStartError)
                 {
                     return EndOnSessionEnd(log, endedOnStartError, lastPid, lastExitCode);
+                }
+
+                if (ports.Shutdown.IsSet)
+                {
+                    return EndOnShutdown(log, lastPid, lastExitCode);
                 }
 
                 // A start that throws never reported readiness, so it extends the running sequence of failures.
@@ -273,7 +287,7 @@ public static class SupervisorRun
                         ["restartInMs"] = (int)delay.TotalMilliseconds,
                         ["attempt"] = attempt,
                     });
-                await Task.Delay(delay, time, cancellationToken).ConfigureAwait(false);
+                await DelayOrShutdownAsync(ports, delay, time, cancellationToken).ConfigureAwait(false);
                 continue;
             }
 
@@ -298,9 +312,24 @@ public static class SupervisorRun
                 return EndOnSessionEnd(log, endedAfterExit, pid, exitCode);
             }
 
-            if (exitCode == (int)ExitCode.ApplyVersion && await TryHandoffAsync(run, pid, cancellationToken).ConfigureAwait(false) is { } handoffCode)
+            // `--shutdown` (AD-32): the child ended on request, so there is no count, no handoff and no restart.
+            if (ports.Shutdown.IsSet)
             {
-                return handoffCode;
+                return EndOnShutdown(log, pid, exitCode);
+            }
+
+            if (exitCode == (int)ExitCode.ApplyVersion)
+            {
+                if (await TryHandoffAsync(run, pid, cancellationToken).ConfigureAwait(false) is { } handoffCode)
+                {
+                    return handoffCode;
+                }
+
+                // The shutdown can come while the new supervisor is observed: the failed handoff is then no failed start.
+                if (ports.Shutdown.IsSet)
+                {
+                    return EndOnShutdown(log, pid, exitCode);
+                }
             }
 
             if (run.Policy.IsActive && exitCode != (int)ExitCode.AlreadyRunning)
@@ -345,8 +374,36 @@ public static class SupervisorRun
                     ["restartInMs"] = (int)restartDelay.TotalMilliseconds,
                     ["attempt"] = restartAttempt,
                 });
-            await Task.Delay(restartDelay, time, cancellationToken).ConfigureAwait(false);
+            await DelayOrShutdownAsync(ports, restartDelay, time, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>The backoff wait, which the shutdown event also ends; the loop then reads the event before it starts anything.</summary>
+    private static async Task DelayOrShutdownAsync(SupervisorPorts ports, TimeSpan delay, TimeProvider time, CancellationToken cancellationToken)
+    {
+        using var stopWaiting = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var waited = Task.Delay(delay, time, stopWaiting.Token);
+        var shutdown = ports.Shutdown.WaitAsync(stopWaiting.Token);
+        await Task.WhenAny(waited, shutdown).ConfigureAwait(false);
+        await stopWaiting.CancelAsync().ConfigureAwait(false);
+        try
+        {
+            await Task.WhenAll(waited, shutdown).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // The wait that did not end first.
+        }
+    }
+
+    /// <summary>
+    /// Ends the run because <c>--shutdown</c> set the event (AD-32): one entry, <c>superviseShutdown</c>, and the result 0. It touches no file and starts
+    /// no process, so the probation file and the rejected list stay as they are.
+    /// </summary>
+    private static int EndOnShutdown(ILog log, int? pid, int? exitCode)
+    {
+        log.Info(Src, "superviseShutdown", new Dictionary<string, object?> { ["pid"] = pid, ["exitCode"] = exitCode });
+        return (int)ExitCode.Ok;
     }
 
     /// <summary>

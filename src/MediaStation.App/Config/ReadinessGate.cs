@@ -11,6 +11,7 @@ namespace MediaStation.App.Config;
 /// failed signal the gate reads the probation file once and <see cref="ReadinessDecision"/> says whether the writes open without the signal
 /// (<c>warn preferencesWritesOpenedWithoutSignal</c>) or stay closed until the process ends (<c>warn preferencesWritesHeld</c>). The home screen and
 /// <see cref="Attach"/> can come in either order; the steps run at the second one. Both calls come on the UI thread, so there is no lock.
+/// An optional third step runs after the two, only when they run (AD-32: the repair of the "Apps" entry of a version that is ready).
 /// </summary>
 /// <param name="installedVersion">The version folder of an installed exe; <c>null</c> without <c>install.json</c>, and then nobody reads the probation file.</param>
 /// <param name="readProbation">The text of the probation file, <c>null</c> without a file. The gate never writes or deletes it (AD-17).</param>
@@ -18,6 +19,7 @@ internal sealed class ReadinessGate(Func<bool> signal, string? installedVersion,
 {
     private System.Action? _openWrites;
     private Action<IOrchestratorMessage>? _post;
+    private System.Action? _afterReady;
     private bool _decided;
     private bool _ready;
     private bool _done;
@@ -34,13 +36,14 @@ internal sealed class ReadinessGate(Func<bool> signal, string? installedVersion,
     }
 
     /// <summary>Gives the steps, after the start of the loop: its first message is <see cref="OrchestratorStarted"/>.</summary>
-    public void Attach(System.Action openWrites, Action<IOrchestratorMessage> post)
+    public void Attach(System.Action openWrites, Action<IOrchestratorMessage> post, System.Action? afterReady = null)
     {
         ArgumentNullException.ThrowIfNull(openWrites);
         ArgumentNullException.ThrowIfNull(post);
 
         _openWrites = openWrites;
         _post = post;
+        _afterReady = afterReady;
         Run();
     }
 
@@ -73,5 +76,6 @@ internal sealed class ReadinessGate(Func<bool> signal, string? installedVersion,
         _done = true;
         openWrites();
         post(new ReadinessReported());
+        _afterReady?.Invoke();
     }
 }

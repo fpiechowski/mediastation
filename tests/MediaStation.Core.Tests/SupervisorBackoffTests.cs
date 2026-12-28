@@ -105,7 +105,9 @@ public class SupervisorBackoffTests
         ExitCode[] intended = [ExitCode.Ok, ExitCode.InvalidArguments, ExitCode.AlreadyRunning, ExitCode.ConfigInvalid, ExitCode.InstallInvalid];
         ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed, ExitCode.CalibrationNoPress, ExitCode.CalibrationSaveFailed,
             // The supervisor starts the child again at once, before this decision (AD-24); no end of the run either way.
-            ExitCode.RestartRequested];
+            ExitCode.RestartRequested,
+            // Codes of the setup modes (AD-32): the supervised child never returns them, so they keep the default.
+            ExitCode.NewerInstalled, ExitCode.ShutdownFailed, ExitCode.RegisterFailed];
 
         foreach (var code in Enum.GetValues<ExitCode>())
         {
