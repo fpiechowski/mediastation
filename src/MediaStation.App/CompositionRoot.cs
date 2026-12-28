@@ -617,7 +617,8 @@ public static class CompositionRoot
         var moonlightKey = new MoonlightClientKey(MoonlightClientKey.ContainerName, log);
         moonlightKey.SweepAtStart();
         var moonlightStore = new MoonlightStoreReader(Microsoft.Win32.Registry.CurrentUser, log, time);
-        var moonlightCatalog = new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images);
+        var moonlightGames = new MoonlightListReader(moonlightExe, log);
+        var moonlightCatalog = new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: moonlightGames, images: Paths.Images);
 
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));

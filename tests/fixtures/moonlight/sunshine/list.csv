@@ -1,0 +1,7 @@
+Name, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL
+"TEST-GAME-3",1003,true,false,false,false,"file:///{{boxart}}/1003.png"
+"TEST-GAME-1",1001,true,false,false,false,"file:///{{boxart}}/1001.png"
+"TEST-GAME-2",1002,true,false,false,false,"file:///{{boxart}}/1002.png"
+"TEST-GAME-6",1006,true,false,false,false,"file:///{{boxart}}/1006.png"
+"TEST-GAME-4",1004,true,false,false,false,"file:///{{boxart}}/1004.png"
+"TEST-GAME-5",1005,true,false,false,false,"file:///{{boxart}}/1005.png"

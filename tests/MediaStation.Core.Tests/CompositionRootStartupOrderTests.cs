@@ -715,8 +715,10 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"new CommandRouter\([^;]*log\),\s+moonlightProgram\);", source);
         // Ticket 3.10: the catalog reads the store of Moonlight of the user.
         Assert.Contains("var moonlightStore = new MoonlightStoreReader(Microsoft.Win32.Registry.CurrentUser, log, time);", source, StringComparison.Ordinal);
+        // Ticket 3.11: and the games from `list --csv` of the effective program.
+        Assert.Contains("var moonlightGames = new MoonlightListReader(moonlightExe, log);", source, StringComparison.Ordinal);
         Assert.Contains(
-            "new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
+            "new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: moonlightGames, images: Paths.Images)",
             source,
             StringComparison.Ordinal);
     }

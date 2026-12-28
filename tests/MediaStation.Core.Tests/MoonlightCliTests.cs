@@ -245,6 +245,21 @@ public class MoonlightCliTests
         Assert.Equal(stream.EnvironmentToRemove, launch.EnvironmentToRemove);
     }
 
+    // Ticket 3.11: `list` asks for CSV and starts as `quit` does.
+    [Fact]
+    public void The_list_launch_asks_for_csv_with_the_contract_of_quit()
+    {
+        var exe = @"C:\M\Moonlight.exe";
+        string[] environment = ["PATH", "MEDIASTATION_X"];
+
+        var list = MoonlightCli.BuildListLaunch(exe, "00000000-0000-4000-8000-000000000001", environment);
+        var quit = MoonlightCli.BuildQuitLaunch(exe, "00000000-0000-4000-8000-000000000001", environment);
+
+        Assert.Equal(["list", "00000000-0000-4000-8000-000000000001", "--csv"], list.Args);
+        Assert.Equal((quit.Exe, quit.WorkingDirectory), (list.Exe, list.WorkingDirectory));
+        Assert.Equal(["MEDIASTATION_X"], list.EnvironmentToRemove);
+    }
+
     [Fact]
     public void App_mode_has_no_quit_launch()
     {
