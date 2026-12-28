@@ -6856,7 +6856,7 @@ reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-
 owner: backlog
 status: open
 
-### DW-NEW-backlog-65-1: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
+### DW-640: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
 origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`passGate`)
 source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
@@ -6865,7 +6865,7 @@ reason: Po kliknięciu narzędzie czyta stronę do terminu 30 s i sprawdza narus
 owner: backlog
 status: open
 
-### DW-NEW-backlog-65-2: `/browse` po kliknięciu na bramie może się ustalić przed pojawieniem się kart
+### DW-641: `/browse` po kliknięciu na bramie może się ustalić przed pojawieniem się kart
 origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`passGate`)
 source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
@@ -6874,7 +6874,7 @@ reason: Dobry stan z AD-23 to ścieżka `/browse`, `nav-home`, brak bramy i dwa 
 owner: backlog
 status: open
 
-### DW-NEW-backlog-65-3: na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane
+### DW-642: na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane
 origin: niezależny przegląd backlog-65 (bmad-review, adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/cdp.mjs` (`clickFirstProfile`), AD-19 „jedno kliknięcie na bramie profili”
 source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
@@ -6883,7 +6883,7 @@ reason: Zmierzone w Edge headless na fixture: `DOM.getNodeForLocation` liczy pun
 owner: backlog
 status: open
 
-### DW-NEW-backlog-65-4: teksty po backlog-65 dalej mówią, że `account-read` nie wysyła żadnego `Input.*`
+### DW-643: teksty po backlog-65 dalej mówią, że `account-read` nie wysyła żadnego `Input.*`
 origin: niezależny przegląd backlog-65 (bmad-review, adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-screens.mjs:9`, `tools/drift-probe-screens.mjs:19`; `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-19, AD-23, „do zbudowania, backlog-65”)
 source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`

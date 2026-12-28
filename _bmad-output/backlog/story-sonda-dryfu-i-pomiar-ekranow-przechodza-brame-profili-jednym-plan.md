@@ -19,28 +19,28 @@ deferred:
   - summary: >-
       Tekst AD-19 i AD-23 po scaleniu backlog-65 dalej mówi „do zbudowania” i opisuje bramę jako `unexpected-screen`.
     evidence: |-
-      architecture-mediastation.md, punkt „Brama profili” i AD-19 „jedno kliknięcie na bramie profili”; właściciel tekstu: Winston (bmad-agent-architect). Razem z dwoma komentarzami w `tools/drift-probe-screens.mjs`: DW-NEW-backlog-65-4.
+      architecture-mediastation.md, punkt „Brama profili” i AD-19 „jedno kliknięcie na bramie profili”; właściciel tekstu: Winston (bmad-agent-architect). Razem z dwoma komentarzami w `tools/drift-probe-screens.mjs`: DW-643.
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1505
     severity: low
   - summary: >-
       Strona limitu po kliknięciu, która w czasie 30 s przekieruje poza listę, daje `profile-gate left-paths` zamiast `could-not-run limit`.
     evidence: |-
-      `passGate` sprawdza naruszenie przed oceną ostatniego odczytu (kolejność z planu). Rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje. DW-NEW-backlog-65-1.
+      `passGate` sprawdza naruszenie przed oceną ostatniego odczytu (kolejność z planu). Rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje. DW-640.
     location: >-
       tools/drift-probe-capture.mjs (passGate)
     severity: medium (unverified)
   - summary: >-
       `/browse` po kliknięciu może dać dwa równe odczyty przed pojawieniem się kart, a wtedy krok `modal` kończy bieg z `no-card`.
     evidence: |-
-      Dobry stan z AD-23 nie wymaga karty. Rozstrzyga pierwszy bieg z bramą na koncie. DW-NEW-backlog-65-2.
+      Dobry stan z AD-23 nie wymaga karty. Rozstrzyga pierwszy bieg z bramą na koncie. DW-641.
     location: >-
       tools/drift-probe-capture.mjs (passGate)
     severity: medium (unverified)
   - summary: >-
       Na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane; przy przewinięciu mniejszym niż pół kafelka metoda tego nie wykryje.
     evidence: |-
-      Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a czworokąty i mysz od okna. Naprawa zmienia zamkniętą tabelę AD-19 (Winston). DW-NEW-backlog-65-3.
+      Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a czworokąty i mysz od okna. Naprawa zmienia zamkniętą tabelę AD-19 (Winston). DW-642.
     location: >-
       tools/cdp.mjs (clickFirstProfile)
     severity: medium
@@ -163,7 +163,7 @@ Decyzje (2026-12-27 (auto), Dev):
 - Po odrzuceniu metody narzędzie najpierw sprawdza naruszenie; dopiero potem bierze słowo metody.
 - Dobry stan po kliknięciu porównuje HTML i `documentURL` dwóch kolejnych odczytów.
 - Linia DW-544 mówi też, że po kliknięciu `/browse` bez dwóch równych odczytów to `other-page` (z przeglądu).
-- REQ-15 („tylko dwie dodane linie”) dotyczy linii `Update`. Wpisy `DW-NEW-backlog-65-1` i `-2` doszły z przeglądu według reguły DW briefu.
+- REQ-15 („tylko dwie dodane linie”) dotyczy linii `Update`. Wpisy `DW-640` i `-2` doszły z przeglądu według reguły DW briefu.
 
 Niespodzianki:
 
@@ -189,8 +189,8 @@ Niespodzianki:
   - `[low]` `[patch]` Blind 9: `#clickCommand` ma dwa nieużywane parametry — usunięte.
   - `[low]` `[patch]` Blind 10: komentarz `captureOrder` jest nieaktualny — poprawiony.
   - `[low]` `[defer]` Blind 11: tekst AD-19 i AD-23 po scaleniu dalej mówi „do zbudowania” — architektura należy do Winstona, poza zakresem ticketu.
-  - `[maybe-false]` `[defer]` Edge 1: strona limitu po kliknięciu, a potem przekierowanie poza listę w czasie 30 s daje `left-paths` zamiast `limit` — kolejność „najpierw naruszenie” każe plan; rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje (DW-NEW-backlog-65-1, średnia, niezweryfikowane).
-  - `[maybe-false]` `[defer]` Edge 2: szkielet `/browse` z `nav-home` bez kart może dać dwa równe odczyty i potem `no-card` — dobry stan z AD-23 nie wymaga karty; rozstrzyga pierwszy bieg z bramą na koncie (DW-NEW-backlog-65-2, średnia, niezweryfikowane).
+  - `[maybe-false]` `[defer]` Edge 1: strona limitu po kliknięciu, a potem przekierowanie poza listę w czasie 30 s daje `left-paths` zamiast `limit` — kolejność „najpierw naruszenie” każe plan; rozstrzyga obserwacja na koncie, czy strona limitu przekierowuje (DW-640, średnia, niezweryfikowane).
+  - `[maybe-false]` `[defer]` Edge 2: szkielet `/browse` z `nav-home` bez kart może dać dwa równe odczyty i potem `no-card` — dobry stan z AD-23 nie wymaga karty; rozstrzyga pierwszy bieg z bramą na koncie (DW-641, średnia, niezweryfikowane).
   - `[low]` `[reject]` Edge 3: po śmierci Edge pętla czyta do terminu i ocenia stary odczyt — ta sama przyczyna co Blind 1; czekanie ma limit.
   - `[low]` `[reject]` Edge 4: `/es-419/login` po kliknięciu to `left-paths`, nie `no-session` — wzorzec przedrostka jest starszy niż ta zmiana (`drift-probe-screens.mjs`), konto użytkownika nie ma `es-419`.
   - `[low]` `[reject]` Edge 5: drugi `load` w czasie 8 s skraca odstęp — przeładowanie bramy nie jest pokazane, a metoda sprawdza cel dwa razy.
@@ -357,7 +357,7 @@ Ran on ALDER (`B760 Pro RS/D4`, Windows 11 Home), worktree `loud-frost`.
 
 - Commit merge'a: `38a6a0d28975787c488167077afe199b9f8b7614` (rodzice: `ccf58b8f` z brancha ticketu i `d1a7d881a2e179edbce065e804c826ee2cf202ee` z `master`).
 - Jedyny plik z konfliktem: `_bmad-output/initiative-mediastation-mvp/deferred-work.md`, na końcu pliku.
-- Rozwiązanie: obie strony zostały w całości. Najpierw jest DW-639 z `master`, bez zmian. Potem są wpisy `DW-NEW-backlog-65-1` do `-4` z brancha, z tymi samymi numerami tymczasowymi. Każdy wpis ma własne linie `owner:` i `status:`. Końce linii zostały LF.
+- Rozwiązanie: obie strony zostały w całości. Najpierw jest DW-639 z `master`, bez zmian. Potem są wpisy `DW-640` do `-4` z brancha, z tymi samymi numerami tymczasowymi. Każdy wpis ma własne linie `owner:` i `status:`. Końce linii zostały LF.
 - No review (no conflict outside `_bmad-output/`).
 - No test and no gate (Backlog Lead's instruction of 2026-12-28; its merge gate checks the merged tree).
 
@@ -375,12 +375,12 @@ Etap dev (`bmad-build-auto`, `full`), 2026-12-27 i 2026-12-28, ran on ALDER (`B7
 - `tools/drift-probe-capture.mjs`, `.d.mts` — przejście bramy, pole `gate`, `LIMITS_MS.gate`, `shownPath`, znacznik urządzenia.
 - `tools/cdp.test.mjs`, `tools/drift-probe-capture.test.mjs` — testy L4.
 - `web/page/edge/cdp-profile-click.edge.test.ts` — przypadek L3 w skalach 1 i 1,5.
-- `deferred-work.md` — linie `Update` w DW-567 i DW-544, nowe `DW-NEW-backlog-65-1` i `-2`.
+- `deferred-work.md` — linie `Update` w DW-567 i DW-544, nowe `DW-640` i `-2`.
 
 **Przegląd (thorough, 29 uwag):**
 
 - Poprawione: 3 wpisy `medium` (naruszenie w czasie metody; ruch tylko w jedną stronę; limit czasu odczytu) i 6 `low` (linia DW-544; komentarz o kopii znaczników; nieużywane parametry; komentarz `captureOrder`; strona członka; asercja `typeof` w L3).
-- Odłożone: tekst AD-19 i AD-23 (`low`, Winston); strona limitu z przekierowaniem po kliknięciu (DW-NEW-backlog-65-1); szkielet `/browse` bez kart (DW-NEW-backlog-65-2).
+- Odłożone: tekst AD-19 i AD-23 (`low`, Winston); strona limitu z przekierowaniem po kliknięciu (DW-640); szkielet `/browse` bez kart (DW-641).
 - Odrzucone `low`: stary odczyt po padniętych odczytach (plan każe oceniać ostatni); nazwa bez cyfry w ścieżce (reguła z REQ-13 i AD-23); L3 nie przewija bramy (bezpieczna odmowa); brama zmienia się w 8 s (kolejność z AD-23); `/es-419/login` (starszy wzorzec); drugi `load` (niepokazany, metoda sprawdza cel dwa razy); brak testu end-to-end (żywy bieg zakazany); brak testu `probe.ps1` (plik poza listą); import z `?` (licznik to stan modułu).
 - Odrzucone `false`: tekst naruszenia nie wychodzi z narzędzia; nowe maskowanie wymaga REQ-13; strona błędu Edge po kliknięciu to `left-paths` z planu; bez odczytu nie ma czego zapisać.
 
@@ -411,10 +411,10 @@ Przegląd `bmad-review` (soczewki adversarial, edge-case-hunter, verification-ga
 
 ### Odłożone
 
-- `medium` — Adversarial 1, Edge 1, Edge 11: współrzędne punktu 5 na przewiniętej bramie, DW-NEW-backlog-65-3. Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy od początku dokumentu, a czworokąty i mysz od okna. Zdania planu „na przewiniętej bramie metoda odmówi” są prawdziwe tylko dla przewinięcia większego niż pół kafelka. Naprawa to zmiana AD-19.
-- `medium` (niezweryfikowane) — Adversarial 6, Edge 8: szkielet `/browse` bez kart, jest już w DW-NEW-backlog-65-2.
-- `medium` (niezweryfikowane) — Edge 9: strona limitu z przekierowaniem, jest już w DW-NEW-backlog-65-1.
-- `low` — Adversarial 15: nieaktualne komentarze w `drift-probe-screens.mjs` i stan w AD-19 i AD-23, DW-NEW-backlog-65-4. Pliki są poza listą zmian.
+- `medium` — Adversarial 1, Edge 1, Edge 11: współrzędne punktu 5 na przewiniętej bramie, DW-642. Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy od początku dokumentu, a czworokąty i mysz od okna. Zdania planu „na przewiniętej bramie metoda odmówi” są prawdziwe tylko dla przewinięcia większego niż pół kafelka. Naprawa to zmiana AD-19.
+- `medium` (niezweryfikowane) — Adversarial 6, Edge 8: szkielet `/browse` bez kart, jest już w DW-641.
+- `medium` (niezweryfikowane) — Edge 9: strona limitu z przekierowaniem, jest już w DW-640.
+- `low` — Adversarial 15: nieaktualne komentarze w `drift-probe-screens.mjs` i stan w AD-19 i AD-23, DW-643. Pliki są poza listą zmian.
 - `low` — Adversarial 7: `/es-419/login` po kliknięciu daje `left-paths`. Trzy reguły przedrostka języka są już w DW-544, a ten ticket ich nie zmienia.
 
 ### Odrzucone

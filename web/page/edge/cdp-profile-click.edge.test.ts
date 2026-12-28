@@ -82,7 +82,7 @@ fixtureCase(['profiles.html'], 'clickFirstProfile clicks the first profile tile 
 
 // `DOM.getNodeForLocation` counts its point from the start of the document, while the boxes and the mouse count from the window. On a gate
 // that is scrolled by more than a tile, point 5 of AD-19 therefore reads another place, and the method refuses (`no-target` when no node is
-// there, `moved` when another one is, or when the page scrolls between the two reads). A smaller scroll is DW-NEW-backlog-65-3.
+// there, `moved` when another one is, or when the page scrolls between the two reads). A smaller scroll is DW-642.
 fixtureCase(['profiles.html'], 'clickFirstProfile refuses a gate that is scrolled by more than a tile, with no click', async () => {
   run = await launchEdge();
   const spacer = '<div style="height: 3000px"></div>';
