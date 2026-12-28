@@ -414,6 +414,8 @@ public class OrchestratorGameSessionTests
     {
         Ready();
         Running(1);
+        // A round asks while the game is in the background.
+        Home();
         _time.Advance(MoonlightPolicy.Interval);
         var round = Ask(Step(new TimerElapsed(MoonlightPolicy.TimerId)));
 
@@ -835,9 +837,11 @@ public class OrchestratorGameSessionTests
         Ready();
         Running(1);
         Home();
-        Step(new StreamWindowLost(Session));
+        var end = Ask(Step(new StreamWindowLost(Session)));
         Open(B);
         Reply(Ask(Launch(3, B)), RunningGame.None);
+        // The question of the lost window comes back late and says nothing certain.
+        Reply(end, RunningGame.Unknown);
         Exit();
         Open(A);
 
@@ -971,6 +975,7 @@ public class OrchestratorGameSessionTests
     {
         _time.Advance(MoonlightPolicy.Interval);
         var ask = Ask(Step(new TimerElapsed(MoonlightPolicy.TimerId)));
+        Assert.Contains(A, ask.HostIds);
         foreach (var hostId in ask.HostIds)
         {
             Step(new MoonlightComputerRead(ask.CmdId, hostId, hostId != A || answered, hostId == A ? game : RunningGame.None));

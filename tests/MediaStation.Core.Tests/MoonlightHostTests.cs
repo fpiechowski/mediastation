@@ -103,8 +103,9 @@ public class MoonlightHostTests
     {
         var rig = new Rig(entry: PcSession);
         var process = rig.Prepare();
-        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: false, HasOwner: false));
-        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        // The rig ends the process when its window `pid + 1` closes, so the stream window has that handle.
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, QtClass, Visible: false, HasOwner: false));
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, SdlClass, Visible: true, HasOwner: false));
         rig.Port.Start(new StartApp(1, AppId));
         await rig.WaitCompleted(1);
 
@@ -112,7 +113,7 @@ public class MoonlightHostTests
         await rig.Settled(4);
 
         Assert.Empty(rig.QuitStarts);
-        Assert.Equal([process.Id + 2L], rig.PostedCloses);
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
         Assert.IsType<ProcessExited>(rig.Posted[2]);
         Assert.Equal(new CommandCompleted(2), rig.Posted[3]);
     }

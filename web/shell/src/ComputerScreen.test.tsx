@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ShellComputer, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import { ComputerScreen, computerLine } from './ComputerScreen';
 import { openComputer, type ComputerNav } from './computerNav';
-import { sessionBar } from './sessionBar';
+import { sessionBar } from './sessionBarRules';
 import type { Language } from './text';
 import { forgetFailedImages } from './useImage';
 
@@ -163,7 +163,7 @@ describe('the session bar and the game that starts (AD-30)', () => {
     );
   };
   const barText = (markup: string) => markup.match(/<div class="session-slot">(.*?)<div class="cover-grid">/)![1]!.replace(/<[^>]+>/g, '|');
-  const outcome = (part: Partial<NonNullable<ShellMoonlight['lastOutcome']>>) => ({ lastOutcome: { hostId: 'host-1', gameId: 1, outcome: 'lost' as const, ...part } });
+  const outcome = (part: Partial<NonNullable<ShellMoonlight['lastOutcome']>>) => ({ lastOutcome: { hostId: 'host-1', gameId: 1, outcome: 'lost' as const, otherGameTitle: null, ...part } });
   const session = (gameEnded: boolean) => ({ session: { hostId: 'host-1', gameId: 1, title: 'TEST-GAME-1', background: true, gameEnded } });
 
   it.each<[string, ShellMoonlight, string, string[]]>([

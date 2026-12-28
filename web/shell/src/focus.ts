@@ -8,7 +8,7 @@ import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import { failureSeq, isMissing } from './moonlightRows';
 import { computerAction, computerClick, openComputer, showState, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
-import { sessionBar } from './sessionBar';
+import { sessionBar } from './sessionBarRules';
 import {
   applySettingsAction,
   applySettingsClick,

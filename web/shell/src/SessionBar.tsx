@@ -1,4 +1,4 @@
-import type { BarButton, SessionBar as Bar } from './sessionBar';
+import type { BarButton, SessionBar as Bar } from './sessionBarRules';
 import { text, type Language } from './text';
 
 const ICONS: Record<Bar['kind'], string> = { startFailed: 'error', lost: 'error', picture: 'computer', running: 'sports_esports' };

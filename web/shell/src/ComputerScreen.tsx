@@ -8,7 +8,7 @@ import { formatClock } from './headerInfo';
 import { gridOffset } from './layout';
 import { openFailureOf } from './moonlightRows';
 import { SessionBar } from './SessionBar';
-import { sessionBar } from './sessionBar';
+import { sessionBar } from './sessionBarRules';
 import { text, type Language } from './text';
 import { useImage } from './useImage';
 

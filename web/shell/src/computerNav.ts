@@ -1,9 +1,9 @@
 // The computer screen (AD-29) with no DOM and no React: what it shows, where the focus stands and when OK waits. The games, the state and the
-// session bar (`sessionBar.ts`, AD-30) come only from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
+// session bar (`sessionBarRules.ts`, AD-30) come only from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellComputer } from '../../contracts/generated/shell-moonlight';
 import type { OpenedWindow } from './moonlightRows';
-import type { BarButton, SessionBar } from './sessionBar';
+import type { BarButton, SessionBar } from './sessionBarRules';
 
 export const COLUMNS = 6;
 /** How long OK and a click do nothing after a move of the focus that the user did not make (AD-29). */
