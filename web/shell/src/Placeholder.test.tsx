@@ -70,6 +70,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       update: { available: false, version: null, phase: 'idle' },
     userName: 'Ola',
     computersUnreadable: false,
+    configRecovery: null,
     });
     const html = renderToStaticMarkup(<Placeholder userName="Ola" apps={apps} focus={focus} shellOsk={false} />);
 
@@ -89,6 +90,7 @@ describe('fokus po starcie (focusRequest default)', () => {
       update: { available: false, version: null, phase: 'idle' },
     userName: 'Ola',
     computersUnreadable: false,
+    configRecovery: null,
     });
     const html = renderToStaticMarkup(<Placeholder userName="Ola" apps={apps} focus={focus} shellOsk={false} />);
 
@@ -238,6 +240,7 @@ describe('tabs and tiles as before the settings (INV-5)', () => {
   const snapshot: ShellSnapshot = {
     ...recorded,
     computersUnreadable: false,
+    configRecovery: null,
     apps: recorded.apps.map((tile) => ({ ...tile, computer: null, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
   };
   const focus = applyFocusRequest(initialFocusState, { ...snapshot, focusRequest: { target: 'default', seq: 1 } });

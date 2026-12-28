@@ -11,7 +11,7 @@ context:
   - src/MediaStation.Core/Config/Settings.cs
   - src/MediaStation.App/Update/UpdaterSetup.cs
   - tools/samples/config/settings.json
-after: [1]
+after: [1, 4]
 refined: true
 hitl: false
 risk: high
@@ -24,11 +24,11 @@ tracker_status: backlog
 
 ## Description
 
-Domyślne `update.repo` to publiczne repo z wydaniami, a stara jawna wartość w `settings.json` znaczy to samo. Ta wersja jest wydaniem pomostowym.
+Domyślne `update.repo` to publiczne repo z wydaniami `fpiechowski/mediastation-releases`, a stara jawna wartość w `settings.json` znaczy to samo. Ta wersja jest wydaniem pomostowym.
 
 ## Requirements
 
-- **E05-REQ-11 (OKR-5) — Nowy adres:** WHEN `settings.json` nie ma `update.repo`, MediaStation shall pytać publiczne repo z wydaniami o nazwie z `RELEASES_REPO`.
+- **E05-REQ-11 (OKR-5) — Nowy adres:** WHEN `settings.json` nie ma `update.repo`, MediaStation shall pytać publiczne repo z wydaniami `fpiechowski/mediastation-releases` (ta sama wartość co `RELEASES_REPO`).
 - **E05-REQ-11 — Stara wartość:** WHEN `update.repo` to `fpiechowski/mediastation`, bez względu na wielkość liter, MediaStation shall pytać repo z wydaniami i zapisać `info updateRepoMigrated`.
 - **E05-REQ-11 — Plik bez zmian:** MediaStation shall nie przepisywać `settings.json` przy zamianie adresu.
 - **E05-REQ-11 — Przykład:** MediaStation shall nie mieć starej wartości `update.repo` w przykładowym configu.
@@ -61,7 +61,7 @@ Verify: proces na fixture `v0.3.0` z fałszywym transportem pyta nowe repo i ma 
 
 ## Notes
 
-Unknown: Czy publiczne repo z wydaniami istnieje (krok 2 z AD-33: jaka nazwa?) i czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` (krok 3)?
+Unknown: Czy repo z kodem ma sekret `RELEASES_TOKEN` i zmienną `RELEASES_REPO` = `fpiechowski/mediastation-releases` (krok 3)?
 
-- Nazwę repo podaje użytkownik po kroku 2; wpis ma `unknown`, dopóki kroki 2 i 3 nie są zrobione. Nazwa stoi w kodzie w jednym miejscu (domyślne `UpdateSettings.Repo`).
+- Fakt (2026-12-27): publiczne repo `fpiechowski/mediastation-releases` istnieje (krok 2). Wpis ma `unknown`, dopóki krok 3 nie jest zrobiony. Nazwa stoi w kodzie w jednym miejscu (domyślne `UpdateSettings.Repo`).
 - Decision (2026-12-26 (auto), Sofia): wysokie ryzyko. Dodatkowa kontrola: kroki 6 i 7 użytkownika na UM760 w akceptacji epiki.

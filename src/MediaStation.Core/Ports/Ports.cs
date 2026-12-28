@@ -241,6 +241,9 @@ public interface IMoonlightCatalog
 
     /// <summary>Asks the computers for their state. Each computer of the command gets exactly one <see cref="MoonlightComputerRead"/>, also after an error.</summary>
     void Ask(AskMoonlightComputers command);
+
+    /// <summary>Reads the games of one computer and their covers. The only answer is one <see cref="MoonlightGamesRead"/>, also after an error.</summary>
+    void ReadGames(ReadMoonlightGames command);
 }
 
 /// <summary>
@@ -318,6 +321,17 @@ public interface IRawInputSink
     /// w logu; <paramref name="signature"/> to <c>VID_xxxx&amp;PID_xxxx</c> bez instancji. Nie blokuje i nie rzuca.
     /// </summary>
     void DeliverUnknownDevice(string signature);
+}
+
+/// <summary>
+/// Port of the repair on the config error screen (AD-24). <see cref="Repair"/> answers <see cref="CommandCompleted"/> or <see cref="CommandFailed"/>,
+/// <see cref="Restart"/> ends the process with <c>ExitCode.RestartRequested</c>. Called from the loop thread: neither blocks nor throws across the port (AD-4).
+/// </summary>
+public interface IConfigRecoveryPort
+{
+    void Repair(RepairConfig command);
+
+    void Restart(RequestRestart command);
 }
 
 /// <summary>

@@ -122,6 +122,15 @@ internal static class OrchestratorTestSupport
         }
     }
 
+    /// <summary>A snapshot recorded before ticket 4.4 has no recovery part: a home compares with it after it loses the new member, which has to be null.</summary>
+    internal static void RemoveNullConfigRecovery(JsonNode snapshot)
+    {
+        var root = snapshot.AsObject();
+        Assert.True(root.ContainsKey("configRecovery"));
+        Assert.Null(root["configRecovery"]);
+        root.Remove("configRecovery");
+    }
+
     /// <summary>A snapshot recorded before ticket 2.6 has the file name of an icon; each one is now an image of the <c>icons</c> host (AD-26).</summary>
     internal static void IconsAsImageRefs(JsonNode snapshot)
     {

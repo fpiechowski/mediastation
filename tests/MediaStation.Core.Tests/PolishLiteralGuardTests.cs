@@ -26,7 +26,6 @@ public class PolishLiteralGuardTests
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ś"),
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ź"),
         ("src/MediaStation.App/Shell/OskPanelModel.cs", "ż"),
-        ("web/shell/src/ConfigErrorScreen.tsx", "Coś nie gra w konfiguracji"),
         ("web/shell/src/bridge.ts", "bridge: brak window.chrome.webview — shell działa poza WebView2, snapshot nie przyjdzie."),
         ("web/shell/src/configErrors.ts", "błąd"),
         ("web/shell/src/configErrors.ts", "błędy"),

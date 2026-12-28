@@ -18,7 +18,7 @@ public abstract record Intent : IOrchestratorMessage;
 /// Baza komend z Orchestratora do wykonawców (AD-4). Każda komenda ma <see cref="CmdId"/>,
 /// a wykonawca odpowiada <see cref="CommandCompleted"/> albo <see cref="CommandFailed"/>.
 /// Wyjątkami są <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="SendPagePause"/>, <see cref="SendPagePrepareClose"/>, <see cref="SendPageOsk"/>,
-/// <see cref="CheckForUpdate"/> (fire-and-forget: the answer is <see cref="UpdateAvailable"/> or nothing, AD-17)
+/// <see cref="CheckForUpdate"/> (fire-and-forget: the answer is <see cref="UpdateAvailable"/> or nothing, AD-17), <see cref="RequestRestart"/> (it ends the process, AD-24)
 /// and the keyboard commands <see cref="ShowOsk"/>, <see cref="HideOsk"/> and <see cref="SendOskAction"/> (AD-9, fire-and-forget, no Event from the executor):
 /// wszystkie są fire-and-forget, a cisza hosta jest poprawną odpowiedzią (sonda bez żywej aplikacji, odświeżenie sesji bez wyniku,
 /// akcja strony z wynikiem tylko w logu, Back, pauza i przygotowanie zamknięcia z odpowiedzią strony jako osobnym <see cref="PageBackAnswered"/>, <see cref="PagePauseAnswered"/> i <see cref="PageCloseReady"/>).
@@ -48,6 +48,12 @@ public sealed record LaunchApp(string AppId) : Intent;
 /// In <c>idle</c> and <c>failed</c> with an offer, the Orchestrator sends <see cref="DownloadUpdate"/> and the snapshot goes to <c>downloading</c>; in any other state the Intent is ignored.
 /// </summary>
 public sealed record InstallUpdate : Intent;
+
+/// <summary>
+/// The choice on the config error screen (AD-24, E04-REQ-13). The Orchestrator accepts the action that the screen shows, once, and not while the
+/// version is on probation; in any other state the Intent is ignored.
+/// </summary>
+public sealed record ConfigRecovery(ConfigRecoveryAction Action) : Intent;
 
 /// <summary>
 /// The user changed one value on a settings screen (AD-26). The Orchestrator answers with one <see cref="SettingResult"/> of the same
@@ -324,4 +330,7 @@ public enum ErrorCode
 
     /// <summary>A command names an <c>appId</c> that the registry does not have (AD-25).</summary>
     AppNotRegistered,
+
+    /// <summary>A file step of <see cref="RepairConfig"/> failed; the repair stopped at it (AD-24).</summary>
+    ConfigRepairFailed,
 }

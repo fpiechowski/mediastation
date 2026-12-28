@@ -207,7 +207,7 @@ public class OrchestratorBackPolicyTests
 
         var result = orchestrator.Handle(back);
 
-        Assert.Equal(back with { Kind = ActionKind.Home }, Assert.Single(result.Actions));
+        Assert.Equal(back with { Kind = ActionKind.Home, FromAppId = appId }, Assert.Single(result.Actions));
     }
 
     [Fact]

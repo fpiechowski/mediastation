@@ -5,7 +5,7 @@
 
   uv run program_queue.py --queue <file> --next <file> [--project-root <dir>]
                           [--output-folder <dir>] [--source backlog|epic-<slug>] [--started <ref> ...]
-                          [--skip <ref> ...]
+                          [--skip <ref> ...] [--state-folder <workflow.state_folder>]
 
 The program queue (`fp-program-lead`, references/program-queue.md) is a Markdown file that the
 Program Lead writes in the brief folder. After an optional `# ` title, a header of `key: value`
@@ -42,9 +42,9 @@ one period of the proportion, so starts made while one source had no ready row d
 as a burst of the other. Each ranked ticket counts as one more start for the ones below it.
 
 `owner_running` says whether the Lead that builds the row has a running state file in the
-queue's folder that is not overdue (`lead_state.py`: `epic-<slug>-state.md`, `backlog-state.md`).
+state folder (or in the queue's folder, for a file not moved yet) that is not overdue (`lead_state.py`: `epic-<slug>-state.md`, `backlog-state.md`).
 Each `running` entry carries `five_hour`, the last 5-hour utilization in `<ticket>-limits.jsonl`
-of that folder (null when none).
+of the queue's folder (null when none).
 
 With `--source`, `verdict` is for that Lead's first row in the order (`ticket`):
   none     the source has no ready row;
@@ -260,7 +260,7 @@ def verdict(source: str, order: list[dict], running: list[dict], mode: str, acti
 
 
 def build(queue_path: Path, next_json: dict, project_root: Path, source: str | None, started: list[str],
-          output_folder: str, skip: list[str] | None = None) -> dict:
+          output_folder: str, skip: list[str] | None = None, state_folder: Path | None = None) -> dict:
     queue = read_queue(queue_path)
     active = bool(queue) and first_word(queue.get("status")) != "closed"
     q = queue if active else {"pins": [], "urgent": []}
@@ -283,7 +283,7 @@ def build(queue_path: Path, next_json: dict, project_root: Path, source: str | N
     owners, skipped = set(), {s.lower() for s in (skip or [])}
     if active:
         try:
-            state = _lead_state().scan(queue_path.parent, [], _now(), False)
+            state = _lead_state().scan(queue_path.parent, [], _now(), False, state_folder)
             for e in state["leads"]:
                 if e.get("overdue"):  # its watchdog should have woken it: a Lead that stopped
                     continue
@@ -370,6 +370,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--source", help="the asking Lead's source: backlog or epic-<slug>")
     ap.add_argument("--started", action="append", default=[], help="a ref started in this turn, not yet in `next`")
     ap.add_argument("--skip", action="append", default=[], help="a ready ref you cannot build now")
+    ap.add_argument("--state-folder", default=".leads",
+                    help="the Leads' state files, relative to the main checkout; %%VAR%% expands (default .leads)")
     a = ap.parse_args(argv)
     try:
         next_json = json.loads(Path(os.path.expandvars(a.next)).read_bytes().decode("utf-8-sig"))
@@ -380,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
         print("error: --next is not a JSON object", file=sys.stderr)
         return 2
     out = build(Path(os.path.expandvars(a.queue)), next_json, Path(a.project_root), a.source, a.started,
-                a.output_folder, a.skip)
+                a.output_folder, a.skip, _lead_state().state_folder(a.state_folder))
     print(json.dumps(out, ensure_ascii=False, indent=1))
     return 0
 
