@@ -3,7 +3,7 @@ title: 'backlog-66: test adopcji mierzy prawa procesu, a harness L3 nie zgłasza
 type: bugfix
 ticket: 66
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '3d54deec8510dfef605311b2cb70743f3316225a'
 route: full
 route_source: pinned
@@ -95,7 +95,7 @@ Numery wierszy są z bazy `87577744`.
 ## Implementation Notes
 
 - Maszyna: ALDER (płyta `B760 Pro RS/D4`), 2026-12-28. Etap dev, baza etapu `3d54deec8510dfef605311b2cb70743f3316225a`.
-- Zmienione pliki: `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`. Commit kodu: `bc795abb`.
+- Zmienione pliki: `web/page/edge/harness.ts`, `web/page/edge/harness.edge.test.ts`, `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs`. Commity kodu: `bc795abb`, `47af58f7` (poprawki z przeglądu: komentarz przy `GONE_AFTER_CLOSE_MS`, jeden przełącznik błędu `errorOn` w namiastce).
 - Reguła i przypadki są takie, jak w Design Notes. Prawdziwy Edge (`159.0.4402.78`) w `npm run test:edge` nie dał innego błędu okna.
 - BUG-04, stary `harness.ts` (z `3d54deec`): trzy przypadki czerwone na asercji `run.errors`, każdy z komunikatem `AssertionError: expected [ Array(1) ] to deeply equal []`:
   - `has no error for a request when the channel closes before Target.targetDestroyed` -- wpis `opened page https://site.l3.invalid/favicon.ico: cdp closed`;
@@ -191,7 +191,7 @@ Zapisz maszynę (`ALDER` albo inna) komendą z `AGENTS.md`. Nie zaczynaj testów
 - `dotnet test MediaStation.slnx --filter "Category!=Desktop"` -- expected: kod 0, w tym `A_new_host_adopts_the_running_program_by_its_path_and_arguments`
 - `tools/run-gates.ps1` -- zapisz: `gate not run: lead queues it`
 
-**Wyniki (ALDER, 2026-12-28, commit `bc795abb`):** logi są w `%TEMP%\mediastation-briefs\`.
+**Wyniki (ALDER, 2026-12-28, commit `47af58f7`, po poprawkach z przeglądu):** logi są w `%TEMP%\mediastation-briefs\`. Pierwszy bieg na `bc795abb` dał te same liczby (status w `backlog-66-dev-verify-run1.log`, pełne logi `backlog-66-dev-test-1.log` do `-3.log`, czerwonych testów brak).
 
 | Komenda | Kod | Wynik | Log |
 |---|---|---|---|
@@ -203,9 +203,9 @@ Zapisz maszynę (`ALDER` albo inna) komendą z `AGENTS.md`. Nie zaczynaj testów
 | ta sama komenda, mutacja „bez czekania" | 1 | 2 czerwone (oczekiwane) | `backlog-66-dev-mutation-1.log` |
 | ta sama komenda, mutacja „pomiń każde `cdp closed`" | 1 | 1 czerwony (oczekiwane) | `backlog-66-dev-mutation-2.log` |
 | `npm run typecheck` (w `web/`) | 0 | -- | `backlog-66-dev-typecheck.log` |
-| `npm test` (w `web/`) | 0 | 2870 z 2870, czerwonych brak | `backlog-66-dev-test-1.log` |
-| `npm run test:edge` (w `web/`) | 0 | 184 z 184, w tym `a window that the page opened ...`, czerwonych brak | `backlog-66-dev-test-2.log` |
-| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | 8163 z 8163, 0 pominiętych, czerwonych brak | `backlog-66-dev-test-3.log` |
+| `npm test` (w `web/`) | 0 | 2870 z 2870, czerwonych brak | `backlog-66-dev-test-4.log` |
+| `npm run test:edge` (w `web/`) | 0 | 184 z 184, w tym `a window that the page opened ...`, czerwonych brak | `backlog-66-dev-test-5.log` |
+| `dotnet test MediaStation.slnx --filter "Category!=Desktop"` | 0 | 8163 z 8163, 0 pominiętych, czerwonych brak | `backlog-66-dev-test-6.log` |
 
 `tools/run-gates.ps1`: gate not run: lead queues it.
 
@@ -217,8 +217,28 @@ Zapisz maszynę (`ALDER` albo inna) komendą z `AGENTS.md`. Nie zaczynaj testów
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu, ALDER (`B760 Pro RS/D4`), 2026-12-27, baza `87577744e3faf5cef1571af6e6de54d47896f33c`. Kod nie jest zmieniony i nie było pełnego biegu testów.
-- Przyczyny potwierdza kod i log biegu CI 52159626217. Kolejności zdarzeń w prawdziwym Edge nie zmierzono, bo w tym czasie biegła bramka 2.13.
-- `npm run contracts` (`dotnet test` z filtrem `Category=SchemaExport`, kod 0) i `npm run build:page` (kod 0) biegły o 21:43 w czasie tej bramki. To było wbrew briefowi.
+**Zmiana** (ALDER, `B760 Pro RS/D4`, 2026-12-28):
+- Test adopcji mierzy prawa własnego procesu przez `WindowsPrincipal` i podaje wynik w obu porównaniach.
+- Harness L3 pomija `cdp closed` na kanale okna tylko wtedy, gdy główny kanał potwierdzi `Target.targetDestroyed` tego okna, w obu kolejnościach. Każdy inny błąd kanału zostaje w `run.errors`.
+
+**Pliki:**
+- `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- oczekiwane `Elevated` to prawa procesu testu.
+- `web/page/edge/harness.ts` -- `trackOpened` i limit `GONE_AFTER_CLOSE_MS` dla obu wywołań kanału okna.
+- `web/page/edge/harness.edge.test.ts` -- namiastka z jednym oknem i sześć przypadków `backlog-66`; `refuse` zastąpione przez `errorOn`.
+
+**Przegląd** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 20 znalezisk, high 0, medium 0, low 15, false 5.
+- Poprawione (dwie przyczyny, obie `low`): komentarz o limicie czekania (BH-2, EC-1, IA-5); jeden przełącznik błędu w namiastce (BH-8).
+- Odłożone: nic.
+- Odrzucone: BH-1 (wołający woła `settle()`); BH-3 (tekst wpisu jest bez zmian z woli planu); BH-4 i IA-6 (jeden `trackOpened` dla obu wywołań); BH-5 i IA-7 (inny tekst niż `cdp closed` przechodzi przed czekaniem); BH-6 (jeden `catch` dla każdego odrzucenia); BH-7 (poprawka dodaje parametr); BH-9 (wzór z ticketu, zielony na runnerze z prawami administratora); BH-10 (dwie linie według wzoru); BH-11 (błąd Edge zostaje wpisem z woli BUG-03); EC-2 (zbieg dwóch zdarzeń, poprawka psuje kolejność BUG-02); IA-1 i IA-2 (sprawdzenie po scaleniu); IA-3 (prawdziwy Edge biegnie w `website.edge.test.ts`); IA-4 (limit jest konieczny).
+- Przegląd uzupełniający: nie (`followup_review_recommended: false`). Poprawki: high 0, medium 0, low 2.
+
+**Weryfikacja:** tabela w `## Verification`, commit `47af58f7`: `npm run typecheck` kod 0, `npm test` 2870 z 2870, `npm run test:edge` 184 z 184, `dotnet test` 8163 z 8163; nowe przypadki czerwone na starym harnessie (1-3) i zielone na nowym; obie mutacje wykryte. `tools/run-gates.ps1`: gate not run: lead queues it. Punkty żywe: brak (`live checks off`).
+
+**Ryzyka:**
+- `Elevated = True` potwierdzi dopiero bieg CI po pushu użytkownika.
+- Nie zmierzono, czy prawdziwy Edge może odpowiedzieć błędem zamiast `cdp closed`, gdy okno się zamyka. Taki błąd zostaje wpisem. `npm run test:edge` go nie pokazał.
+- Limit 5 s nie jest zmierzony.
+
+**Etap planu** (2026-12-27, baza `87577744e3faf5cef1571af6e6de54d47896f33c`): `npm run contracts` i `npm run build:page` biegły o 21:43 w czasie bramki 2.13, wbrew briefowi.
