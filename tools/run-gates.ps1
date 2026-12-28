@@ -15,6 +15,10 @@
     its own child and the step is a FAIL with its name and the reason). The output of a step is written to <LogDir>\<step>.out.tmp and <step>.err.tmp while the step runs, and joined into the log when it ends (also past the limit),
     so a job that is cancelled in the middle of a step leaves the partial output. Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
 
+    Backlog-67 (REQ-10): the child of a step is in a Windows job object, so the stop at the limit also ends a descendant whose parent ended. The output files are read with a shared
+    read, so a process that still holds one does not stop the gate; a file that cannot be read, and an error while a step is judged, are a FAIL of the step with the reason, and the gate
+    goes on. The child processes, the stop and the read are in tools/process-pool.ps1.
+
       1. dotnet-test          dotnet test MediaStation.slnx --filter "Category!=Desktop" with xUnit TRX files in <LogDir>\trx (once)
       2. dotnet-list-desktop  the list of the tests that step 1 left out (the xUnit trait Desktop), from the test platform, never run
       3. npm-ci               npm ci, in web/
@@ -34,6 +38,11 @@
                               -NoDesktop), check-run-entries, check-dpad-verdict, check-watch-keys-prompt, check-dpad-title-steps, check-dpad-login-step and
                               check-log-append. The table is $pureCheckTable. The children get the Machine and User PSModulePath (DW-182). A missing PowerShell
                               host is a FAIL of the step with the reason, and the gate goes on.
+                              Backlog-67: these 14 runs run at once, at most half of the processors (at least 1; the variable MS_GATE_PARALLEL can only lower it), each with its own log and
+                              its own time limit from the start of its process. Two runs of one group of $pureCheckGroups never run at once (check-log-append [5.1] and [7] build the same
+                              project). The gate judges and reports them one by one in the order of the table, so the time on a line is the time of that run, not the wall time. In a
+                              pool each child gets MS_GATE_PARALLEL=1 and VITEST_MAX_WORKERS=1. The step npm-test-edge runs alone and starts up to 6 test files at once
+                              (web/vitest.edge.config.ts: a third of the processors, 1 to 6); VITEST_MAX_WORKERS changes that number, MS_GATE_PARALLEL does not.
      11. coverage-map         tools/test-coverage-map.ps1 (ticket 3.3, AD-20, AD-22): the coverage map test, the last step of the gate. It reads
                               tools/coverage-map.json and the `$Steps` of the checks (no run of a check) and prints `MAP covered=<n> live-only=<n> gap=<n>`
                               before its verdict. A map problem is a FAIL of the step; `gap` items alone are not.
@@ -110,6 +119,7 @@
 
     -SelfTest runs this script as a child process for each case of the I/O matrix, on stub steps (no dotnet, no npm, no runner of the self-tests), with a mutex name and a log
     folder of its own per case (the cases logdir-* first put files in that folder), and checks the exit code and the lines of the result. It does not take the gate mutex.
+    Backlog-67: each child of a case gets MS_GATE_PARALLEL=2.
     Ticket 3.30: -SelfTestPart k -SelfTestParts n runs only part k of n (the cases whose position, from 0, modulo n is k-1), so the xUnit tests can run the parts in parallel;
     -SelfTestList only prints the chosen case names, with no child process.
 
@@ -174,6 +184,8 @@ param(
 $ErrorActionPreference = 'Continue'
 $invariant = [System.Globalization.CultureInfo]::InvariantCulture
 $repoRoot = Split-Path -Parent $PSScriptRoot
+# Backlog-67: the children of the steps, the stop of a process tree and the read of a held output file.
+. (Join-Path $PSScriptRoot 'process-pool.ps1')
 
 # Step 9 (DW-217): the line that check-netflix-pause prints when node is not in PATH, and the check whose output files the gate reads.
 $dw217Line = 'info: title id not applicable: node is not available'
@@ -229,6 +241,8 @@ $pureCheckTable = @(
 )
 # The check whose log the gate reads for the lines `NODESKTOP excluded=<n>` and `DEFERRED excluded=<n>` (a missing line is a FAIL of the step).
 $noDesktopCheck = 'check-checks-module'
+# Backlog-67: the pure checks that share a resource, by the group of the pool: two runs of one group never run at once. check-log-append builds the same Release project in both editions.
+$pureCheckGroups = @{ 'check-log-append' = 'log-append-build' }
 
 function Format-Seconds { param([double]$Value) return $Value.ToString('0.0', $invariant) }
 
@@ -237,64 +251,26 @@ function Get-ShellPath {
     return (Get-Process -Id $PID).Path
 }
 
-function Stop-OwnTree {
-    # Stops a process of this script and its descendants (children first). Only called with the pid of a child this script started.
-    param([int]$RootPid)
-    if ($RootPid -le 4) { return }
-    $all = @(Get-CimInstance Win32_Process)
-    $root = @($all | Where-Object { [int]$_.ProcessId -eq $RootPid }) | Select-Object -First 1
-    if ($null -eq $root) { return }
-    $ids = New-Object System.Collections.Generic.List[int]
-    $created = @{}
-    $ids.Add($RootPid)
-    $created[$RootPid] = $root.CreationDate
-    for ($i = 0; $i -lt $ids.Count; $i++) {
-        # A process whose parent pid is in the tree but that started before that parent is not its child: the pid was reused after the real parent ended.
-        foreach ($child in @($all | Where-Object { [int]$_.ParentProcessId -eq $ids[$i] -and $_.CreationDate -ge $created[$ids[$i]] })) {
-            if (-not $ids.Contains([int]$child.ProcessId)) { $ids.Add([int]$child.ProcessId); $created[[int]$child.ProcessId] = $child.CreationDate }
-        }
-    }
-    for ($i = $ids.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $ids[$i] -Force -ErrorAction SilentlyContinue }
-}
-
-function Invoke-TimedChild {
-    # One child process with its output in files of its own and a time limit. Returns the run: Started, Ok, Seconds, Code, TimedOut, StartError.
-    param([string]$FilePath, [string]$ArgumentList, [string]$WorkingDirectory, [string]$OutPath, [string]$ErrPath, [double]$LimitMinutes)
-    $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    $process = $null
-    $startError = ''
-    try {
-        $process = Start-Process -FilePath $FilePath -ArgumentList $ArgumentList -WorkingDirectory $WorkingDirectory -NoNewWindow -PassThru -RedirectStandardOutput $OutPath -RedirectStandardError $ErrPath -ErrorAction Stop
-    }
-    catch {
-        $startError = $_.Exception.Message
-    }
-    $timedOut = $false
-    $code = $null
-    if ($null -ne $process) {
-        # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
-        $handle = $process.Handle
-        $timedOut = -not $process.WaitForExit([int]($LimitMinutes * 60 * 1000))
-        if ($timedOut) { Stop-OwnTree -RootPid $process.Id; [void]$process.WaitForExit(10000) }
-        $code = if ($timedOut) { -1 } else { $process.ExitCode }
-    }
-    $watch.Stop()
-    $ok = (-not $timedOut) -and $null -ne $code -and $code -eq 0
-    return [pscustomobject]@{ Started = ($null -ne $process); Ok = $ok; Seconds = $watch.Elapsed.TotalSeconds; Code = $code; TimedOut = $timedOut; StartError = $startError }
-}
-
 function Read-LogText {
+    # Backlog-67 (REQ-10): a file of a step can still be held by a process that outlived the step, so the read shares it.
     param([string]$Path)
-    if (-not (Test-Path -LiteralPath $Path)) { return '' }
-    return [System.IO.File]::ReadAllText($Path)
+    return Read-SharedText -Path $Path
 }
 
 function Merge-StepLog {
-    # The log of a step is its stdout, then its stderr, in one file.
+    # The log of a step is its stdout, then its stderr, in one file. Returns '' or the reasons why a file was not read or the log not written; it does not throw.
+    # The two files stay when there is a reason: they are then the only full record of the step.
     param([string]$OutPath, [string]$ErrPath, [string]$LogPath)
-    $text = (Read-LogText -Path $OutPath) + (Read-LogText -Path $ErrPath)
-    [System.IO.File]::WriteAllText($LogPath, $text, (New-Object System.Text.UTF8Encoding($false)))
-    Remove-Item -LiteralPath $OutPath, $ErrPath -Force -ErrorAction SilentlyContinue
+    $problems = New-Object System.Collections.Generic.List[string]
+    $text = ''
+    foreach ($path in @($OutPath, $ErrPath)) {
+        try { $text += Read-LogText -Path $path }
+        catch { $problems.Add(('could not read {0}: {1}' -f $path, ($_.Exception.Message -replace '\s+', ' '))) }
+    }
+    try { [System.IO.File]::WriteAllText($LogPath, $text, (New-Object System.Text.UTF8Encoding($false))) }
+    catch { $problems.Add(('could not write {0}: {1}' -f $LogPath, ($_.Exception.Message -replace '\s+', ' '))) }
+    if ($problems.Count -eq 0) { Remove-Item -LiteralPath $OutPath, $ErrPath -Force -ErrorAction SilentlyContinue }
+    return ($problems.ToArray() -join '; ')
 }
 
 function Get-TrxCounts {
@@ -426,7 +402,7 @@ function Get-VitestInventory {
     $problems = New-Object System.Collections.Generic.List[string]
     if (-not (Test-Path -LiteralPath $ReportPath -PathType Leaf)) { return [pscustomobject]@{ Grouped = $null; Problems = @('no Vitest JSON report: ' + $ReportPath) } }
     $report = $null
-    try { $report = [System.IO.File]::ReadAllText($ReportPath) | ConvertFrom-Json }
+    try { $report = (Read-SharedText -Path $ReportPath) | ConvertFrom-Json }
     catch { return [pscustomobject]@{ Grouped = $null; Problems = @('the Vitest JSON report is not readable JSON: ' + ($_.Exception.Message -replace '\s+', ' ')) } }
     if ($null -eq $report -or -not $report.PSObject.Properties['testResults']) { return [pscustomobject]@{ Grouped = $null; Problems = @('the Vitest JSON report has no testResults') } }
     $rows = New-Object System.Collections.Generic.List[object]
@@ -489,7 +465,7 @@ function Get-InventoryCounts {
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $null }
     $counts = @{ PASS = 0; FAIL = 0; SKIP = 0 }
     $start = if ($Runner -ne '') { '{"runner":"' + $Runner + '"' } else { '' }
-    foreach ($line in ([System.IO.File]::ReadAllText($Path) -split "`n")) {
+    foreach ($line in ((Read-SharedText -Path $Path) -split "`n")) {
         if ($line.Length -eq 0) { continue }
         if ($start -ne '' -and -not $line.StartsWith($start, [System.StringComparison]::Ordinal)) { continue }
         $found = [regex]::Match($line, '"result":"(PASS|FAIL|SKIP)"[,}]')
@@ -670,6 +646,18 @@ function Get-StubScript {
         elseif ($Case -eq 'edge-version-not-at-line-start') { $text += "; Write-Output 'xEDGE version=158.0.4370.61'" }
         elseif ($Case -ne 'edge-no-version-line') { $text += "; Write-Output 'EDGE version=158.0.0.0-stub'" }
     }
+    elseif ($Step -eq 'npm-test' -and $Case -ceq 'step-timeout-orphan') {
+        # Backlog-67 (REQ-10): the step starts a middle process that starts a grandchild and ends, so the list of processes has no path to the grandchild, which holds the
+        # output file of the step. Then the step sleeps past the time limit.
+        $pidPath = Join-Path (Split-Path -Parent $TrxDir) 'stub-grandchild.pid'
+        $shell = (Get-ShellPath).Replace("'", "''")
+        $middle = "`$g = Start-Process -FilePath '$shell' -ArgumentList '$(ConvertTo-StubArguments -ScriptText 'Start-Sleep -Seconds 120')' -NoNewWindow -PassThru; Set-Content -LiteralPath '" + $pidPath.Replace("'", "''") + "' -Value `$g.Id"
+        $text += "; Write-Output 'stub npm-test partial log line before the sleep'; `$m = Start-Process -FilePath '$shell' -ArgumentList '$(ConvertTo-StubArguments -ScriptText $middle)' -NoNewWindow -PassThru; `$m.WaitForExit(); Start-Sleep -Seconds 120"
+    }
+    elseif ($Step -eq 'npm-test' -and $Case -ceq 'step-output-held') {
+        # Backlog-67 (REQ-10): the step sleeps past the time limit while a process of the self-test holds its output file open for a write.
+        $text += "; Write-Output 'stub npm-test partial log line before the sleep'; Start-Sleep -Seconds 120"
+    }
     elseif ($Step -eq 'npm-test' -and $Case -ne 'step-timeout') {
         # Ticket 3.6: the step writes the Vitest JSON report (none in the case no-vitest-report) and ends with code 1 in the case step-fail.
         if ($Case -eq 'step-fail') { $code = 1 }
@@ -688,10 +676,21 @@ function Get-StubScript {
     }
     elseif ($Step -match '^check-[a-z0-9-]+ \[(5\.1|7)\]$') {
         # A pure check: exit 0 unless the case says otherwise; the check of the NODESKTOP line prints it, except in the case that leaves it out of one edition.
-        if ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $code = 1 }
+        $failsHere = $Case -in @('pure-fail', 'pure-fail-among-parallel') -and $Step -eq 'check-dpad-verdict [7]'
+        if ($failsHere) { $code = 1 }
+        # Backlog-67: pure-fail-among-parallel writes two lines of its own with a wait between them, so that the outputs of the runs that run at once could mix (REQ-07).
+        if ($Case -eq 'pure-fail-among-parallel') { $text += "; Write-Output 'MARK $Step start'; Start-Sleep -Milliseconds 300; Write-Output 'MARK $Step end'" }
+        # Backlog-67: pure-timeout: one check sleeps past the time limit; the others end.
+        if ($Case -eq 'pure-timeout' -and $Step -eq 'check-run-entries [5.1]') { $text += "; Start-Sleep -Seconds 120" }
+        # Backlog-67: pure-report-order: the first run of the table waits for a marker of the second one, which starts beside it, and then 1 s more, so a later run
+        # ends before it. With 4 processors or more the pool has 2 runs at once, so a missing marker means that the runs did not run at once; with fewer the pool
+        # runs one at a time and the first run does not wait.
+        $marker = (Join-Path (Split-Path -Parent $TrxDir) 'stub-second.marker').Replace("'", "''")
+        if ($Case -eq 'pure-report-order' -and $Step -eq ($noDesktopCheck + ' [5.1]')) { $text += "; if ([Environment]::ProcessorCount -ge 4) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath '$marker') -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }; if (-not (Test-Path -LiteralPath '$marker')) { Write-Output 'stub: the second check did not run beside the first'; exit 1 }; Start-Sleep -Seconds 1 }" }
+        if ($Case -eq 'pure-report-order' -and $Step -eq ($noDesktopCheck + ' [7]')) { $text += "; Set-Content -LiteralPath '$marker' -Value done" }
         # Ticket 3.5: every pure check prints a line CASE. The case bad-case-line prints a line that is not a CASE line in one step and the same case twice in another.
         if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
-        elseif ($Case -eq 'pure-fail' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
+        elseif ($failsHere) { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
         elseif ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-login-step [5.1]') { $text += "; Write-Output 'CASE PASS stub-case'; Write-Output 'CASE PASS stub-case'" }
         # Ticket 3.29: the case case-fail-exit-zero prints a failed case and keeps the exit code 0 (only the case pure-fail sets the code 1 in this branch).
         elseif ($Case -eq 'case-fail-exit-zero' -and $Step -eq 'check-dpad-verdict [5.1]') { $text += "; Write-Output 'CASE FAIL stub-case'" }
@@ -810,7 +809,7 @@ function Get-DotnetSdkVersion {
         }
         $run = Invoke-TimedChild -FilePath $filePath -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 1
         $stdout = Read-LogText -Path $outPath
-        Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
+        [void](Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath)
         if (-not $run.Started) { [System.IO.File]::AppendAllText($logPath, 'could not start ' + $filePath + ': ' + $run.StartError + "`n") }
         if (-not $run.Ok) { return 'n/a' }
         $lines = @($stdout -split "`r?`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ -ne '' })
@@ -829,7 +828,8 @@ function Write-StepVerdict {
         if ($Reason -ne '') { Write-Host ('     ' + $Reason) }
         if ($LogPath -ne '' -and (Test-Path -LiteralPath $LogPath)) {
             # The log is UTF-8 without a BOM; Windows PowerShell 5.1 reads such a file as ANSI unless told.
-            foreach ($line in @(Get-Content -LiteralPath $LogPath -Tail 20 -Encoding UTF8)) { Write-Host ('     ' + $line) }
+            try { foreach ($line in @(Get-Content -LiteralPath $LogPath -Tail 20 -Encoding UTF8 -ErrorAction Stop)) { Write-Host ('     ' + $line) } }
+            catch { Write-Host ('     could not read the log: ' + ($_.Exception.Message -replace '\s+', ' ')) }
         }
     }
 }
@@ -850,9 +850,25 @@ function Get-PauseOutputProblems {
     return $problems.ToArray()
 }
 
+function New-StepRun {
+    # The run of a step for the pool: its program, its output files (<step>.out.tmp and <step>.err.tmp), its time limit and, for a pure check, its group and PSModulePath.
+    param($Step, [string]$Folder)
+    # Backlog-37 (AD-20, "Czas bramki"): each step has a time limit of its own (the column LimitMinutes of the tables); -StepTimeoutMinutes is the upper bound. The step logs are written while the step runs (<step>.out.tmp and
+    # <step>.err.tmp), so a job that is cancelled in the middle of a step leaves the partial log of it.
+    $limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)
+    $environment = @{}
+    $group = ''
+    if ($Step.Pure) {
+        # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
+        $environment['PSModulePath'] = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';'
+        $group = [string]$pureCheckGroups[$Step.Check]
+    }
+    return [pscustomobject]@{ FilePath = $Step.FilePath; ArgumentList = $Step.Args; WorkingDirectory = $Step.Dir; OutPath = (Join-Path $Folder ($Step.LogName + '.out.tmp')); ErrPath = (Join-Path $Folder ($Step.LogName + '.err.tmp')); LimitMinutes = $limitMinutes; Group = $group; Environment = $environment }
+}
+
 function Invoke-GateStep {
-    # Runs one step. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests. Ticket 4.8: Version is the value of the last line `EDGE version=<x>` of the log of the step npm-test-edge ($null for any other step, or when the log has none).
-    param($Step, [string]$Folder, [string]$TrxDir)
+    # Runs one step, or takes the run that the pool already made (-Run), then judges it and writes its verdict. Returns Ok, Seconds and, for the two dotnet steps, their counts (Trx or Desktop). The step selftests also reads <Folder>\selftests. Ticket 4.8: Version is the value of the last line `EDGE version=<x>` of the log of the step npm-test-edge ($null for any other step, or when the log has none).
+    param($Step, [string]$Folder, [string]$TrxDir, $Run = $null)
     $logPath = Join-Path $Folder ($Step.LogName + '.log')
     $outPath = Join-Path $Folder ($Step.LogName + '.out.tmp')
     $errPath = Join-Path $Folder ($Step.LogName + '.err.tmp')
@@ -862,16 +878,13 @@ function Invoke-GateStep {
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
         return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Deferred = $null; Map = $null; Version = $null }
     }
-    # DW-182: a Windows PowerShell child started from pwsh 7 inherits a PSModulePath without its own modules; the pure checks get the Machine and User values.
-    $savedModulePath = $env:PSModulePath
-    if ($Step.Pure) { $env:PSModulePath = (@([Environment]::GetEnvironmentVariable('PSModulePath', 'Machine'), [Environment]::GetEnvironmentVariable('PSModulePath', 'User')) | Where-Object { $_ }) -join ';' }
-    # Backlog-37 (AD-20, "Czas bramki"): each step has a time limit of its own (the column LimitMinutes of the tables); -StepTimeoutMinutes is the upper bound. The step logs are written while the step runs (<step>.out.tmp and
-    # <step>.err.tmp), so a job that is cancelled in the middle of a step leaves the partial log of it.
-    $limitMinutes = [Math]::Min([double]$Step.LimitMinutes, $StepTimeoutMinutes)
-    try { $run = Invoke-TimedChild -FilePath $Step.FilePath -ArgumentList $Step.Args -WorkingDirectory $Step.Dir -OutPath $outPath -ErrPath $errPath -LimitMinutes $limitMinutes }
-    finally { $env:PSModulePath = $savedModulePath }
-    Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
-    $ok = $run.Ok
+    if ($null -eq $Run) {
+        # An error of the pool itself is a FAIL of the step with its text, so the gate still ends with its report (REQ-10).
+        try { $Run = @(Invoke-ProcessPool -Runs @(New-StepRun -Step $Step -Folder $Folder))[0] }
+        catch { $Run = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = ('the pool failed: ' + ($_.Exception.Message -replace '\s+', ' ')); LimitMinutes = 0.0 } }
+    }
+    $mergeProblem = Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
+    $ok = $Run.Ok
     $reason = ''
     $trx = $null
     $desktop = $null
@@ -880,146 +893,178 @@ function Invoke-GateStep {
     $map = $null
     $browserVersion = $null
     if (-not $run.Started) { $reason = 'the process did not start: ' + $run.StartError }
-    elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $limitMinutes.ToString($invariant) }
+    elseif ($run.TimedOut) { $reason = 'timed out after {0} min, the process tree was stopped' -f $run.LimitMinutes.ToString($invariant) }
     elseif (-not $run.Ok) { $reason = 'exit code {0}' -f $run.Code }
-    if ($Step.Name -eq 'dotnet-test') {
-        $trx = Get-TrxCounts -TrxDir $TrxDir
-        if ($trx.Files -eq 0 -or $trx.Results -eq 0 -or -not $trx.Parsed) {
-            $ok = $false
-            if ($reason -eq '') { $reason = 'no TRX result found under ' + $TrxDir }
-        }
-        elseif ($trx.Failed -gt 0 -and $reason -eq '') { $ok = $false; $reason = '{0} test(s) failed' -f $trx.Failed }
-        elseif ($trx.Failed -gt 0) { $ok = $false }
-        # Ticket 3.5 (AD-22): the inventory of the tests of this run. A result without a TestMethod is a FAIL of the step and no file is written (the map test then
-        # says "no inventory for runner dotnet"); a TRX that cannot be read is already a FAIL above.
-        if ($trx.Files -gt 0 -and $trx.Results -gt 0 -and $trx.Parsed) {
-            $inventoryProblems = @($trx.Problems)
-            if ($inventoryProblems.Count -eq 0) {
-                $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'dotnet.jsonl') -Lines $trx.Records
-                if ($writeProblem -ne '') { $inventoryProblems = @($writeProblem) }
+    # Backlog-67 (REQ-10): an output file that could not be read is a FAIL of the step, never a silent loss of its text.
+    if ($mergeProblem -ne '') { $ok = $false; $reason = (@($reason, $mergeProblem) | Where-Object { $_ -ne '' }) -join '; ' }
+    # Backlog-67 (REQ-10): an error of the judging is a FAIL of the step with its text, and the gate goes on.
+    try {
+        if ($Step.Name -eq 'dotnet-test') {
+            $trx = Get-TrxCounts -TrxDir $TrxDir
+            if ($trx.Files -eq 0 -or $trx.Results -eq 0 -or -not $trx.Parsed) {
+                $ok = $false
+                if ($reason -eq '') { $reason = 'no TRX result found under ' + $TrxDir }
             }
-            if ($inventoryProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $inventoryProblems) | Where-Object { $_ -ne '' }) -join '; ' }
-        }
-    }
-    elseif ($Step.Name -eq 'dotnet-list-desktop') {
-        $desktop = Get-DiscoveredCount -Text (Read-LogText -Path $logPath)
-        if ($null -eq $desktop) {
-            $ok = $false
-            if ($reason -eq '') { $reason = 'no total line "Discovered <n> tests in <m> assemblies." or "Discovered <n> tests." in the log' }
-        }
-    }
-    elseif ($vitestStepRunners.Contains($Step.Name)) {
-        # Ticket 3.6 (AD-22, AD-20): the inventory of the Vitest JSON report of this step (no new run of the tests: only the reporter). A skipped, pending or todo test is a FAIL of the step, and so is a
-        # report that is not there, a test file without a test and a test file outside web/. The inventory file is written when the report is JSON, so the other steps and the map test still go on.
-        $vitestRunner = $vitestStepRunners[$Step.Name]
-        $found = Get-VitestInventory -ReportPath (Join-Path $Folder ($Step.LogName + '.vitest.json')) -WebDir (Join-Path $repoRoot 'web')
-        $vitestProblems = New-Object System.Collections.Generic.List[string]
-        foreach ($problem in $found.Problems) { $vitestProblems.Add($problem) }
-        if ($null -ne $found.Grouped) {
-            $grouped = Get-RunnerRecords -Runner $vitestRunner -Rows $found.Grouped
-            foreach ($problem in (Get-ResultProblems -Label $vitestRunner -Grouped $grouped)) { $vitestProblems.Add($problem) }
-            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir ($vitestRunner + '.jsonl')) -Lines $grouped.Records
-            if ($writeProblem -ne '') { $vitestProblems.Add($writeProblem) }
-        }
-        if ($vitestRunner -ceq 'vitest-edge') {
-            # Ticket 4.8 (AD-20): the last line `EDGE version=<x>` of the log of the step is the version of the browser that the harness started; the report prints it. No line: the guard that finds nothing fails.
-            # Backlog-37: on a runner the Vitest reporter writes color codes (SGR, `ESC[<n>m`), and the codes that close the color of its header `stdout | <file> > <test>` come before the line of the harness.
-            # The guard takes the SGR codes out of the text first, then needs the same line from its start: other text before the line, or an empty version, is still a FAIL.
-            $versionMatches = @([regex]::Matches(([regex]::Replace((Read-LogText -Path $logPath), '\x1B\[[0-9;]*m', '')), '(?m)^EDGE version=(\S+)[ \t\r]*$'))
-            if ($versionMatches.Count -gt 0) { $browserVersion = $versionMatches[$versionMatches.Count - 1].Groups[1].Value }
-            else { $vitestProblems.Add('no line "EDGE version=<x>" in the log') }
-        }
-        if ($vitestProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $vitestProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
-    }
-    elseif ($Step.Name -eq 'selftests') {
-        $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
-        if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
-        # Ticket 3.6 (AD-22, AD-20): the inventory of the runner node, from the JUnit report that the runner of the self-tests writes. A skip or a todo of node --test is a FAIL of this step.
-        $nodeFound = Get-NodeInventory -ReportPath (Join-Path (Join-Path $Folder 'selftests') 'node-test.junit.xml') -RepoDir $repoRoot
-        $nodeProblems = New-Object System.Collections.Generic.List[string]
-        foreach ($problem in $nodeFound.Problems) { $nodeProblems.Add($problem) }
-        if ($null -ne $nodeFound.Grouped) {
-            $nodeGrouped = Get-RunnerRecords -Runner 'node' -Rows $nodeFound.Grouped
-            foreach ($problem in (Get-ResultProblems -Label 'node' -Grouped $nodeGrouped)) { $nodeProblems.Add($problem) }
-            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'node.jsonl') -Lines $nodeGrouped.Records
-            if ($writeProblem -ne '') { $nodeProblems.Add($writeProblem) }
-        }
-        if ($nodeProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $nodeProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
-        # Ticket 3.5 (AD-22): cases.jsonl is made here, also when it stays empty (no file means the step did not run); the pure checks append to it. One record for each
-        # line CASE of the file <check>-<edition>.out.txt of a self-test (the files of node --test do not have that name).
-        $caseRecords = New-Object System.Collections.Generic.List[string]
-        $caseProblems = New-Object System.Collections.Generic.List[string]
-        $selftestsFolder = Join-Path $Folder 'selftests'
-        if (Test-Path -LiteralPath $selftestsFolder -PathType Container) {
-            foreach ($outFile in @(Get-ChildItem -LiteralPath $selftestsFolder -Filter '*.out.txt' -File | Sort-Object Name)) {
-                if ($outFile.Name -cmatch '^(check-[a-z0-9-]+)-(5\.1|7)\.out\.txt\z') { $selfCheck = $Matches[1]; $selfEdition = $Matches[2] } else { continue }
-                $found = Get-CaseRecords -Text (Read-LogText -Path $outFile.FullName) -Runner 'selftest' -Check $selfCheck -Edition $selfEdition -Where $outFile.Name
-                foreach ($record in $found.Records) { $caseRecords.Add($record) }
-                foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
-                # Ticket 3.6 (AD-20, "Skips of every runner"): no skip is allowed in a self-test, whatever its reason.
-                foreach ($skip in $found.Skips) { $caseProblems.Add(('{0}: the case "{1}" is skipped ({2}), and the gate allows no skip in a self-test' -f $outFile.Name, $skip.Case, $skip.Reason)) }
-                # Ticket 3.29 (retro D1): a CASE FAIL record is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
-                foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $outFile.Name, $failedCase)) }
+            elseif ($trx.Failed -gt 0 -and $reason -eq '') { $ok = $false; $reason = '{0} test(s) failed' -f $trx.Failed }
+            elseif ($trx.Failed -gt 0) { $ok = $false }
+            # Ticket 3.5 (AD-22): the inventory of the tests of this run. A result without a TestMethod is a FAIL of the step and no file is written (the map test then
+            # says "no inventory for runner dotnet"); a TRX that cannot be read is already a FAIL above.
+            if ($trx.Files -gt 0 -and $trx.Results -gt 0 -and $trx.Parsed) {
+                $inventoryProblems = @($trx.Problems)
+                if ($inventoryProblems.Count -eq 0) {
+                    $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'dotnet.jsonl') -Lines $trx.Records
+                    if ($writeProblem -ne '') { $inventoryProblems = @($writeProblem) }
+                }
+                if ($inventoryProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $inventoryProblems) | Where-Object { $_ -ne '' }) -join '; ' }
             }
         }
-        $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $caseRecords.ToArray()
-        if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
-        if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
-    }
-    elseif ($Step.Name -eq 'coverage-map') {
-        # Ticket 3.3: the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log (the map test prints it before its verdict). No line: the guard that finds nothing fails.
-        $map = Get-MapCounts -Text (Read-LogText -Path $logPath)
-        if ($null -eq $map) {
-            $ok = $false
-            $reason = (@($reason) + 'no line "MAP covered=<n> live-only=<n> gap=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+        elseif ($Step.Name -eq 'dotnet-list-desktop') {
+            $desktop = Get-DiscoveredCount -Text (Read-LogText -Path $logPath)
+            if ($null -eq $desktop) {
+                $ok = $false
+                if ($reason -eq '') { $reason = 'no total line "Discovered <n> tests in <m> assemblies." or "Discovered <n> tests." in the log' }
+            }
+        }
+        elseif ($vitestStepRunners.Contains($Step.Name)) {
+            # Ticket 3.6 (AD-22, AD-20): the inventory of the Vitest JSON report of this step (no new run of the tests: only the reporter). A skipped, pending or todo test is a FAIL of the step, and so is a
+            # report that is not there, a test file without a test and a test file outside web/. The inventory file is written when the report is JSON, so the other steps and the map test still go on.
+            $vitestRunner = $vitestStepRunners[$Step.Name]
+            $found = Get-VitestInventory -ReportPath (Join-Path $Folder ($Step.LogName + '.vitest.json')) -WebDir (Join-Path $repoRoot 'web')
+            $vitestProblems = New-Object System.Collections.Generic.List[string]
+            foreach ($problem in $found.Problems) { $vitestProblems.Add($problem) }
+            if ($null -ne $found.Grouped) {
+                $grouped = Get-RunnerRecords -Runner $vitestRunner -Rows $found.Grouped
+                foreach ($problem in (Get-ResultProblems -Label $vitestRunner -Grouped $grouped)) { $vitestProblems.Add($problem) }
+                $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir ($vitestRunner + '.jsonl')) -Lines $grouped.Records
+                if ($writeProblem -ne '') { $vitestProblems.Add($writeProblem) }
+            }
+            if ($vitestRunner -ceq 'vitest-edge') {
+                # Ticket 4.8 (AD-20): the last line `EDGE version=<x>` of the log of the step is the version of the browser that the harness started; the report prints it. No line: the guard that finds nothing fails.
+                # Backlog-37: on a runner the Vitest reporter writes color codes (SGR, `ESC[<n>m`), and the codes that close the color of its header `stdout | <file> > <test>` come before the line of the harness.
+                # The guard takes the SGR codes out of the text first, then needs the same line from its start: other text before the line, or an empty version, is still a FAIL.
+                $versionMatches = @([regex]::Matches(([regex]::Replace((Read-LogText -Path $logPath), '\x1B\[[0-9;]*m', '')), '(?m)^EDGE version=(\S+)[ \t\r]*$'))
+                if ($versionMatches.Count -gt 0) { $browserVersion = $versionMatches[$versionMatches.Count - 1].Groups[1].Value }
+                else { $vitestProblems.Add('no line "EDGE version=<x>" in the log') }
+            }
+            if ($vitestProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $vitestProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
+        }
+        elseif ($Step.Name -eq 'selftests') {
+            $problems = @(Get-PauseOutputProblems -Folder (Join-Path $Folder 'selftests'))
+            if ($problems.Count -gt 0) { $ok = $false; $reason = (@($reason) + $problems | Where-Object { $_ -ne '' }) -join '; ' }
+            # Ticket 3.6 (AD-22, AD-20): the inventory of the runner node, from the JUnit report that the runner of the self-tests writes. A skip or a todo of node --test is a FAIL of this step.
+            $nodeFound = Get-NodeInventory -ReportPath (Join-Path (Join-Path $Folder 'selftests') 'node-test.junit.xml') -RepoDir $repoRoot
+            $nodeProblems = New-Object System.Collections.Generic.List[string]
+            foreach ($problem in $nodeFound.Problems) { $nodeProblems.Add($problem) }
+            if ($null -ne $nodeFound.Grouped) {
+                $nodeGrouped = Get-RunnerRecords -Runner 'node' -Rows $nodeFound.Grouped
+                foreach ($problem in (Get-ResultProblems -Label 'node' -Grouped $nodeGrouped)) { $nodeProblems.Add($problem) }
+                $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'node.jsonl') -Lines $nodeGrouped.Records
+                if ($writeProblem -ne '') { $nodeProblems.Add($writeProblem) }
+            }
+            if ($nodeProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $nodeProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
+            # Ticket 3.5 (AD-22): cases.jsonl is made here, also when it stays empty (no file means the step did not run); the pure checks append to it. One record for each
+            # line CASE of the file <check>-<edition>.out.txt of a self-test (the files of node --test do not have that name).
+            $caseRecords = New-Object System.Collections.Generic.List[string]
+            $caseProblems = New-Object System.Collections.Generic.List[string]
+            $selftestsFolder = Join-Path $Folder 'selftests'
+            if (Test-Path -LiteralPath $selftestsFolder -PathType Container) {
+                foreach ($outFile in @(Get-ChildItem -LiteralPath $selftestsFolder -Filter '*.out.txt' -File | Sort-Object Name)) {
+                    if ($outFile.Name -cmatch '^(check-[a-z0-9-]+)-(5\.1|7)\.out\.txt\z') { $selfCheck = $Matches[1]; $selfEdition = $Matches[2] } else { continue }
+                    $found = Get-CaseRecords -Text (Read-LogText -Path $outFile.FullName) -Runner 'selftest' -Check $selfCheck -Edition $selfEdition -Where $outFile.Name
+                    foreach ($record in $found.Records) { $caseRecords.Add($record) }
+                    foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+                    # Ticket 3.6 (AD-20, "Skips of every runner"): no skip is allowed in a self-test, whatever its reason.
+                    foreach ($skip in $found.Skips) { $caseProblems.Add(('{0}: the case "{1}" is skipped ({2}), and the gate allows no skip in a self-test' -f $outFile.Name, $skip.Case, $skip.Reason)) }
+                    # Ticket 3.29 (retro D1): a CASE FAIL record is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
+                    foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $outFile.Name, $failedCase)) }
+                }
+            }
+            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $caseRecords.ToArray()
+            if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
+            if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
+        }
+        elseif ($Step.Name -eq 'coverage-map') {
+            # Ticket 3.3: the last line `MAP covered=<n> live-only=<n> gap=<n>` of the log (the map test prints it before its verdict). No line: the guard that finds nothing fails.
+            $map = Get-MapCounts -Text (Read-LogText -Path $logPath)
+            if ($null -eq $map) {
+                $ok = $false
+                $reason = (@($reason) + 'no line "MAP covered=<n> live-only=<n> gap=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+            }
+        }
+        elseif ($Step.Check -eq $noDesktopCheck) {
+            # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out; and the last line `DEFERRED excluded=<n>` (ticket 3.21): how many deferred
+            # Edge cases it left out. No line: the guard that finds nothing fails (a missing DEFERRED line is not 0). Ticket 4.7: n above 0 is a FAIL too, because no Edge case may be deferred.
+            $excludedText = Read-LogText -Path $logPath
+            $excluded = Get-CountLine -Text $excludedText -Name 'NODESKTOP'
+            $deferred = Get-CountLine -Text $excludedText -Name 'DEFERRED'
+            if ($null -eq $excluded) {
+                $ok = $false
+                $reason = (@($reason) + 'no line "NODESKTOP excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+            }
+            if ($null -eq $deferred) {
+                $ok = $false
+                $reason = (@($reason) + 'no line "DEFERRED excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
+            }
+            elseif ($deferred -gt 0) {
+                $ok = $false
+                $reason = (@($reason) + ('the line "DEFERRED excluded={0}": no Edge case may be deferred (DW-409 is closed)' -f $deferred) | Where-Object { $_ -ne '' }) -join '; '
+            }
+        }
+        if ($Step.Pure) {
+            # Ticket 3.5 (AD-22): one record for each line CASE of the log of a pure check, appended to cases.jsonl (also for check-checks-module: not an elseif of the chain above).
+            $found = Get-CaseRecords -Text (Read-LogText -Path $logPath) -Runner 'check' -Check $Step.Check -Edition $Step.Edition -Where $Step.Name
+            $caseProblems = New-Object System.Collections.Generic.List[string]
+            foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
+            # Ticket 3.6 (AD-20, "Skips of every runner"): the only allowed skips are the cases that check-checks-module leaves out with a reason of $allowedSkipReasons. Any other skip is a FAIL of this step.
+            $reasonCounts = @{}
+            foreach ($skip in $found.Skips) {
+                if ($Step.Check -ceq $noDesktopCheck -and ($allowedSkipReasons -ccontains $skip.Reason)) { $reasonCounts[$skip.Reason] = 1 + [int]$reasonCounts[$skip.Reason] }
+                else { $caseProblems.Add(('{0}: the case "{1}" is skipped with the reason "{2}", which is not an allowed skip (the only ones are "{3}" in {4})' -f $Step.Name, $skip.Case, $skip.Reason, ($allowedSkipReasons -join '" and "'), $noDesktopCheck)) }
+            }
+            # Ticket 3.29 (retro D1): a CASE FAIL record of this step is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
+            foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $Step.Name, $failedCase)) }
+            if ($Step.Check -ceq $noDesktopCheck) {
+                # DW-428: the number of the lines CASE SKIP -NoDesktop must be the number that the check prints in its own line NODESKTOP excluded=<n>. Ticket 4.7: no other reason is allowed, so the
+                # line DEFERRED excluded=<n> is not compared with any lines (a count above 0 is a FAIL above). A missing NODESKTOP line is already a FAIL above, and its count is not compared.
+                if ($null -ne $excluded -and [int]$reasonCounts['-NoDesktop'] -ne $excluded) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded={2}"' -f $Step.Name, [int]$reasonCounts['-NoDesktop'], $excluded)) }
+            }
+            $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $found.Records -Append
+            if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
+            if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
         }
     }
-    elseif ($Step.Check -eq $noDesktopCheck) {
-        # The last line `NODESKTOP excluded=<n>` of the log: how many desktop cases this run of the check left out; and the last line `DEFERRED excluded=<n>` (ticket 3.21): how many deferred
-        # Edge cases it left out. No line: the guard that finds nothing fails (a missing DEFERRED line is not 0). Ticket 4.7: n above 0 is a FAIL too, because no Edge case may be deferred.
-        $excludedText = Read-LogText -Path $logPath
-        $excluded = Get-CountLine -Text $excludedText -Name 'NODESKTOP'
-        $deferred = Get-CountLine -Text $excludedText -Name 'DEFERRED'
-        if ($null -eq $excluded) {
-            $ok = $false
-            $reason = (@($reason) + 'no line "NODESKTOP excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
-        }
-        if ($null -eq $deferred) {
-            $ok = $false
-            $reason = (@($reason) + 'no line "DEFERRED excluded=<n>" in the log' | Where-Object { $_ -ne '' }) -join '; '
-        }
-        elseif ($deferred -gt 0) {
-            $ok = $false
-            $reason = (@($reason) + ('the line "DEFERRED excluded={0}": no Edge case may be deferred (DW-409 is closed)' -f $deferred) | Where-Object { $_ -ne '' }) -join '; '
-        }
-    }
-    if ($Step.Pure) {
-        # Ticket 3.5 (AD-22): one record for each line CASE of the log of a pure check, appended to cases.jsonl (also for check-checks-module: not an elseif of the chain above).
-        $found = Get-CaseRecords -Text (Read-LogText -Path $logPath) -Runner 'check' -Check $Step.Check -Edition $Step.Edition -Where $Step.Name
-        $caseProblems = New-Object System.Collections.Generic.List[string]
-        foreach ($problem in $found.Problems) { $caseProblems.Add($problem) }
-        # Ticket 3.6 (AD-20, "Skips of every runner"): the only allowed skips are the cases that check-checks-module leaves out with a reason of $allowedSkipReasons. Any other skip is a FAIL of this step.
-        $reasonCounts = @{}
-        foreach ($skip in $found.Skips) {
-            if ($Step.Check -ceq $noDesktopCheck -and ($allowedSkipReasons -ccontains $skip.Reason)) { $reasonCounts[$skip.Reason] = 1 + [int]$reasonCounts[$skip.Reason] }
-            else { $caseProblems.Add(('{0}: the case "{1}" is skipped with the reason "{2}", which is not an allowed skip (the only ones are "{3}" in {4})' -f $Step.Name, $skip.Case, $skip.Reason, ($allowedSkipReasons -join '" and "'), $noDesktopCheck)) }
-        }
-        # Ticket 3.29 (retro D1): a CASE FAIL record of this step is a FAIL of this step, also when the exit code is 0 (like Vitest and node).
-        foreach ($failedCase in $found.Fails) { $caseProblems.Add(('{0}: the case "{1}" failed' -f $Step.Name, $failedCase)) }
-        if ($Step.Check -ceq $noDesktopCheck) {
-            # DW-428: the number of the lines CASE SKIP -NoDesktop must be the number that the check prints in its own line NODESKTOP excluded=<n>. Ticket 4.7: no other reason is allowed, so the
-            # line DEFERRED excluded=<n> is not compared with any lines (a count above 0 is a FAIL above). A missing NODESKTOP line is already a FAIL above, and its count is not compared.
-            if ($null -ne $excluded -and [int]$reasonCounts['-NoDesktop'] -ne $excluded) { $caseProblems.Add(('{0}: {1} lines "CASE SKIP <case>: -NoDesktop" but the line "NODESKTOP excluded={2}"' -f $Step.Name, [int]$reasonCounts['-NoDesktop'], $excluded)) }
-        }
-        $writeProblem = Write-InventoryFile -Path (Join-Path $inventoryDir 'cases.jsonl') -Lines $found.Records -Append
-        if ($writeProblem -ne '') { $caseProblems.Add($writeProblem) }
-        if ($caseProblems.Count -gt 0) { $ok = $false; $reason = (@($reason) + (Join-Problems -Problems $caseProblems.ToArray()) | Where-Object { $_ -ne '' }) -join '; ' }
+    catch {
+        $ok = $false
+        $reason = (@($reason) + ('the gate could not judge the step: ' + ($_.Exception.Message -replace '\s+', ' ')) | Where-Object { $_ -ne '' }) -join '; '
     }
     Write-StepVerdict -Name $Step.Name -Seconds $run.Seconds -Ok $ok -Reason $reason -LogPath $logPath
     if ($null -ne $trx -and -not $ok) {
         foreach ($name in $trx.FailedNames) { Write-Host ('     failed: ' + $name) }
     }
     return [pscustomobject]@{ Name = $Step.Name; Ok = $ok; Seconds = $run.Seconds; Trx = $trx; Desktop = $desktop; Pure = $Step.Pure; Check = $Step.Check; Excluded = $excluded; Deferred = $deferred; Map = $map; Version = $browserVersion }
+}
+
+function Invoke-PureSteps {
+    # Backlog-67: the pure checks run in the pool, at most Get-ParallelLimit at once, and are judged and reported one by one in the order of the table. Each one
+    # writes its own log. A step with no PowerShell host is judged without a run. A step for which the pool gave no result is a FAIL.
+    param([object[]]$Steps, [string]$Folder, [string]$TrxDir)
+    $runs = @(foreach ($step in $Steps) { if ($step.HostError -eq '') { New-StepRun -Step $step -Folder $Folder } })
+    $at = 0
+    $poolError = ''
+    try {
+        Invoke-ProcessPool -Runs $runs -Limit (Get-ParallelLimit) | ForEach-Object {
+            $done = $_
+            while ($at -lt $Steps.Count -and $Steps[$at].HostError -ne '') { Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir; $at++ }
+            Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir -Run $done
+            $at++
+        }
+    }
+    # An error of the pool itself must not end the gate with no report (REQ-10): each step that has no result yet is a FAIL with its text.
+    catch { $poolError = ': ' + ($_.Exception.Message -replace '\s+', ' ') }
+    for (; $at -lt $Steps.Count; $at++) {
+        $lost = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = ('the pool gave no result for this run' + $poolError); LimitMinutes = 0.0 }
+        Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir -Run $lost
+    }
 }
 
 function Get-GateMutex {
@@ -1088,6 +1133,29 @@ function Start-MutexHolder {
     $handle = $process.Handle
     $until = (Get-Date).AddSeconds(30)
     while (-not (Test-Path -LiteralPath $SignalPath) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+    return $process
+}
+
+function Start-FileHolder {
+    # Backlog-67 (REQ-10): a process outside the tree of the gate that waits for a file with text, opens it for a write (as a process that outlived a step holds its
+    # output), writes the signal file and holds it until the self-test stops it.
+    param([string]$Path, [string]$SignalPath, [string]$Folder)
+    $template = @'
+$stream = $null
+$until = (Get-Date).AddSeconds(120)
+while ($null -eq $stream -and (Get-Date) -lt $until) {
+    try {
+        $opened = New-Object System.IO.FileStream('__PATH__', 'Open', 'Write', 'ReadWrite')
+        if ($opened.Length -gt 0) { $stream = $opened } else { $opened.Dispose() }
+    }
+    catch { }
+    Start-Sleep -Milliseconds 100
+}
+if ($null -ne $stream) { Set-Content -LiteralPath '__SIGNAL__' -Value held; Start-Sleep -Seconds 120 }
+'@
+    $text = $template.Replace('__PATH__', $Path.Replace("'", "''")).Replace('__SIGNAL__', $SignalPath.Replace("'", "''"))
+    $process = Start-Process -FilePath (Get-ShellPath) -ArgumentList (ConvertTo-StubArguments -ScriptText $text) -NoNewWindow -PassThru -RedirectStandardOutput (Join-Path $Folder 'holder.out.txt') -RedirectStandardError (Join-Path $Folder 'holder.err.txt')
+    $handle = $process.Handle
     return $process
 }
 
@@ -1208,7 +1276,18 @@ function Invoke-SelfTest {
         # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
         [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid'; LogFile = 'npm-test.log'; LogHas = 'stub npm-test partial log line before the sleep'; Present = @('npm-test.log') }
         # no-host: the child runs with a PATH that has no folder with pwsh.exe, so the seven steps [7] are a FAIL with the reason and the steps [5.1] are not.
-        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
+        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true; Order = @(foreach ($row in $pureCheckTable) { 'PASS {0} [5.1] ' -f $row.Check; 'FAIL {0} [7] ' -f $row.Check }) }
+        # Backlog-67 (REQ-10): the limit of a step ends with a report. step-timeout-orphan: a grandchild whose parent ended holds the output file of the step; the job object
+        # of the step stops it. step-output-held: a process of the self-test, outside the tree of the step, holds the file open for a write; the step log still has its text.
+        # In both the next steps run.
+        [pscustomobject]@{ Name = 'step-timeout-orphan'; Stub = 'step-timeout-orphan'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'PASS npm-test-edge ', 'PASS selftests ', 'PASS coverage-map ', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'could not read', 'GATE PASS'); Order = @('FAIL npm-test ', 'PASS npm-test-edge ', 'PASS coverage-map ', 'GATE FAIL'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid'; LogFile = 'npm-test.log'; LogHas = 'stub npm-test partial log line before the sleep' }
+        [pscustomobject]@{ Name = 'step-output-held'; Stub = 'step-output-held'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'PASS npm-test-edge ', 'PASS coverage-map ', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'could not read', 'GATE PASS'); Order = @('FAIL npm-test ', 'PASS npm-test-edge ', 'PASS coverage-map ', 'GATE FAIL'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; HoldFile = 'npm-test.out.tmp'; LogFile = 'npm-test.log'; LogHas = 'stub npm-test partial log line before the sleep' }
+        # Backlog-67: the pure checks run at once. pure-report-order: the first run of the table ends last and the lines are still in the order of the table.
+        # pure-fail-among-parallel: one red run of the 14 is a FAIL with its log lines, the others run to their end, and each log has only the lines of its own run.
+        # pure-timeout: the limit of a run counts from the start of its process and stops only that run.
+        [pscustomobject]@{ Name = 'pure-report-order'; Stub = 'pure-report-order'; Exit = 'zero'; Has = @('GATE PASS') + $pureStepNames; Not = @('FAIL ', 'did not run beside the first'); Order = $pureStepNames + @('PASS coverage-map ', 'CHECKS runs=14 failed=0 ', 'GATE PASS') }
+        [pscustomobject]@{ Name = 'pure-fail-among-parallel'; Stub = 'pure-fail-among-parallel'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'the case "stub-case" failed', 'PASS check-dpad-verdict [5.1] ', 'PASS check-log-append [7] ', 'CHECKS runs=14 failed=1 desktopExcluded=16 deferred=0', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-dpad-verdict [5.1]', 'GATE PASS'); OwnMarks = $true }
+        [pscustomobject]@{ Name = 'pure-timeout'; Stub = 'pure-timeout'; Exit = 'nonzero'; Has = @('FAIL check-run-entries [5.1] ', 'timed out after 0.25 min, the process tree was stopped', 'PASS check-run-entries [7] ', 'PASS check-log-append [7] ', 'PASS coverage-map ', 'CHECKS runs=14 failed=1 ', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'FAIL check-run-entries [7]', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15 }
         [pscustomobject]@{ Name = 'bad-trx'; Stub = 'bad-trx'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', 'DOTNET passed=n/a', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-error'; Stub = 'trx-error'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
         [pscustomobject]@{ Name = 'trx-timeout'; Stub = 'trx-timeout'; Exit = 'nonzero'; Has = @('FAIL dotnet-test ', '1 test(s) failed', 'failed: Probe.Breaks', 'DOTNET passed=2 failed=1 skipped=0', 'GATE FAIL'); Not = @('GATE PASS') }
@@ -1308,12 +1387,16 @@ function Invoke-SelfTest {
                 $waitMinutes = if ($case.PSObject.Properties['WaitMinutes']) { $case.WaitMinutes } else { '1' }
                 $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Ref selftest-{1}{2} -MutexName "{3}" -MutexWaitMinutes {4} -StubCase {5}' -f $PSCommandPath, $case.Name, $(if ($runnerTemp -ne '') { '' } else { ' -LogDir "' + $gateDir + '"' }), $name, $waitMinutes, $case.Stub
                 if ($case.PSObject.Properties['StepTimeoutMinutes']) { $arguments += ' -StepTimeoutMinutes ' + $case.StepTimeoutMinutes }
+                if ($case.PSObject.Properties['HoldFile']) { $holder = Start-FileHolder -Path (Join-Path $gateDir $case.HoldFile) -SignalPath (Join-Path $folder 'hold.signal') -Folder $folder }
                 $outPath = Join-Path $folder 'child.out.txt'
                 $errPath = Join-Path $folder 'child.err.txt'
                 $savedPath = $env:PATH
                 $savedRunnerTemp = $env:RUNNER_TEMP
+                $savedParallel = $env:MS_GATE_PARALLEL
                 $childHost = Get-ShellPath
                 try {
+                    # Backlog-67: the pure checks of a case run 2 at once on a machine with 4 processors or more, also when this self-test is a run of a pool.
+                    $env:MS_GATE_PARALLEL = '2'
                     if ($runnerTemp -ne '') { $env:RUNNER_TEMP = $runnerTemp }
                     if ($case.PSObject.Properties['HidePwsh']) {
                         # A pwsh child puts its own folders into PATH when it starts, so this child is Windows PowerShell 5.1, which does not.
@@ -1322,7 +1405,7 @@ function Invoke-SelfTest {
                     }
                     $run = Invoke-TimedChild -FilePath $childHost -ArgumentList $arguments -WorkingDirectory $repoRoot -OutPath $outPath -ErrPath $errPath -LimitMinutes 5
                 }
-                finally { $env:PATH = $savedPath; $env:RUNNER_TEMP = $savedRunnerTemp }
+                finally { $env:PATH = $savedPath; $env:RUNNER_TEMP = $savedRunnerTemp; $env:MS_GATE_PARALLEL = $savedParallel }
                 $text = (Read-LogText -Path $outPath) + (Read-LogText -Path $errPath)
             }
             finally {
@@ -1335,6 +1418,18 @@ function Invoke-SelfTest {
                 if ($case.PSObject.Properties['GoneFile']) { $goneProblem = Stop-LeftoverGrandchild -PidPath (Join-Path $gateDir $case.GoneFile) }
             }
             if ($goneProblem -ne '') { $problems.Add($goneProblem) }
+            if ($case.PSObject.Properties['HoldFile'] -and -not (Test-Path -LiteralPath (Join-Path $folder 'hold.signal'))) { $problems.Add('the holder did not hold the file ' + $case.HoldFile) }
+            if ($case.PSObject.Properties['OwnMarks']) {
+                # Backlog-67 (REQ-07): the log of each pure check has its two marked lines and no marked line of another run.
+                foreach ($row in $pureCheckTable) {
+                    foreach ($edition in @('5.1', '7')) {
+                        $logName = '{0}-{1}.log' -f $row.Check, $edition
+                        $marks = @((Read-LogText -Path (Join-Path $gateDir $logName)) -split "`r?`n" | Where-Object { $_.StartsWith('MARK ') })
+                        $wanted = @(('MARK {0} [{1}] start' -f $row.Check, $edition), ('MARK {0} [{1}] end' -f $row.Check, $edition))
+                        if (($marks -join '|') -cne ($wanted -join '|')) { $problems.Add(('{0} has the marked lines [{1}], expected [{2}]' -f $logName, ($marks -join '|'), ($wanted -join '|'))) }
+                    }
+                }
+            }
             if ($null -ne $run) {
                 if (-not $run.Started) { $problems.Add('the child did not start: ' + $run.StartError) }
                 elseif ($run.TimedOut) { $problems.Add('the child timed out') }
@@ -1442,7 +1537,13 @@ try {
         }
         else {
             $results = New-Object System.Collections.Generic.List[object]
-            foreach ($step in @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir -LogDir $LogDir)) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+            $steps = @(Get-GateSteps -TrxDir $trxDir -SelfTestsDir $selftestsDir -InventoryDir $inventoryDir -LogDir $LogDir)
+            # Backlog-67: the pure checks run together (Invoke-PureSteps), at the place of the first one; each other step runs alone, in the order of the table.
+            $pureSteps = @($steps | Where-Object { $_.Pure })
+            foreach ($step in $steps) {
+                if (-not $step.Pure) { $results.Add((Invoke-GateStep -Step $step -Folder $LogDir -TrxDir $trxDir)) }
+                elseif ($step.Name -ceq $pureSteps[0].Name) { foreach ($result in @(Invoke-PureSteps -Steps $pureSteps -Folder $LogDir -TrxDir $trxDir)) { $results.Add($result) } }
+            }
             $trxResult = @($results | Where-Object { $_.Name -eq 'dotnet-test' })[0].Trx
             $desktopResult = @($results | Where-Object { $_.Name -eq 'dotnet-list-desktop' })[0].Desktop
             $known = $null -ne $trxResult -and $trxResult.Files -gt 0 -and $trxResult.Results -gt 0 -and $trxResult.Parsed
