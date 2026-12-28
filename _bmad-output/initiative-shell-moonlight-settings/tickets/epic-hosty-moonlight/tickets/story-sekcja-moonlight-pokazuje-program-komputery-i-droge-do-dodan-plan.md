@@ -391,6 +391,33 @@ Kontrole zmienionych ścieżek (`_bmad/custom/bmad-build-auto.toml`, stan z `83e
 
 Po `06b053bd` zmienił się tylko plik planu. Pełną bramkę dowodzi bramka scalenia.
 
+### Merge of master 2026-12-28
+
+Sesja dev #2, maszyna **ALDER** (`B760 Pro RS/D4`). Scalony `master` to `61bf92ff`, poprzedni HEAD gałęzi to `874cbfa8`. Commit merge: `b787cbf2`.
+
+**Konflikty** (dwa pliki, oba w `_bmad-output/`; obie strony zostały):
+
+- `architecture-mediastation.md`, AD-29, trzy punkty. „Rozpoznanie Moonlight (H-18)”: tekst z `master` (sprawdzone na UM760) i na końcu dopisek „zbudowane, ticket 3.8” z gałęzi. „Brak Moonlight”: tekst z gałęzi z dopiskiem „zbudowane”. „Argument hosta”: tekst z `master`.
+- `deferred-work.md`: najpierw wpisy `master` (DW-639 do DW-643) bez zmian, po nich `DW-NEW-3.8-1` i `DW-NEW-3.8-2` z gałęzi. Numery wpisów gałęzi się nie zmieniły.
+
+`tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` git scalił sam. Po rozwiązaniu `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` markerów konfliktu nic nie wypisały.
+
+**Review:** nie biegł. Konflikty były tylko w plikach `_bmad-output/`.
+
+**Komendy** na scalonym drzewie, commit `b787cbf2`, pod mutexem `Local\MediaStation.Gate`. Logi stoją w `%TEMP%\mediastation-briefs\`. Czerwonych testów nie ma.
+
+| Komenda | Kod | Log i wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-dev-2-test-1.log`: 0 błędów, 19 ostrzeżeń |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3.8-dev-2-test-2.log`: 8309 testów |
+| `npm run contracts` | 0 | `3.8-dev-2-test-3.log` |
+| `npm run typecheck` | 0 | `3.8-dev-2-test-4.log` |
+| `npm run build:shell` | 0 | `3.8-dev-2-test-5.log` |
+| `npm test` | 0 | `3.8-dev-2-test-6.log`: 2902 testy |
+| `npm run test:edge` | 0 | `3.8-dev-2-test-7.log`: 189 testów |
+
+`npm ci` nie biegł: merge nie zmienił `web/package-lock.json`. Kontrole `tools/` nie biegły: gałąź nie zmienia `tools/`, a zmiany z merge są z `master`. Pełna bramka nie biegła: stawia ją Epic Lead przy scaleniu.
+
 ## Auto Run Result
 
 Status: built
