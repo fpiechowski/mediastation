@@ -3,7 +3,7 @@ title: 'Pole tekstowe w shadow DOM otwiera klawiaturę i jej nie zamyka'
 type: bugfix
 ticket: '13'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '24e0192d610bc8e1af6f48dacd8a9a5dae4e5ddc'
 route: full
 route_source: pinned
