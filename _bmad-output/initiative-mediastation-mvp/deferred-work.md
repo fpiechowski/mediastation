@@ -7047,3 +7047,21 @@ severity: low
 reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
 owner: backlog
 status: open
+
+### DW-NEW-3.8-3: nieudane zamknięcie okna Moonlight zgłasza, że okno się nie otworzyło
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs` (`PlanMoonlightProgram`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Warunek „okno się nie otworzyło” obejmuje każde przejście `Stopping` → `Failed`, także termin zwykłego zamknięcia. Gdy klient nie kończy się po zamknięciu (ticket 2.12), Core zwiększa `openFailure`, więc ekran komputera albo „Dodaj komputer” może pokazać tekst, że okno się nie otworzyło. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: rozróżnić restart od zamknięcia i dodać test dla obu.
+owner: backlog
+status: open
+
+### DW-NEW-3.8-4: po zmianie programu Moonlight hosty widzą tylko nową ścieżkę
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/CompositionRoot.cs` (`moonlightExe`, `CreateNativeHost`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Klient starego programu może przeżyć stop (ticket 2.12), a użytkownik może potem wybrać inny program. Po ponownym starcie MediaStation adopcja szuka tylko nowej ścieżki, więc może powstać drugi klient. `ForeignProcesses` wyklucza tylko obecny program, więc wpis `native` ze starą ścieżką może przejąć żywego klienta. Gdy wyszukiwanie nic nie znajdzie, `moonlightExe` wraca do wyboru z chwili startu, a nie do obecnego. Żaden test wyścigów nie zmienia programu między nieudanym stopem a następną komendą. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: pamiętać ścieżki użyte w tym uruchomieniu i dodać przypadki w `HostSessionRaceTests`.
+owner: backlog
+status: open

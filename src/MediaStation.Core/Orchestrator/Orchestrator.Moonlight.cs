@@ -299,7 +299,7 @@ public sealed partial class Orchestrator
     private static bool HasMoonlightClient(AppState app) =>
         app.Type == AppType.Moonlight
         && (app.State is AppLifecycleState.Starting or AppLifecycleState.Foreground or AppLifecycleState.Background or AppLifecycleState.Stopping
-            || (app.State == AppLifecycleState.Failed && app.RootPid > 0));
+            || (app.State == AppLifecycleState.Failed && (app.RootPid > 0 || app.StopFailed)));
 
     private List<(string AppId, bool Stopping)> MoonlightClients() =>
         _moonlightCatalog ? _apps.Where(HasMoonlightClient).Select(app => (app.AppId, app.State == AppLifecycleState.Stopping)).ToList() : [];

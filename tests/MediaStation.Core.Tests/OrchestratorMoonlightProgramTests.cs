@@ -103,6 +103,33 @@ public class OrchestratorMoonlightProgramTests
         Assert.Equal(AppLifecycleState.Foreground, Tile(WholeApp).State);
     }
 
+    // Tickets 2.12 and 3.8 together (merge of master): a client that survived its stop may still run, also when it never had a window.
+    [Fact]
+    public void The_tile_of_a_client_that_survived_its_stop_stays_until_the_process_ends()
+    {
+        Start(program: Read(MoonlightProgramState.Found, Exe));
+        LeaveASurvivor();
+
+        Found(Read(MoonlightProgramState.Missing));
+        Assert.Equal(AppLifecycleState.Failed, Tile(WholeApp).State);
+
+        Step(new ProcessExited(WholeApp));
+        Assert.Equal(AppLifecycleState.Unavailable, Tile(WholeApp).State);
+    }
+
+    [Fact]
+    public void The_store_is_read_after_the_late_end_of_a_client_that_survived_its_stop()
+    {
+        Start(program: Read(MoonlightProgramState.Found, Exe));
+        Stored();
+
+        var survived = LeaveASurvivor();
+        var exited = Step(new ProcessExited(WholeApp));
+
+        Assert.DoesNotContain(survived.Commands, command => command is ReadMoonlightStore);
+        Assert.Single(exited.Commands.OfType<ReadMoonlightStore>());
+    }
+
     // The first search came late: the window opened from a file that the search does not take for Moonlight.
     [Fact]
     public void The_tile_of_a_running_window_stays_although_Moonlight_was_never_here()
@@ -630,6 +657,19 @@ public class OrchestratorMoonlightProgramTests
         _searching = false;
         return Step(read with { CmdId = _programRead });
     }
+
+    // No window comes before the start deadline, and the stop of the client does not end before its deadline.
+    private OrchestratorResult LeaveASurvivor()
+    {
+        var launch = Step(new OpenMoonlight());
+        Step(new TimerElapsed(Deadline(launch).TimerId));
+        Stored();
+        var close = Step(new CloseApp(WholeApp));
+        return Step(new TimerElapsed(Deadline(close).TimerId));
+    }
+
+    private static ScheduleTimer Deadline(OrchestratorResult result) =>
+        Assert.Single(result.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == WholeApp);
 
     private ShellPrograms Programs(params ProgramEntry[] entries)
     {
