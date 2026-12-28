@@ -6845,3 +6845,21 @@ severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
 status: open
+
+### DW-NEW-3.8-1: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: medium
+reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
+owner: 3.12
+status: open
+
+### DW-NEW-3.8-2: otwarty ekran komputera nie mówi, że Moonlight zniknął
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
+owner: backlog
+status: open

@@ -666,6 +666,13 @@ public class CompositionRootStartupOrderTests
         var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0, ", StringComparison.Ordinal);
         Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
         Assert.Contains("computer.ToComputer(Paths.Images)", source, StringComparison.Ordinal);
+
+        // Ticket 3.8: the first search for Moonlight too, and the router gets the port. The compiler does not see a lost one.
+        Assert.Contains("MoonlightSeen = moonlightMemory.EverListed,", source, StringComparison.Ordinal);
+        var search = source.IndexOf("MoonlightProgramPort.FindNow(", StringComparison.Ordinal);
+        var found = source.IndexOf("Config = unsearched with { MoonlightProgram = program }", StringComparison.Ordinal);
+        Assert.True(search > config && found > search && snapshot > found, "the first search goes into the config before the first snapshot");
+        Assert.Matches(@"new CommandRouter\([^;]*log\),\s+moonlightProgram\);", source);
         Assert.Contains(
             "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
             source,

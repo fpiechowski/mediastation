@@ -103,6 +103,30 @@ public class OrchestratorMoonlightProgramTests
         Assert.Equal(AppLifecycleState.Foreground, Tile(WholeApp).State);
     }
 
+    // The first search came late: the window opened from a file that the search does not take for Moonlight.
+    [Fact]
+    public void The_tile_of_a_running_window_stays_although_Moonlight_was_never_here()
+    {
+        Start(program: null);
+        Step(new OpenMoonlight());
+        Step(new AppWindowAttached(WholeApp, 0x22, 4322, Adopted: false));
+
+        Found(Read(MoonlightProgramState.Missing));
+        Assert.Equal(AppLifecycleState.Foreground, Tile(WholeApp).State);
+
+        Step(new ProcessExited(WholeApp));
+        Assert.DoesNotContain(_snapshot.Apps, app => app.AppId == WholeApp);
+    }
+
+    [Fact]
+    public void The_start_gives_the_found_program_to_the_hosts_before_the_first_probe()
+    {
+        var commands = Start(program: Read(MoonlightProgramState.Found, Exe)).Commands.ToList();
+
+        var use = commands.FindIndex(command => command is UseMoonlightProgram { Exe: Exe });
+        Assert.True(use >= 0 && use < commands.FindIndex(command => command is ProbeExisting));
+    }
+
     [Fact]
     public void Without_an_answer_of_the_first_search_nothing_is_hidden_and_the_state_is_unknown()
     {
@@ -118,10 +142,13 @@ public class OrchestratorMoonlightProgramTests
     {
         Start(program: null);
 
-        Found(Read(MoonlightProgramState.Missing));
+        var gone = Found(Read(MoonlightProgramState.Missing));
 
         Assert.Equal(MoonlightProgramState.Missing, _moonlight!.Program!.State);
         Assert.DoesNotContain(_snapshot.Apps, app => app.AppId == WholeApp);
+        // The list of the tiles in the settings changes in the same step.
+        Assert.DoesNotContain(gone.Settings!.Tiles, tile => tile.AppId == WholeApp);
+        Assert.Contains(Found(Read(MoonlightProgramState.Found, Exe)).Settings!.Tiles, tile => tile.AppId == WholeApp);
     }
 
     [Fact]
@@ -181,6 +208,45 @@ public class OrchestratorMoonlightProgramTests
         Assert.Equal(Other, Assert.Single(written.Commands.OfType<UseMoonlightProgram>()).Exe);
         Assert.Equal(Other, Assert.Single(written.Commands.OfType<FindMoonlightProgram>()).Chosen);
         Assert.Equal("6.3.0", _moonlight!.Program!.Version);
+    }
+
+    [Fact]
+    public void The_answer_of_a_search_from_before_the_choice_does_not_bring_the_old_program_back()
+    {
+        Start(program: Read(MoonlightProgramState.Found, Exe));
+        Programs(Program("p", Other));
+        Step(new CommandFailed(999, ErrorCode.ClientNotFound));
+        var old = _programRead;
+        var inspect = Assert.Single(Step(new ChangeSetting("s1", new SetMoonlightProgram("p"))).Commands.OfType<InspectMoonlightProgram>());
+        var write = Assert.Single(Step(new MoonlightProgramInspected(inspect.CmdId, true, "6.3.0")).Commands.OfType<ApplyPreferenceChange>());
+        _preferences = _preferences with { MoonlightProgram = Other };
+        var written = Step(new PreferencesChanged(write.CmdId, _preferences));
+
+        var late = Step(Read(MoonlightProgramState.Found, Exe) with { CmdId = old });
+
+        Assert.Equal(Other, Assert.Single(written.Commands.OfType<FindMoonlightProgram>()).Chosen);
+        Assert.Empty(late.Commands);
+        Assert.Equal("6.3.0", _moonlight!.Program!.Version);
+    }
+
+    // The user went back to the current program while the first choice was still on its way: the last choice wins, so it is not "already used".
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_current_program_is_checked_again_while_another_choice_waits(bool writing)
+    {
+        Start(program: Read(MoonlightProgramState.Found, Exe));
+        Programs(Program("p", Other), Program("now", Exe));
+        var first = Assert.Single(Step(new ChangeSetting("s1", new SetMoonlightProgram("p"))).Commands.OfType<InspectMoonlightProgram>());
+        if (writing)
+        {
+            Assert.Single(Step(new MoonlightProgramInspected(first.CmdId, true, "6.3.0")).Commands.OfType<ApplyPreferenceChange>());
+        }
+
+        var second = Step(new ChangeSetting("s2", new SetMoonlightProgram("now")));
+
+        Assert.Equal(Exe, Assert.Single(second.Commands.OfType<InspectMoonlightProgram>()).Exe);
+        Assert.Empty(second.SettingResults);
     }
 
     [Fact]
@@ -275,13 +341,32 @@ public class OrchestratorMoonlightProgramTests
         Assert.True(Assert.IsType<ShellMoonlight>(refresh.Moonlight).Refreshing);
         Assert.Equal(nameof(RefreshHosts), twice.IgnoredIntent!.Intent);
 
+        // The refresh ends with its last answer, not before it.
         Answer(Ask(refresh), A);
         Answer(Ask(refresh), B);
+        Assert.True(_moonlight!.Refreshing);
         Found(Read(MoonlightProgramState.Found, Exe));
+        Assert.True(_moonlight.Refreshing);
         Stored(Computer(A), Computer(B));
-        Assert.False(_moonlight!.Refreshing);
+        Assert.False(_moonlight.Refreshing);
         Assert.DoesNotContain(Elapse(15).Commands, command => command is AskMoonlightComputers);
         Assert.Equal([A, B], Ask(Elapse(5)).HostIds);
+    }
+
+    [Fact]
+    public void Refresh_the_list_waits_for_a_computer_that_answers_last()
+    {
+        Start(program: Read(MoonlightProgramState.Found, Exe));
+        Stored(Computer(A));
+        Answer(Ask(View(Section)), A);
+
+        var ask = Ask(Step(new RefreshHosts()));
+        Found(Read(MoonlightProgramState.Found, Exe));
+        Stored(Computer(A));
+
+        Assert.True(_moonlight!.Refreshing);
+        Answer(ask, A);
+        Assert.False(_moonlight.Refreshing);
     }
 
     [Theory]
@@ -379,6 +464,19 @@ public class OrchestratorMoonlightProgramTests
         Assert.False(Assert.Single(hide.SettingResults).Ok);
         var home = Step(new ActionMessage(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1));
         Assert.Equal(Link, Assert.Single(home.Actions).FromAppId);
+    }
+
+    [Theory]
+    [InlineData(OskTextField.TileTitle)]
+    [InlineData(OskTextField.SiteAddress)]
+    public void The_entry_of_the_website_has_no_text_to_change(OskTextField field)
+    {
+        Start(program: Read(MoonlightProgramState.Missing), seen: true);
+
+        var open = Step(new OpenTextField(field, Link));
+
+        Assert.Equal("unknownApp", open.IgnoredIntent!.Reason);
+        Assert.Empty(open.Commands);
     }
 
     [Fact]

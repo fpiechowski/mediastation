@@ -61,9 +61,10 @@ public sealed partial class Orchestrator
 
     private bool MoonlightWasHere => _moonlightSeen || _preferences.MoonlightProgram is not null || _computers.Count > 0;
 
-    // Moonlight was never here: the built-in tile of the whole application does not show. An entry of apps.json that a person wrote stays.
+    // Moonlight was never here: the built-in tile of the whole application does not show. An entry of apps.json that a person wrote stays, and so does the
+    // tile of a window that runs: without it the user cannot go back to the window or close it.
     private bool IsOmitted(AppState app) =>
-        app.MoonlightAppMode && MoonlightAbsent && !MoonlightWasHere && (_builtInRegistry || app.AppId == _internalMoonlightId);
+        app.MoonlightAppMode && MoonlightAbsent && !MoonlightWasHere && !HasMoonlightClient(app) && (_builtInRegistry || app.AppId == _internalMoonlightId);
 
     // The entries of Moonlight follow the program: Unavailable while it is missing, and back with it. A running window stays.
     private bool ApplyMoonlightAbsence()

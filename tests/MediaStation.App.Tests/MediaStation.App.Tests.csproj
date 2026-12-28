@@ -8,6 +8,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Ticket 3.8: MoonlightProgramPortTests reads the version resource of this assembly. All values differ, so a wrong field fails. -->
+    <Product>Test product</Product>
+    <AssemblyTitle>Test title</AssemblyTitle>
+    <FileVersion>6.1.2.3</FileVersion>
+    <InformationalVersion>9.8.7</InformationalVersion>
     <!-- Potrzebne tylko na `&guid` w RegisterPowerSettingNotification (CsWin32 chce Guid*). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>

@@ -90,9 +90,11 @@ public class ShellSnapshotFactoryTests
 
     // AD-29: a missing Moonlight gives the same first snapshot as the Orchestrator, so no tile shows as ready for a moment.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void The_first_snapshot_of_a_missing_Moonlight_is_the_one_of_the_Orchestrator(bool seen)
+    [InlineData(false, true, 0)]
+    [InlineData(true, true, 2)]
+    // An entry that a person wrote in apps.json stays, also when Moonlight was never here.
+    [InlineData(false, false, 1)]
+    public void The_first_snapshot_of_a_missing_Moonlight_is_the_one_of_the_Orchestrator(bool seen, bool builtIn, int missing)
     {
         var apps = new AppsConfig([
             new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
@@ -100,7 +102,7 @@ public class ShellSnapshotFactoryTests
         ]);
         var config = new LoadedConfig(apps, new InputConfig([], []), new Settings())
         {
-            AppsBuiltIn = true,
+            AppsBuiltIn = builtIn,
             MoonlightSeen = seen,
             Computers = seen ? [new MoonlightComputer("host-00000000-0000-4000-8000-000000000001", "TEST-PC-1", true, [])] : [],
             MoonlightProgram = new MoonlightProgramRead(0, MoonlightProgramState.Missing, null, null),
@@ -113,6 +115,6 @@ public class ShellSnapshotFactoryTests
         static (string, AppLifecycleState, UnavailableReason?)[] Rows(IReadOnlyList<AppSnapshot> rows) =>
             [.. rows.Select(app => (app.AppId, app.State, app.UnavailableReason))];
         Assert.Equal(Rows(next), Rows(first));
-        Assert.Equal(seen ? 2 : 0, first.Count(app => app.UnavailableReason == UnavailableReason.MoonlightMissing));
+        Assert.Equal(missing, first.Count(app => app.UnavailableReason == UnavailableReason.MoonlightMissing));
     }
 }

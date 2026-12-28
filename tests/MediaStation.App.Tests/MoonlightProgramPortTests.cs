@@ -1,14 +1,17 @@
 using System.Collections.Concurrent;
 using System.IO;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using MediaStation.App.Hosts.Moonlight;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Tests;
+using Microsoft.Win32;
 
 namespace MediaStation.App.Tests;
 
 /// <summary>
 /// The Moonlight program port (AD-29) on recorded data: the order of the search, the versions, the errors and the one answer of each request. All paths are
-/// made up; there is no registry, no file and no window.
+/// made up. The reads of Windows have their own cases: the version resource of this assembly and a temporary key under <c>HKCU</c>.
 /// </summary>
 public sealed class MoonlightProgramPortTests : IDisposable
 {
@@ -175,8 +178,52 @@ public sealed class MoonlightProgramPortTests : IDisposable
     [InlineData(null, @"C:\Test\B\moonlight.exe", @"C:\Test\B\moonlight.exe")]
     [InlineData(null, @"C:\Test\B\unins000.exe,0", null)]
     [InlineData(null, null, null)]
+    [InlineData("\"\"", null, null)]
+    [InlineData("Test", "Moonlight.exe,0", null)]
+    [InlineData("C:Test", null, null)]
     public void An_entry_of_Apps_names_the_program(string? installLocation, string? displayIcon, string? expected) =>
         Assert.Equal(expected is null ? [] : new[] { expected }, WindowsMoonlightFiles.Candidates(installLocation, displayIcon));
+
+    [Fact]
+    public void The_entries_of_Apps_are_read_from_the_registry_and_one_that_is_denied_is_left_out()
+    {
+        var path = @"Software\MediaStation.Tests\" + Guid.NewGuid().ToString("N");
+        using var apps = Registry.CurrentUser.CreateSubKey(path);
+        using var denied = apps.CreateSubKey("1-denied");
+        var open = denied.GetAccessControl();
+        try
+        {
+            denied.SetValue("InstallLocation", @"C:\Test\Denied");
+            Entry("0-folder", "InstallLocation", @"C:\Test\A");
+            Entry("2-icon", "DisplayIcon", @"C:\Test\B\Moonlight.exe,0");
+            Entry("3-other", "DisplayName", "Test");
+            var closed = denied.GetAccessControl();
+            closed.AddAccessRule(new RegistryAccessRule(WindowsIdentity.GetCurrent().User!, RegistryRights.QueryValues, AccessControlType.Deny));
+            denied.SetAccessControl(closed);
+
+            Assert.Equal([@"C:\Test\A\Moonlight.exe", @"C:\Test\B\Moonlight.exe"], WindowsMoonlightFiles.Entries(apps));
+        }
+        finally
+        {
+            open.SetAccessRuleProtection(false, false);
+            denied.SetAccessControl(open);
+            Registry.CurrentUser.DeleteSubKeyTree(path);
+        }
+
+        void Entry(string name, string value, string data)
+        {
+            using var key = apps.CreateSubKey(name);
+            key.SetValue(value, data);
+        }
+    }
+
+    [Fact]
+    public void The_product_and_the_version_come_from_the_version_resource_of_the_file()
+    {
+        var file = new WindowsMoonlightFiles().Read(typeof(MoonlightProgramPortTests).Assembly.Location);
+
+        Assert.Equal(new MoonlightFile("Test product", new Version(6, 1, 2)), file);
+    }
 
     [Fact]
     public void A_file_without_a_version_resource_has_no_version_and_no_product()

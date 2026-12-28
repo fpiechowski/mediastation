@@ -927,6 +927,8 @@ export function settingsArrived(nav: SettingsNav, previous: ShellSettings | null
   if (!nav.open || gone === null || next.tiles.some((tile) => tile.appId === gone)) return nav;
   const at = tileRows(previous, nav).findIndex((tile) => tile.appId === gone) + 1;
   if (at === 0) return nav;
+  // The list of the Moonlight program belongs to no tile, so a computer that leaves does not close it.
+  if (nav.picker?.moonlight) return { ...nav, row: null };
   const rows = [null, ...tileRows(next, nav).map((tile) => tile.appId)];
   return {
     ...nav,

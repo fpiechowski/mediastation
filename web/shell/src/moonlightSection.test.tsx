@@ -10,7 +10,7 @@ import { ComputerScreen } from './ComputerScreen';
 import { applyAction, applyClick, applyFocusRequest, applyMoonlight, initialFocusState, viewOf, type ActionResult, type FocusState } from './focus';
 import { moonlightRows, neighbourRow } from './moonlightRows';
 import { SettingsScreen } from './SettingsScreen';
-import { applySettingResult, initialSettingsNav, openSettings, programsArrived } from './settingsNav';
+import { applySettingResult, initialSettingsNav, openSettings, programsArrived, settingsArrived } from './settingsNav';
 import { tileStatus } from './tileView';
 
 // The Moonlight section of the settings and the screen of a computer with a missing or outdated program (AD-29). All names and ids are made up.
@@ -256,6 +256,15 @@ describe('the list of the Moonlight program (UX-37)', () => {
 
     expect(chosen.intent).toBeUndefined();
     expect(chosen.state.settings).toMatchObject({ view: 'pane', moonlightRow: 'program' });
+  });
+
+  it('stays open when the computer whose page was open before leaves the list', () => {
+    const back = walk(pane(), 'down', 'ok', 'back', 'up', 'ok');
+    expect(back.settings).toMatchObject({ view: 'programs', row: HOST });
+
+    const left = settingsArrived(back.settings, values, { ...values, tiles: values.tiles.filter((tile) => tile.appId !== HOST) });
+    expect(left.view).toBe('programs');
+    expect(left.picker?.moonlight).toBeDefined();
   });
 
   it('saves another program, also one that has a tile, and returns to the program row', () => {

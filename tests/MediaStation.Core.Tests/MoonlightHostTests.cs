@@ -610,6 +610,23 @@ public class MoonlightHostTests
         Assert.Equal(@"D:\Games\Moonlight", info.WorkingDirectory);
     }
 
+    /// <summary>Ticket 3.8: the user can pick another client while MediaStation runs, and the next start uses it.</summary>
+    [Fact]
+    public async Task A_client_path_that_changes_between_two_starts_is_used_by_the_second_start()
+    {
+        const string first = @"C:\Test\A\Moonlight.exe";
+        const string picked = @"C:\Test\B\Moonlight.exe";
+        var rig = new Rig { ConfiguredExe = first, ExistingFiles = [first, picked] };
+        await rig.StartAttached(1);
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.Settled(4);
+
+        rig.ConfiguredExe = picked;
+        await rig.StartAttached(3);
+
+        Assert.Equal([first, picked], rig.Starts.Select(info => info.FileName));
+    }
+
     [Fact]
     public async Task The_child_environment_loses_the_mediastation_variables_only()
     {
