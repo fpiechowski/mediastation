@@ -45,6 +45,27 @@ deferred:
     location: >-
       src/MediaStation.App/Hosts/SystemHostProcess.cs (HasExited, WaitOrReadExitAsync)
     severity: medium (unverified)
+  - summary: >-
+      DW-NEW-2.12-4: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu.
+    evidence: |-
+      Gdy Windows odmawia pełnych praw, .NET otwiera proces po numerze PID przy każdym odczycie. Znalezisko niezależnego przeglądu.
+    location: >-
+      src/MediaStation.App/Hosts/SystemHostProcess.cs (HasExited, ExitCode, WaitOrReadExitAsync, KillTree)
+    severity: low
+  - summary: >-
+      DW-NEW-2.12-5: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora.
+    evidence: |-
+      O wyniku stopu decyduje tylko proces korzenia sesji (BUG-09). Wniosek z kodu; nikt nie uruchomił tego na żywo.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs (StopCoreAsync, RegisterForStartAsync)
+    severity: medium
+  - summary: >-
+      DW-NEW-2.12-6: przypadek idle-facts-reads-after-window pada, gdy ktoś używa komputera w czasie bramki.
+    evidence: |-
+      Czerwony krok check-checks-module [5.1] w 2.12-review-gate-2.log; ten sam przypadek w edycji 7 przeszedł.
+    location: >-
+      tools/check-checks-module.ps1 (idle-facts-reads-after-window)
+    severity: low
 ---
 
 <intent-contract>
@@ -446,3 +467,5 @@ Wynik: 32 znaleziska. Kod produkcyjny nie wymagał zmiany zachowania. Zmiany to 
 | `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 (`2.12-review-selftest-51.log`, `-7.log`) | 0, 0 | przed `a20b8a1c` | `SELFTEST PASS (55 cases)` w obu |
 
 Punkty `Live`: `not-applicable`, `live checks off`. Pełna bramka po przeglądzie (`pwsh -NoProfile -File tools/run-gates.ps1 -Ref 2.12`, `2.12-review-gate-2.log`, `40071be8`): kod 1, `GATE FAIL`. Jedyny czerwony krok to `check-checks-module [5.1]`, przypadek `idle-facts-reads-after-window`. Zależy on od klawiatury i myszy komputera, a gałąź nie zmienia `tools/` (DW-NEW-2.12-6). Reszta jest zielona: .NET 8216/8216, pominięte 0, vitest 2869, testy Edge 178, node 394, self-testy 5588. Bramki nie powtórzono, bo od 2026-12-28 pełna bramka biegnie tylko przy scaleniu (decyzja użytkownika, `83e6fce9`). Przebieg `2.12-review-gate-1.log` się nie liczy: Ticket Lead zatrzymał go, gdy czekał na mutex.
+
+Przebiegi pełnej bramki (kod wyjścia; ostatnia linia; suma czasów kroków z logu): `2.12-dev-gate-1.log`: 0; `GATE PASS`; 2570 s. `2.12-dev-gate-2.log`: 0; `GATE PASS`; 2424 s. `2.12-review-gate-2.log`: 1; `GATE FAIL`; 2517 s.
