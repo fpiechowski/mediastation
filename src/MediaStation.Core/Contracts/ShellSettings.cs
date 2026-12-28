@@ -105,7 +105,11 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(RemoveTile), "removeTile")]
 [JsonDerivedType(typeof(AddProgram), "addProgram")]
 [JsonDerivedType(typeof(SetProgram), "setProgram")]
+[JsonDerivedType(typeof(SetMoonlightProgram), "setMoonlightProgram")]
 public abstract record SettingChange;
+
+/// <summary>Make a program of the last <c>programs</c> list the Moonlight program (E03-REQ-10); it takes effect at the next start of the window.</summary>
+public sealed record SetMoonlightProgram(string ProgramKey) : SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
 public sealed record SetTileHidden(string AppId, bool Hidden) : SettingChange;
@@ -164,6 +168,9 @@ public enum SettingErrorCode
 
     /// <summary>The key is not on the last list of programs (E02-REQ-16).</summary>
     UnknownProgram,
+
+    /// <summary>The program is not Moonlight (E03-REQ-10).</summary>
+    NotMoonlight,
 }
 
 /// <summary>The one answer to <see cref="ChangeSetting"/>: Core → Shell, sent once.</summary>

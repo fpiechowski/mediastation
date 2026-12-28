@@ -66,10 +66,13 @@ public sealed partial class Orchestrator
     // With every computer tile hidden, the Game tab shows no computer, so nothing asks the network (AD-29). The screen of a computer shows its computer.
     private bool ComputersShow =>
         !_screenOff
+        && !MoonlightAbsent
         && _view switch
         {
             { View: ShellView.Home, Tab: AppCategory.Game } => _computers.Exists(computer => !IsHidden(computer.Known.HostId)),
             { View: ShellView.Computer } => ViewedComputer is not null,
+            // The section lists every computer, the hidden ones too.
+            { View: ShellView.MoonlightSection } => _computers.Count > 0,
             _ => false,
         }
         && !_apps.Exists(app => app.State == AppLifecycleState.Foreground);
@@ -103,9 +106,14 @@ public sealed partial class Orchestrator
     // list is read again. A question that runs gets no second one.
     private OrchestratorResult OnRefreshHosts(RefreshHosts refresh)
     {
-        if (!ComputersShow || ViewedComputer is not { } computer || computer.Known.HostId != refresh.HostId)
+        if (refresh.HostId is not { } hostId)
         {
-            return Ignored(nameof(RefreshHosts), refresh.HostId, "the screen of this computer is not drawn");
+            return OnRefreshList();
+        }
+
+        if (!ComputersShow || ViewedComputer is not { } computer || computer.Known.HostId != hostId)
+        {
+            return Ignored(nameof(RefreshHosts), hostId, "the screen of this computer is not drawn");
         }
 
         if (computer.ListState is ComputerListState.Failed or ComputerListState.ListDenied)
@@ -168,6 +176,13 @@ public sealed partial class Orchestrator
         }
 
         _storeReadCmdId = 0;
+        if (MoonlightAbsent)
+        {
+            // Without Moonlight the store says nothing; the computers of before stay.
+            _storeReadAgain = false;
+            return OrchestratorResult.None;
+        }
+
         var commands = new List<Command>();
         if (_storeReadAgain)
         {
@@ -331,9 +346,12 @@ public sealed partial class Orchestrator
             }
         }
 
+        // Before the rounds: a missing Moonlight stops them, and its return reads the store.
+        var programChanged = PlanMoonlightProgram(commands, result, message);
+        changed |= programChanged;
         if (_moonlightCatalog)
         {
-            if (clientsBefore.Exists(HasEnded))
+            if (clientsBefore.Exists(HasEnded) && !MoonlightAbsent)
             {
                 ReadStore(commands);
             }
@@ -342,15 +360,17 @@ public sealed partial class Orchestrator
         }
 
         var states = TakeComputerStateChanges();
-        if (_moonlightCatalog)
+        if (_moonlightCatalog && !MoonlightAbsent && !MoonlightOutdated)
         {
             PlanGames(commands, states);
         }
 
+        CloseMoonlightStep();
         var moonlight = TakeMoonlight();
+        var program = TakeProgramChange();
         var storeError = _storeErrorToLog;
         _storeErrorToLog = null;
-        if (commands.Count == 0 && !changed && states.Count == 0 && storeError is null && moonlight is null)
+        if (commands.Count == 0 && !changed && states.Count == 0 && storeError is null && moonlight is null && program is null)
         {
             return result;
         }
@@ -359,9 +379,11 @@ public sealed partial class Orchestrator
         {
             Commands = commands.Count == 0 ? result.Commands : [.. result.Commands, .. commands],
             Snapshot = changed ? Snapshot() : result.Snapshot,
+            Settings = programChanged ? SettingsState() : result.Settings,
             Moonlight = moonlight,
             ComputerStateChanges = states,
             MoonlightStoreUnreadable = storeError,
+            MoonlightProgram = program,
         };
     }
 
@@ -392,10 +414,10 @@ public sealed partial class Orchestrator
         commands.Add(new ReadMoonlightGames(computer.GamesCmdId, computer.Known.HostId));
     }
 
-    // The `moonlight` message when its content changed; nothing before the first computer.
+    // The `moonlight` message when its content changed. Without the search for Moonlight, nothing before the first computer.
     private ShellMoonlight? TakeMoonlight()
     {
-        if (_moonlight is null && _computers.Count == 0)
+        if (!_moonlightProgram && _moonlight is null && _computers.Count == 0)
         {
             return null;
         }
@@ -404,17 +426,21 @@ public sealed partial class Orchestrator
         var computers = _computers
             .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, computer.ShownGames()))
             .ToArray();
-        if (_moonlight is { } last && last.MoonlightAppId == appId && last.Computers.SequenceEqual(computers))
+        var program = _program is { } found ? new ShellMoonlightProgram(found.State, found.Version) : null;
+        var next = new ShellMoonlight((_moonlight?.Rev ?? 0) + 1, appId, _link?.AppId, computers, _refreshing, program, _openFailure);
+        if (_moonlight is { } last && last.Computers.SequenceEqual(computers) && next with { Rev = last.Rev, Computers = last.Computers } == last)
         {
             return null;
         }
 
-        return _moonlight = new ShellMoonlight((_moonlight?.Rev ?? 0) + 1, appId, computers);
+        return _moonlight = next;
     }
 
     // Returns whether a tile changed (it now says that it is checked).
     private bool PlanRound(List<Command> commands, IOrchestratorMessage message)
     {
+        var forced = _roundForced;
+        _roundForced = false;
         var timer = message is TimerElapsed { TimerId: MoonlightPolicy.TimerId };
         if (timer)
         {
@@ -436,10 +462,10 @@ public sealed partial class Orchestrator
         var shownNow = !_computersShown;
         _computersShown = true;
         var elapsed = _roundStartedAt is { } started ? _time.GetElapsedTime(started) : MoonlightPolicy.Interval;
-        var full = (shownNow && elapsed >= MoonlightPolicy.Interval) || (timer && elapsed >= MoonlightPolicy.Interval - MoonlightPolicy.TimerSlack);
+        var full = forced || (shownNow && elapsed >= MoonlightPolicy.Interval) || (timer && elapsed >= MoonlightPolicy.Interval - MoonlightPolicy.TimerSlack);
 
         // A round after a break says "Sprawdzam…"; the rounds that follow keep the last state. A computer with no answer yet is asked at once.
-        var checking = !full || shownNow;
+        var checking = !full || shownNow || forced;
         var before = _computers.Select(computer => computer.Project()).ToArray();
         var asked = new List<Computer>();
         foreach (var computer in _computers)
@@ -497,7 +523,7 @@ public sealed partial class Orchestrator
     // One list of tiles for the home screen, the settings and the order: the entries of the registry and the computers (AD-29).
     private IReadOnlyList<Tile> Tiles() =>
         TileLayout.Arrange(
-            _apps.Select(app => new Tile(app.AppId, app.Category, app, null)).ToList(),
+            _apps.Where(app => app != _link && !IsOmitted(app)).Select(app => new Tile(app.AppId, app.Category, app, null)).ToList(),
             _computers.Select(computer => computer.Known).ToList(),
             known => new Tile(known.HostId, AppCategory.Game, null, _computers.Find(computer => computer.Known.HostId == known.HostId)),
             tile => tile.App is { MoonlightAppMode: true },
@@ -507,7 +533,8 @@ public sealed partial class Orchestrator
         tile.App is { } app
             ? new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason, null)
             : new AppSnapshot(
-                tile.AppId, tile.Category, AppLifecycleState.NotRunning, tile.Computer!.Known.Name, null, AppType.Moonlight, null, null, tile.Computer.Project());
+                tile.AppId, tile.Category, MoonlightAbsent ? AppLifecycleState.Unavailable : AppLifecycleState.NotRunning, tile.Computer!.Known.Name, null,
+                AppType.Moonlight, null, MoonlightAbsent ? UnavailableReason.MoonlightMissing : null, tile.Computer.Project());
 
     private sealed record Tile(string AppId, AppCategory Category, AppState? App, Computer? Computer);
 

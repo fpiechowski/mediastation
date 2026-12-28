@@ -16,6 +16,9 @@ public static class BuiltInConfig
     /// <summary>The id of the tile of the whole Moonlight application (AD-25), in the built-in registry and as the internal entry.</summary>
     public const string MoonlightAppId = "moonlight-app";
 
+    /// <summary>The id of the internal entry <c>link</c> that opens the website of Moonlight (AD-26); also the name of its browser profile.</summary>
+    public const string LinkAppId = "moonlight-link";
+
     /// <summary>The entry of the whole Moonlight application: a <c>moonlight</c> entry in app mode.</summary>
     public static MoonlightApp MoonlightTile(string id) => new(id, AppCategory.Game, "Moonlight", "moonlight.png");
 

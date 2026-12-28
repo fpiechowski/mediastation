@@ -81,9 +81,10 @@ describe('entry and list of sections (E01-REQ-09)', () => {
 
   it('Up and Down stop at the ends of the section list', () => {
     expect(walk(list(), 'up').section).toBe('tiles');
-    expect(walk(list(), 'down').section).toBe('general');
-    expect(walk(list(), 'down', 'down').section).toBe('home');
+    expect(walk(list(), 'down').section).toBe('moonlight');
+    expect(walk(list(), 'down', 'down').section).toBe('general');
     expect(walk(list(), 'down', 'down', 'down').section).toBe('home');
+    expect(walk(list(), 'down', 'down', 'down', 'down').section).toBe('home');
   });
 
   it('orders the rows by tab, then as in the message', () => {
@@ -113,8 +114,8 @@ describe('pane, exit, tile page and Home (E01-REQ-09)', () => {
 
   it('Back on the list and OK on "Home screen" close the settings', () => {
     expect(walk(list(), 'back').open).toBe(false);
-    expect(walk(list(), 'down', 'down', 'ok').open).toBe(false);
-    expect(walk(list(), 'down', 'down', 'right')).toMatchObject({ open: true, view: 'list' });
+    expect(walk(list(), 'down', 'down', 'down', 'ok').open).toBe(false);
+    expect(walk(list(), 'down', 'down', 'down', 'right')).toMatchObject({ open: true, view: 'list' });
   });
 
   it('on the tile page Left does nothing and Back returns to the same row', () => {
@@ -428,7 +429,7 @@ describe('a click (E01-REQ-14)', () => {
 describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-REQ-18)', () => {
   const named: ShellSettings = { ...values, userName: 'Ala' };
   /** The name row of the general section. */
-  const general = (): SettingsNav => walk(list(), 'down', 'right', 'down');
+  const general = (): SettingsNav => walk(list(), 'down', 'down', 'right', 'down');
   /** The name row as a field, after its OK press, before `textOpen`. */
   const asked = (): SettingsNav => act(general(), 'ok', stopped, named).nav;
   const message = (nav: SettingsNav, text: TextMessage): SettingsStep => applyTextMessage(nav, text);
@@ -436,7 +437,7 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
   const finished = (): SettingsNav => message(opened(), { type: 'textFinish', showId: 4 }).nav;
 
   it('Right on "General" enters its rows on the language; Up and Down stop at the ends; Left and Back return', () => {
-    const first = walk(list(), 'down', 'right');
+    const first = walk(list(), 'down', 'down', 'right');
     expect(first).toMatchObject({ view: 'pane', section: 'general', generalRow: 'language', edit: null });
     expect(walk(first, 'up')).toEqual(first);
     expect(walk(first, 'down').generalRow).toBe('userName');
@@ -447,7 +448,7 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
     // The row is remembered until the settings close.
     expect(walk(general(), 'left', 'right').generalRow).toBe('userName');
     expect(openSettings(walk(general(), 'home')).generalRow).toBe('language');
-    expect(walk(list(), 'down', 'ok')).toMatchObject({ view: 'pane', section: 'general' });
+    expect(walk(list(), 'down', 'down', 'ok')).toMatchObject({ view: 'pane', section: 'general' });
     expect(walk(general(), 'home').open).toBe(false);
   });
 
@@ -664,7 +665,7 @@ describe('the general section and the text field (E01-REQ-09, E01-REQ-12, E01-RE
 });
 
 describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () => {
-  const onLanguage = (): SettingsNav => walk(list(), 'down', 'right');
+  const onLanguage = (): SettingsNav => walk(list(), 'down', 'down', 'right');
   const onAutostart = (): SettingsNav => walk(onLanguage(), 'down', 'down');
   const dialog = (): SettingsNav => act(onLanguage(), 'ok').nav;
   const saved = (nav: SettingsNav, ok = true): SettingsNav =>
@@ -729,7 +730,7 @@ describe('the language and the start with Windows (E01-REQ-11, E01-REQ-13)', () 
 
   it('a click is OK on its element, and a click outside the list does nothing', () => {
     const click = (nav: SettingsNav, target: Parameters<typeof applySettingsClick>[1]) => applySettingsClick(nav, target, values, stopped);
-    const general = walk(list(), 'down', 'ok');
+    const general = walk(list(), 'down', 'down', 'ok');
     expect(click(general, { kind: 'language' }).nav.dialog).toEqual({ kind: 'language', option: 'pl' });
     expect(changeOf(click(general, { kind: 'autostart' }))).toEqual({ kind: 'setAutostart', enabled: false });
     expect(changeOf(click(dialog(), { kind: 'languageOption', option: 'auto' }))).toEqual({ kind: 'setLanguage', language: 'auto' });
@@ -1088,9 +1089,9 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
   const addKind = (): SettingsNav => go(list(), 'ok', 'ok');
   /** The list of "Add a tile", while Core reads. */
   const loading = (): SettingsNav => go(addKind(), 'ok');
-  const added = (): SettingsNav => programsArrived(loading(), { programs: installed });
+  const added = (): SettingsNav => programsArrived(loading(), { programs: installed, moonlightProgramKey: null });
   const onPage = (appId: string): SettingsNav => ({ ...openSettings(initialSettingsNav), view: 'tile', row: appId, pageRow: 'program' });
-  const changed = (appId: string): SettingsNav => programsArrived(go(onPage(appId), 'ok'), { programs: installed });
+  const changed = (appId: string): SettingsNav => programsArrived(go(onPage(appId), 'ok'), { programs: installed, moonlightProgramKey: null });
   const onKey = (nav: SettingsNav, name: string): SettingsNav => ({ ...nav, picker: { ...nav.picker!, key: `key-${name}` } });
   const focusedName = (nav: SettingsNav): string | null => installed.find((candidate) => candidate.programKey === nav.picker?.key)?.name ?? null;
 
@@ -1112,16 +1113,16 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
   it('a list opens on its first row; a second list keeps the focus on its program', () => {
     expect(focusedName(added())).toBe('7-Zip');
     const onAmp = go(added(), 'down', 'down');
-    expect(focusedName(programsArrived(onAmp, { programs: [program('Aaa'), ...installed] }))).toBe('Amp');
-    expect(focusedName(programsArrived(onAmp, { programs: [program('Zed')] }))).toBe('Zed');
-    expect(programsArrived(added(), { programs: [] }).picker).toMatchObject({ list: [], key: null });
+    expect(focusedName(programsArrived(onAmp, { programs: [program('Aaa'), ...installed], moonlightProgramKey: null }))).toBe('Amp');
+    expect(focusedName(programsArrived(onAmp, { programs: [program('Zed')], moonlightProgramKey: null }))).toBe('Zed');
+    expect(programsArrived(added(), { programs: [], moonlightProgramKey: null }).picker).toMatchObject({ list: [], key: null });
   });
 
   it('a list that comes after the list is closed changes nothing', () => {
     const closed = go(loading(), 'back');
-    expect(programsArrived(closed, { programs: installed })).toBe(closed);
+    expect(programsArrived(closed, { programs: installed, moonlightProgramKey: null })).toBe(closed);
     const home = closeSettings(loading());
-    expect(programsArrived(home, { programs: installed })).toBe(home);
+    expect(programsArrived(home, { programs: installed, moonlightProgramKey: null })).toBe(home);
   });
 
   it('Up and Down move through the programs and the last row, and stop at the ends', () => {
@@ -1201,7 +1202,7 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
     expect(go(asked.nav, 'back')).toMatchObject({ view: 'tile', row: radio.appId, pageRow: 'program', picker: null });
     expect(focusedName(changed(radio.appId))).toBe('Radio');
     // Without its program in the list, the first row.
-    expect(focusedName(programsArrived(asked.nav, { programs: [program('Ala')] }))).toBe('Ala');
+    expect(focusedName(programsArrived(asked.nav, { programs: [program('Ala')], moonlightProgramKey: null }))).toBe('Ala');
   });
 
   it('in the list of a tile page, its own program returns without a change, and the program of another tile does nothing', () => {

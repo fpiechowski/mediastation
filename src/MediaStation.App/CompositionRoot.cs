@@ -30,6 +30,7 @@ using MediaStation.Core.Diagnostics;
 using MediaStation.Core.Input;
 using MediaStation.Core.Install;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Moonlight;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using MediaStation.Core.Supervise;
@@ -312,7 +313,30 @@ public static class CompositionRoot
         var moonlightMemory = result.Config is null ? CatalogMemory.Empty : MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log);
         if (result.Config is { } withoutComputers)
         {
-            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))] } };
+            result = result with
+            {
+                Config = withoutComputers with
+                {
+                    Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))],
+                    MoonlightSeen = moonlightMemory.EverListed,
+                },
+            };
+            Config = result.Config;
+        }
+
+        // AD-29: the search for Moonlight starts before the first snapshot, so a missing program does not show as ready. It waits one second at most (INV-4).
+        var moonlightFiles = new WindowsMoonlightFiles();
+        var defaultMoonlight = MoonlightCli.DefaultExecutable(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+        if (result.Config is { } unsearched
+            && MoonlightProgramPort.FindNow(
+                moonlightFiles,
+                unsearched.Settings.MoonlightExe,
+                defaultMoonlight,
+                unsearched.Preferences.MoonlightProgram,
+                log,
+                MoonlightProgramRules.FirstReadLimit) is { } program)
+        {
+            result = result with { Config = unsearched with { MoonlightProgram = program } };
             Config = result.Config;
         }
 
@@ -419,10 +443,15 @@ public static class CompositionRoot
             bridge.PublishMoonlight);
         postsTo = loop;
 
+        // AD-29: the program of the Moonlight hosts is the one that the Orchestrator gave to the port, else the one of settings.json or of the default folder.
+        var moonlightProgram = new MoonlightProgramPort(moonlightFiles, config.Settings.MoonlightExe, defaultMoonlight, loop.Post, log);
+        app.Exit += (_, _) => moonlightProgram.Dispose();
+        Func<string?> moonlightExe = () => moonlightProgram.Effective ?? config.Preferences.MoonlightProgram ?? config.Settings.MoonlightExe;
+
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
             () => CreateWebHost(log, config, time, loop.Post),
-            () => CreateMoonlightHost(log, config, time, loop.Post),
-            () => CreateNativeHost(log, config, time, loop.Post),
+            () => CreateMoonlightHost(log, config, time, loop.Post, moonlightExe),
+            () => CreateNativeHost(log, config, time, loop.Post, moonlightExe),
             () => new MissingHostPort(log, loop.Post));
 
         // Scheduler timerów liczy termin na tym samym zegarze co log i power.
@@ -595,7 +624,8 @@ public static class CompositionRoot
                     recovery.Copies,
                     loop.Post,
                     code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
-                    log));
+                    log),
+            moonlightProgram);
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);
@@ -737,7 +767,7 @@ public static class CompositionRoot
     /// A client that still streams after a MediaStation restart is adopted by path and command line (ticket 10.7): the WMI list and
     /// <see cref="SystemHostProcess.Open"/> are the seams of that search.
     /// </summary>
-    private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
+    private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post, Func<string?> moonlightExe)
     {
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));
@@ -746,7 +776,7 @@ public static class CompositionRoot
             post,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
-            () => config.Settings.MoonlightExe,
+            moonlightExe,
             programFiles,
             File.Exists,
             () => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList(),
@@ -766,7 +796,7 @@ public static class CompositionRoot
     /// A live process is adopted by path and arguments, and never when it belongs to somebody else (ticket 2.11): the WMI list, the split of its command line
     /// and <see cref="ForeignProcesses"/> are the seams of that search.
     /// </summary>
-    private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
+    private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post, Func<string?> moonlightExe)
     {
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         return new NativeAppHost(
@@ -782,7 +812,7 @@ public static class CompositionRoot
             HostWindow.Timeout(config.Settings.StartingTimeout),
             TimeSpan.FromSeconds(config.Settings.StoppingTimeout),
             WindowsCommandLine.Arguments,
-            new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
+            new ForeignProcesses(Paths.Profiles, () => moonlightExe() ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,
             ProcessElevation.Read,
             StoreApps.Activate,

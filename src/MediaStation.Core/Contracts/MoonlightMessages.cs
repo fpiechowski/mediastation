@@ -84,6 +84,9 @@ public enum ShellView
     Home,
     Settings,
     Computer,
+
+    /// <summary>The panel of the Moonlight section of the settings with its list of computers (AD-29, "Widok sekcji").</summary>
+    MoonlightSection,
 }
 
 /// <summary>
@@ -92,8 +95,11 @@ public enum ShellView
 /// </summary>
 public sealed record ViewChanged(ShellView View, AppCategory? Tab = null, string? HostId = null) : Intent;
 
-/// <summary>The user chose "Check again" or "Try again" on the screen of a computer (AD-29): ask only that computer.</summary>
-public sealed record RefreshHosts(string HostId) : Intent;
+/// <summary>
+/// The user chose "Check again" or "Try again" on the screen of a computer (AD-29): ask only <see cref="HostId"/>. Without it, the user chose "Refresh the
+/// list" of the Moonlight section: search for Moonlight, read the store and ask all computers.
+/// </summary>
+public sealed record RefreshHosts(string? HostId = null) : Intent;
 
 /// <summary>The user chose "Open Moonlight" (AD-26): start the entry of the whole Moonlight application, also when its tile is hidden (AD-25).</summary>
 public sealed record OpenMoonlight : Intent;

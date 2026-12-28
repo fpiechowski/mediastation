@@ -124,6 +124,9 @@ public static class SettingsReducer
                 // The file holds no `elevated: false`.
                 DropTileField(result, cleared.AppId, "elevated");
                 break;
+            case MoonlightProgramPreference moonlight:
+                Object(result, "moonlight")["program"] = moonlight.Exe;
+                break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
         }

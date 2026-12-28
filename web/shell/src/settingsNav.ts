@@ -1,6 +1,6 @@
 // The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the text
 // field (AD-27), the form of a new website (AD-31), the changes that wait for their result and the line "saved". The values themselves come
-// only from the `settings` message.
+// only from the `settings` message, and those of the Moonlight section from the `moonlight` message (AD-29); its rows are in moonlightRows.ts.
 import type { Action } from '../../contracts/generated/action';
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
@@ -8,16 +8,19 @@ import type { ShellProgram, ShellPrograms } from '../../contracts/generated/shel
 import type { SettingResult } from '../../contracts/generated/setting-result';
 import type { ShellSettings, SettingsTile } from '../../contracts/generated/shell-settings';
 import type { SettingChange, UiLanguage } from '../../contracts/generated/change-setting';
+import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { TextClose } from '../../contracts/generated/text-close';
 import type { TextDelete } from '../../contracts/generated/text-delete';
 import type { TextFinish } from '../../contracts/generated/text-finish';
 import type { TextInsert } from '../../contracts/generated/text-insert';
 import type { TextOpen } from '../../contracts/generated/text-open';
 import type { TextResult } from '../../contracts/generated/text-result';
+import { BLOCK_MS } from './computerNav';
+import { failureSeq, focusedRow, hostOfRow, moonlightRows, neighbourRow, type MoonlightRow, type OpenedWindow } from './moonlightRows';
 import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, textElements, withinLimit, type FieldText } from './textField';
 
 /** The entries of the section list, in order. `home` is not a section with content: OK on it leaves the settings. */
-export const SECTIONS = ['tiles', 'general', 'home'] as const;
+export const SECTIONS = ['tiles', 'moonlight', 'general', 'home'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The groups of the tile list, in the order of the tabs of the home screen; also the options of the tab of a new website. */
@@ -48,7 +51,7 @@ export type SettingsDialog =
   | { kind: 'knownService'; appId: string; option: KnownOption };
 
 export type Notice =
-  | { changeId: string; kind: 'saved' | 'saveFailed' }
+  | { changeId: string; kind: 'saved' | 'saveFailed' | 'notMoonlight' }
   | { changeId: string; kind: 'closeFailed'; name: string };
 
 /** The value of a text field that waits for its result: the answer to `commitText`. */
@@ -130,8 +133,10 @@ export interface ProgramPicker {
   list: readonly ShellProgram[] | null;
   /** `programKey` of the focused row; `null` for the last row, which says where to add a missing program. */
   key: string | null;
-  /** The `addProgram` or `setProgram` that waits for its result. */
+  /** The `addProgram`, `setProgram` or `setMoonlightProgram` that waits for its result. */
   changeId: string | null;
+  /** The list of the Moonlight program: the row of the current one, from `programs`, and the row of the section that opened the list. */
+  moonlight?: { current: string | null; from: MoonlightRow };
 }
 
 /** A row that turned into a text field (AD-27). */
@@ -160,8 +165,8 @@ export interface TileMove {
 
 export interface SettingsNav {
   open: boolean;
-  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile; `programs`: the program list. */
-  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website' | 'programs';
+  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile; `programs`: the program list; `addComputer`: the subpage of a new computer. */
+  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website' | 'programs' | 'addComputer';
   /** The focused (and remembered) row of the subpage of a new tile. */
   kindRow: KindRow;
   /** The program list while `view` is `programs`. */
@@ -185,6 +190,14 @@ export interface SettingsNav {
   notice: Notice | null;
   /** The number of the last `changeId`. */
   lastChange: number;
+  /** The focused (and remembered) row of the Moonlight section; `null` for its first row. */
+  moonlightRow: MoonlightRow | null;
+  /** OK and click in the Moonlight section do nothing before this time: a row left under the focus (AD-29). */
+  blockedUntil: number;
+  /** The window that the settings opened last. */
+  opened: OpenedWindow;
+  /** The failure that was there at the OK on "Open Moonlight"; a newer one shows its line. `null` without such an OK on this page. */
+  failedAfter: number | null;
 }
 
 export const initialSettingsNav: SettingsNav = {
@@ -203,6 +216,10 @@ export const initialSettingsNav: SettingsNav = {
   pending: {},
   notice: null,
   lastChange: 0,
+  moonlightRow: null,
+  blockedUntil: 0,
+  opened: null,
+  failedAfter: null,
 };
 
 export type SettingIntent =
@@ -211,7 +228,10 @@ export type SettingIntent =
   | { type: 'commitText'; showId: number; changeId: string; field: OskTextField; appId: string | null; value: string }
   | { type: 'cancelText'; showId: number }
   | { type: 'textTyped'; showId: number }
-  | { type: 'requestPrograms' };
+  | { type: 'requestPrograms' }
+  | { type: 'refreshHosts'; hostId?: undefined }
+  | { type: 'openMoonlight' }
+  | { type: 'openLink' };
 
 export interface SettingsStep {
   nav: SettingsNav;
@@ -240,7 +260,9 @@ export type SettingsTarget =
   | { kind: 'userName' }
   | { kind: 'autostart' }
   | { kind: 'dialogButton'; button: DialogButton }
-  | { kind: 'languageOption'; option: UiLanguage };
+  | { kind: 'languageOption'; option: UiLanguage }
+  | { kind: 'moonlightRow'; row: MoonlightRow }
+  | { kind: 'moonlightOpen' };
 
 /** The hidden value of the tile that waits for its result, or `undefined`. */
 function waitingHidden(nav: Pick<SettingsNav, 'pending'>, appId: string): boolean | undefined {
@@ -445,7 +467,7 @@ function openField(nav: SettingsNav, field: OskTextField, appId: string | null, 
 
 /** Into the rows of the section: the remembered row, else the first. `home` has none; the first row of the tiles is "Add a tile". */
 function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav {
-  if (nav.section === 'general') return { ...nav, view: 'pane' };
+  if (nav.section === 'general' || nav.section === 'moonlight') return { ...nav, view: 'pane' };
   const row = rows.find((tile) => tile.appId === nav.row)?.appId ?? null;
   return nav.section === 'tiles' ? { ...nav, view: 'pane', row } : nav;
 }
@@ -461,9 +483,9 @@ function addKindStep(nav: SettingsNav, action: Action): SettingsStep {
 }
 
 /** Opens the list and asks Core to read it; "Back" works while it reads. */
-function openPrograms(nav: SettingsNav, appId: string | null): SettingsStep {
+function openPrograms(nav: SettingsNav, appId: string | null, moonlight?: ProgramPicker['moonlight']): SettingsStep {
   return {
-    nav: { ...nav, view: 'programs', notice: null, picker: { appId, list: null, key: null, changeId: null } },
+    nav: { ...nav, view: 'programs', notice: null, picker: { appId, list: null, key: null, changeId: null, ...(moonlight && { moonlight }) } },
     intent: { type: 'requestPrograms' },
   };
 }
@@ -485,6 +507,12 @@ export function tileOfProgram(program: ShellProgram, tiles: readonly SettingsTil
 
 /** OK on a program: the page of its tile, the way back to the tile page, or the change (UX-32, UX-33). */
 function chooseProgram(nav: SettingsNav, picker: ProgramPicker, program: ShellProgram, values: ShellSettings | null): SettingsStep {
+  if (picker.moonlight) {
+    // The current program writes nothing (UX-37).
+    if (program.programKey === picker.moonlight.current) return { nav: leavePicker(nav, picker) };
+    const chosen = send(nav, { kind: 'setMoonlightProgram', programKey: program.programKey });
+    return { ...chosen, nav: { ...chosen.nav, picker: { ...picker, changeId: `s${chosen.nav.lastChange}` } } };
+  }
   if (program.tileAppId !== null && program.tileAppId === picker.appId) return { nav: { ...nav, view: 'tile', pageRow: 'program', picker: null } };
   const tile = tileOfProgram(program, values?.tiles ?? []);
   if (tile) {
@@ -500,17 +528,18 @@ function chooseProgram(nav: SettingsNav, picker: ProgramPicker, program: ShellPr
   return { ...sent, nav: { ...sent.nav, picker: { ...picker, changeId: `s${sent.nav.lastChange}` } } };
 }
 
+/** Back from the program list, to the row that opened it. */
+function leavePicker(nav: SettingsNav, picker: ProgramPicker): SettingsNav {
+  if (picker.moonlight) return { ...nav, view: 'pane', moonlightRow: picker.moonlight.from, picker: null, notice: null };
+  return picker.appId === null ? { ...nav, view: 'addKind', kindRow: 'program', picker: null } : { ...nav, view: 'tile', pageRow: 'program', picker: null };
+}
+
 /**
  * The program list: Up and Down move through the programs and the last row, Left and Right jump to the previous and the next letter, and all stop at
  * the ends. Back closes the list, also while Core reads. While a change waits, OK does nothing.
  */
 function programsStep(nav: SettingsNav, picker: ProgramPicker, action: Action, values: ShellSettings | null): SettingsStep {
-  if (action.kind === 'back') {
-    if (action.phase !== 'press') return { nav };
-    return {
-      nav: picker.appId === null ? { ...nav, view: 'addKind', kindRow: 'program', picker: null } : { ...nav, view: 'tile', pageRow: 'program', picker: null },
-    };
-  }
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? leavePicker(nav, picker) : nav };
   const list = picker.list;
   if (list === null) return { nav };
   const found = list.findIndex((program) => program.programKey === picker.key);
@@ -547,8 +576,10 @@ export function programsArrived(nav: SettingsNav, programs: ShellPrograms): Sett
   if (!nav.open || nav.view !== 'programs' || picker === null) return nav;
   const list = programs.programs;
   const kept = picker.list !== null && (picker.key === null || list.some((program) => program.programKey === picker.key));
-  const first = list.find((program) => picker.appId !== null && program.tileAppId === picker.appId) ?? list[0];
-  return { ...nav, picker: { ...picker, list, key: kept ? picker.key : (first?.programKey ?? null) } };
+  const moonlight = picker.moonlight && { ...picker.moonlight, current: programs.moonlightProgramKey };
+  const first =
+    list.find((program) => (moonlight ? program.programKey === moonlight.current : picker.appId !== null && program.tileAppId === picker.appId)) ?? list[0];
+  return { ...nav, picker: { ...picker, ...(moonlight && { moonlight }), list, key: kept ? picker.key : (first?.programKey ?? null) } };
 }
 
 function formStep(nav: SettingsNav, form: WebsiteForm, action: Action): SettingsStep {
@@ -651,8 +682,66 @@ function generalStep(nav: SettingsNav, action: Action, values: ShellSettings | n
   }
 }
 
-/** One Action while the settings are open. `apps` are the tiles of the snapshot: a tile that runs in the background asks before it is hidden. */
-export function applySettingsAction(nav: SettingsNav, action: Action, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
+/** The OK that opens a window of another application. A line of an earlier failure goes. */
+function openWindow(nav: SettingsNav, opened: 'moonlight' | 'link', moonlight: ShellMoonlight | null): SettingsStep {
+  return {
+    nav: { ...nav, notice: null, opened, failedAfter: opened === 'moonlight' ? failureSeq(moonlight) : null },
+    intent: { type: opened === 'moonlight' ? 'openMoonlight' : 'openLink' },
+  };
+}
+
+/** The rows of the Moonlight section (AD-29). A computer opens the page of its tile. */
+function moonlightStep(nav: SettingsNav, action: Action, values: ShellSettings | null, moonlight: ShellMoonlight | null, now: number): SettingsStep {
+  if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
+  const rows = moonlightRows(moonlight);
+  const row = focusedRow(moonlight, nav.moonlightRow);
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, moonlightRow: step(rows, rows.indexOf(row), action) } };
+  if (action.kind !== 'ok' || action.phase !== 'press' || now < nav.blockedUntil) return { nav };
+  const at: SettingsNav = { ...nav, moonlightRow: row };
+  const hostId = hostOfRow(row);
+  if (hostId !== null) {
+    // The `settings` message has the tile of the computer; before it does, there is no page to show.
+    return values?.tiles.some((tile) => tile.appId === hostId) ? { nav: { ...at, view: 'tile', row: hostId, pageRow: 'switch', notice: null } } : { nav };
+  }
+  switch (row) {
+    case 'program':
+    case 'locate':
+      return openPrograms(at, null, { current: null, from: row });
+    case 'add':
+      return { nav: { ...at, view: 'addComputer', notice: null, opened: null, failedAfter: null } };
+    case 'refresh':
+      return moonlight?.refreshing ? { nav: at } : { nav: at, intent: { type: 'refreshHosts' } };
+    default:
+      return openWindow(at, 'link', moonlight);
+  }
+}
+
+/** The subpage of a new computer: its one button opens the Moonlight window, and Back goes to its row. */
+function addComputerStep(nav: SettingsNav, action: Action, moonlight: ShellMoonlight | null): SettingsStep {
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'pane', opened: null, failedAfter: null } : nav };
+  return action.kind === 'ok' && action.phase === 'press' ? openWindow(nav, 'moonlight', moonlight) : { nav };
+}
+
+/** A new `moonlight` message: a row that left under the focus gives it to its neighbour, and OK waits (AD-29). */
+export function moonlightArrived(nav: SettingsNav, previous: ShellMoonlight | null, next: ShellMoonlight, now: number): SettingsNav {
+  if (!nav.open || nav.section !== 'moonlight') return nav;
+  const row = focusedRow(previous, nav.moonlightRow);
+  const to = neighbourRow(previous, next, row);
+  return to === row ? nav : { ...nav, moonlightRow: to, blockedUntil: now + BLOCK_MS };
+}
+
+/**
+ * One Action while the settings are open. `apps` are the tiles of the snapshot: a tile that runs in the background asks before it is hidden.
+ * `moonlight` is the last message of the Moonlight section, and `now` the clock of its 500 ms rule.
+ */
+export function applySettingsAction(
+  nav: SettingsNav,
+  action: Action,
+  values: ShellSettings | null,
+  apps: ShellSnapshot['apps'],
+  moonlight: ShellMoonlight | null = null,
+  now = 0,
+): SettingsStep {
   if (action.kind === 'home') return action.phase === 'press' ? { nav: closeSettings(nav) } : { nav };
   // The keyboard of an open field takes every other Action; before it opens, Back closes the field.
   if (nav.edit !== null) {
@@ -695,6 +784,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (nav.view === 'addKind') return addKindStep(nav, action);
   if (nav.view === 'website') return nav.form ? formStep(nav, nav.form, action) : { nav };
   if (nav.view === 'programs') return nav.picker ? programsStep(nav, nav.picker, action, values) : { nav };
+  if (nav.view === 'addComputer') return addComputerStep(nav, action, moonlight);
 
   const tile = rows.find((row) => row.appId === nav.row) ?? rows[0];
   if (action.kind === 'back') {
@@ -702,6 +792,7 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   }
 
   if (nav.view === 'pane' && nav.section === 'general') return generalStep(nav, action, values);
+  if (nav.view === 'pane' && nav.section === 'moonlight') return moonlightStep(nav, action, values, moonlight, now);
 
   if (nav.view === 'pane') {
     // "Add a tile" is the first row; a remembered tile that is gone gives it.
@@ -741,7 +832,8 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
   if (nav.pageRow === 'order') {
     if (waitingOrder(nav, tile.category) !== undefined || waitingCategory(nav, tile.appId) !== undefined) return { nav };
     const move: TileMove = { category: tile.category, appIds: tabIds(values, nav, tile.category) };
-    return { nav: { ...nav, view: 'pane', row: tile.appId, move } };
+    // The move goes on in the tile list, also from a page that the Moonlight section opened.
+    return { nav: { ...nav, view: 'pane', section: 'tiles', row: tile.appId, move } };
   }
   if (waitingHidden(nav, tile.appId) !== undefined) return { nav };
   if (tile.hidden) return send(nav, { kind: 'setTileHidden', appId: tile.appId, hidden: false });
@@ -755,7 +847,14 @@ export function applySettingsAction(nav: SettingsNav, action: Action, values: Sh
  * A click: the focus goes to the element, and then it is OK. An element under the dialog gets nothing, and in the move mode only the moved row
  * gets a click, because the focus cannot leave it.
  */
-export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, values: ShellSettings | null, apps: ShellSnapshot['apps']): SettingsStep {
+export function applySettingsClick(
+  nav: SettingsNav,
+  target: SettingsTarget,
+  values: ShellSettings | null,
+  apps: ShellSnapshot['apps'],
+  moonlight: ShellMoonlight | null = null,
+  now = 0,
+): SettingsStep {
   // A click beside an open field does nothing: the field keeps the focus. A dialog takes only the clicks on its own elements.
   const dialogKind: SettingsDialog['kind'] | null =
     target.kind === 'dialogButton'
@@ -810,9 +909,13 @@ export function applySettingsClick(nav: SettingsNav, target: SettingsTarget, val
         return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' | 'remove' }>), button: target.button } };
       case 'languageOption':
         return { ...nav, dialog: { kind: 'language', option: target.option } };
+      case 'moonlightRow':
+        return { ...nav, view: 'pane', section: 'moonlight', moonlightRow: target.row };
+      case 'moonlightOpen':
+        return nav;
     }
   })();
-  return applySettingsAction(focused, { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 }, values, apps);
+  return applySettingsAction(focused, { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 }, values, apps, moonlight, now);
 }
 
 /**
@@ -824,6 +927,8 @@ export function settingsArrived(nav: SettingsNav, previous: ShellSettings | null
   if (!nav.open || gone === null || next.tiles.some((tile) => tile.appId === gone)) return nav;
   const at = tileRows(previous, nav).findIndex((tile) => tile.appId === gone) + 1;
   if (at === 0) return nav;
+  // The list of the Moonlight program belongs to no tile, so a computer that leaves does not close it.
+  if (nav.picker?.moonlight) return { ...nav, row: null };
   const rows = [null, ...tileRows(next, nav).map((tile) => tile.appId)];
   return {
     ...nav,
@@ -856,6 +961,12 @@ export function applySettingResult(nav: SettingsNav, result: SettingResult, valu
     nav = { ...nav, form: { ...nav.form, changeId: null } };
   }
   const picker = nav.picker;
+  if (picker?.moonlight && picker.changeId === result.changeId) {
+    // The new program returns to the row of the program; a refused one keeps the list and says why.
+    if (result.ok) return { ...nav, pending, view: 'pane', picker: null, moonlightRow: 'program', notice: { changeId: result.changeId, kind: 'saved' } };
+    const kind = result.errorCode === 'notMoonlight' ? 'notMoonlight' : 'saveFailed';
+    return { ...nav, pending, picker: { ...picker, changeId: null }, notice: { changeId: result.changeId, kind } };
+  }
   if (picker !== null && picker.changeId === result.changeId) {
     const appId = picker.appId ?? result.args?.appId;
     // A new tile opens its page on the switch (UX-34); a new program of a tile goes back to the row "App" with the new name.
@@ -872,7 +983,7 @@ export function applySettingResult(nav: SettingsNav, result: SettingResult, valu
     ? { changeId: result.changeId, kind: 'saved' }
     : result.errorCode === 'appCloseFailed'
       ? { changeId: result.changeId, kind: 'closeFailed', name: result.args?.name ?? '' }
-      : { changeId: result.changeId, kind: 'saveFailed' };
+      : { changeId: result.changeId, kind: result.errorCode === 'notMoonlight' ? 'notMoonlight' : 'saveFailed' };
   return { ...nav, pending, notice };
 }
 

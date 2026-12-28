@@ -1426,6 +1426,23 @@ public partial class NativeAppHostTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    // AD-29: the user picks another Moonlight while MediaStation runs; the host asks for the client each time.
+    [Fact]
+    public async Task The_Moonlight_client_that_the_user_picked_later_is_not_adopted()
+    {
+        const string picked = @"C:\Test\Portable\Moonlight.exe";
+        var client = Program(picked);
+        var rig = new Rig(client);
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [client, new MoonlightApp("moonlight", AppCategory.Game, "PC", "pc.png")] });
+        rig.Client = () => picked;
+        rig.Adoptable(700, picked);
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
     // BUG-04: a stop of the desktop would take the taskbar with it. Without a known desktop no explorer.exe is safe.
     [Theory]
     [InlineData(@"C:\Windows\explorer.exe", 700)]
@@ -1536,7 +1553,7 @@ public partial class NativeAppHostTests
             new(20, @"C:\Other.exe", @"C:\Other.exe"),
         ];
         KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, 1), new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => null);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, static () => null);
 
         var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
@@ -1548,7 +1565,7 @@ public partial class NativeAppHostTests
     public void Without_the_process_tree_there_are_no_roots()
     {
         ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\"")];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
 
         Assert.Equal([700], NativeAdoption.Roots(processes, [new(Rig.OwnPid, 1)], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
         Assert.Empty(NativeAdoption.Roots(processes, [], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
@@ -1563,7 +1580,7 @@ public partial class NativeAppHostTests
     {
         ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\""), new(701, Exe, $"\"{Exe}\"")];
         KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, foreignPid == Rig.OwnPid ? 700 : 1), new(3000, foreignPid == 3000 ? 700 : 1), new(701, 700)];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
 
         var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
@@ -1609,7 +1626,7 @@ public partial class NativeAppHostTests
                 windowTimeout ?? HostWindow.Timeout(30),
                 stoppingTimeout ?? TimeSpan.FromSeconds(45),
                 line => SplitArguments(line),
-                new ForeignProcesses(ProfilesDir, MoonlightClient, OwnPid, () => DesktopShellPid),
+                new ForeignProcesses(ProfilesDir, () => Client(), OwnPid, () => DesktopShellPid),
                 exe => FindExe(exe),
                 pid => ReadElevated(pid),
                 Activate,
@@ -1619,6 +1636,9 @@ public partial class NativeAppHostTests
         }
 
         public SteppedTime Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
+
+        /// <summary>The effective Moonlight client; a test changes it while the host lives (ticket 3.8).</summary>
+        public Func<string> Client { get; set; } = static () => MoonlightClient;
 
         public DateTimeOffset Started { get; }
 

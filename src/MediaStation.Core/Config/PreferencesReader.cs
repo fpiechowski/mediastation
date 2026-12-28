@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Config;
 
@@ -86,10 +87,39 @@ public static partial class PreferencesReader
         var order = Order(file, ignored);
         var ownApps = OwnApps(file, ignored);
         var removedProfiles = RemovedProfiles(file, ignored);
+        var moonlightProgram = MoonlightProgram(file, ignored);
         return new PreferencesRead(
-            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles },
+            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles, MoonlightProgram = moonlightProgram },
             ignored,
             null);
+    }
+
+    // `moonlight.program` is a full path to an .exe (AD-29); any other value is skipped, and the search goes on without the choice.
+    private static string? MoonlightProgram(JsonObject file, List<string> ignored)
+    {
+        if (!file.TryGetPropertyValue("moonlight", out var node))
+        {
+            return null;
+        }
+
+        if (node is not JsonObject moonlight)
+        {
+            ignored.Add("$.moonlight");
+            return null;
+        }
+
+        if (!moonlight.TryGetPropertyValue("program", out var program))
+        {
+            return null;
+        }
+
+        if (Text(program) is { } path && MoonlightProgramRules.IsProgramPath(path))
+        {
+            return path;
+        }
+
+        ignored.Add("$.moonlight.program");
+        return null;
     }
 
     /// <summary>

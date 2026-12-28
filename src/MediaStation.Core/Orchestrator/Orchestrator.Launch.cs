@@ -41,6 +41,11 @@ public sealed partial class Orchestrator
             return Ignored(nameof(OpenMoonlight), "-", "no entry of the whole application");
         }
 
+        if (_moonlightProgram && app.State == AppLifecycleState.Unavailable)
+        {
+            return OnOpenUnavailableMoonlight(app);
+        }
+
         return app.State == AppLifecycleState.Failed ? OnStop(app.AppId, restart: true) : Launch(app, nameof(OpenMoonlight));
     }
 

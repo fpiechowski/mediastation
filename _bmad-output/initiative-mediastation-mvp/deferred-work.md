@@ -6833,7 +6833,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Failed`) albo wpis jest `Unavailable`. Ekran się wtedy nie zmienia. Komunikat `moonlight` nie niesie stanu tego wpisu, a jego kafelek jest domyślnie ukryty, gdy istnieje `apps.json`. Dla niesparowanego komputera to jedyny przycisk na ekranie. Przy `Unavailable` nie ma też wpisu w logu. Decyzja UX już jest: UX-49 (EXPERIENCE, „Okno Moonlight się nie otworzyło”, `master` z 2026-12-27) daje teksty dla nieudanego startu i dla braku Moonlight, mówi, kiedy linia znika, i obejmuje też nagłówek podstrony „Dodaj komputer”. Zostaje wykonanie: stan wpisu w `moonlight`, linia na ekranie, teksty `pl` i `en` i `IgnoredIntent` przy `Unavailable`. Ticket 3.8 potrzebuje kryterium z UX-49.
 owner: 3.8
-status: open
+status: done 2026-12-27
+resolution: ticket 3.8 (UX-49): komunikat `moonlight` niesie `openFailure` (`seq`, `reason`: `failed` albo `moonlightMissing`), ekran komputera i podstrona „Dodaj komputer” pokazują tekst do następnego OK albo wyjścia, `Unavailable` daje `IgnoredIntent`; testy `OrchestratorMoonlightProgramTests` i `moonlightSection.test.tsx` (ALDER, 2026-12-27 (auto)).
 
 ### DW-637: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6998,5 +6999,23 @@ location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-win
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: low
 reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
+owner: backlog
+status: open
+
+### DW-NEW-3.8-1: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: medium
+reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
+owner: 3.12
+status: open
+
+### DW-NEW-3.8-2: otwarty ekran komputera nie mówi, że Moonlight zniknął
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
 owner: backlog
 status: open

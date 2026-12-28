@@ -87,6 +87,11 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     [JsonIgnore]
     public IReadOnlyList<string> RemovedProfiles { get; init; } = NoRemovedProfiles;
 
+    /// <summary>The <c>moonlight.program</c> field: the full path of the <c>.exe</c> of Moonlight that the user picked, or <c>null</c> (AD-29).</summary>
+    // No message carries the path: it can hold the name of the Windows account.
+    [JsonIgnore]
+    public string? MoonlightProgram { get; init; }
+
     /// <summary>The choice of the user for the tile, or <paramref name="byDefault"/> without one.</summary>
     public bool IsHidden(string appId, bool byDefault = false) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden is { } hidden ? hidden : byDefault;
 
@@ -108,13 +113,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Order.Count == other.Order.Count
         && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal))
         && OwnApps.SequenceEqual(other.OwnApps)
-        && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal);
+        && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal)
+        && MoonlightProgram == other.MoonlightProgram;
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count, MoonlightProgram);
 
-    // The typed texts are in no ToString() (E01-REQ-12).
+    // The typed texts are in no ToString() (E01-REQ-12), and no path (AD-29).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, MoonlightProgram = {MoonlightProgram is not null} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -132,7 +138,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(OwnProgramPreference), "addProgram")]
 [JsonDerivedType(typeof(ProgramPreference), "setProgram")]
 [JsonDerivedType(typeof(TileElevatedPreference), "setTileElevated")]
+[JsonDerivedType(typeof(MoonlightProgramPreference), "setMoonlightProgram")]
 public abstract record PreferenceChange;
+
+/// <summary>Writes <c>moonlight.program</c>; the other fields of <c>moonlight</c> and of the file stay.</summary>
+public sealed record MoonlightProgramPreference(string Exe) : PreferenceChange
+{
+    public override string ToString() => $"MoonlightProgramPreference {{ Length = {Exe.Length} }}";
+}
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
 public sealed record InitializePreferences(Preferences Preferences) : PreferenceChange;

@@ -1,11 +1,12 @@
 import type { CSSProperties } from 'react';
 import type { ClockFormat } from '../../contracts/generated/shell-settings';
-import type { ShellComputer, ShellGame } from '../../contracts/generated/shell-moonlight';
+import type { ShellComputer, ShellGame, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import { BODY_BUTTONS, COLUMNS, type ComputerBody, type ComputerButton, type ComputerNav } from './computerNav';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
 import { gridOffset } from './layout';
+import { openFailureOf } from './moonlightRows';
 import { text, type Language } from './text';
 import { useImage } from './useImage';
 
@@ -30,12 +31,14 @@ const MESSAGES = {
   failed: ['computer.failed.title', null],
   denied: ['computer.denied.title', 'computer.denied.body'],
   empty: ['computer.empty.title', 'computer.empty.body'],
+  outdated: ['computer.outdated.title', 'computer.outdated.body'],
 } as const;
 
 const BUTTON_LABELS = {
   checkAgain: 'computer.checkAgain',
   tryAgain: 'computer.tryAgain',
   openMoonlight: 'computer.openMoonlight',
+  openDownload: 'moonlight.openDownload',
 } as const satisfies Record<ComputerButton, string>;
 
 /** A cover with the name of the game under it; with no image, the title on a gradient (DESIGN.md → cover-tile). */
@@ -62,6 +65,7 @@ export function ComputerScreen({
   computer,
   nav,
   shellOsk,
+  moonlight = null,
   onClick,
 }: {
   language: Language;
@@ -71,18 +75,24 @@ export function ComputerScreen({
   computer: ShellComputer;
   nav: ComputerNav;
   shellOsk: boolean;
+  /** The `moonlight` message, for the failure of the last "Open Moonlight". */
+  moonlight?: ShellMoonlight | null;
   onClick?: (target: ClickTarget) => void;
 }) {
   const live = useNow();
   const offset = gridOffset(Math.floor(nav.gameIndex / COLUMNS));
   const message = nav.body === 'grid' ? null : MESSAGES[nav.body];
+  // Why the Moonlight window did not open takes the place of the state of the computer.
+  const failure = openFailureOf(moonlight, nav.failedAfter);
   return (
     <main className="screen computer" aria-label={computer.name}>
       <header className="computer__bar">
         <h1 className="computer__name">{computer.name}</h1>
         <time className="clock">{formatClock(now ?? live, clock)}</time>
       </header>
-      <p className="page-status">{computerLine(computer, nav.body, language)}</p>
+      <p className="page-status" role={failure ? 'status' : undefined}>
+        {failure ? text(language, failure === 'moonlightMissing' ? 'moonlight.missing' : 'computer.openMoonlightFailed') : computerLine(computer, nav.body, language)}
+      </p>
       {message === null ? (
         <div className="cover-grid">
           <ul className="cover-grid__list" style={{ '--grid-offset': `${offset}px` } as CSSProperties}>

@@ -260,4 +260,13 @@ public class HostSelectionTests
                     return "missing";
                 });
     }
+
+    // AD-29: the production Orchestrator searches the Moonlight program at its start.
+    [Fact]
+    public void The_production_orchestrator_searches_the_moonlight_program()
+    {
+        var orchestrator = HostSelection.CreateOrchestrator(WebMoonlightAndNative(), new FakeTimeProvider(T0), foregroundLookup: null);
+
+        Assert.Single(orchestrator.Handle(new OrchestratorStarted()).Commands.OfType<FindMoonlightProgram>());
+    }
 }

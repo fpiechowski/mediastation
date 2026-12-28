@@ -13,7 +13,7 @@ namespace MediaStation.Core.Orchestrator;
 /// przeznaczone dla Shell (AD-8) — pętla publikuje je po snapshocie; <see cref="IgnoredIntent"/> niesie Intent,
 /// który Orchestrator odrzucił, żeby pętla (Core nie ma loga) zostawiła ślad w logu.
 /// </summary>
-public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSnapshot? Snapshot)
+public sealed partial record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSnapshot? Snapshot)
 {
     /// <summary>Brak komend i brak snapshotu — komunikat zignorowany w tej story.</summary>
     public static OrchestratorResult None { get; } = new(Array.Empty<Command>(), null);
@@ -248,7 +248,8 @@ public sealed partial class Orchestrator
     /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
     /// <param name="moonlightCatalog">Whether the Orchestrator reads the computers of Moonlight and asks them for their state (AD-29); production turns it on.</param>
     /// <param name="configRecovery">The config error screen (AD-24), given with <paramref name="configErrors"/>; without it the screen has no action.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null)
+    /// <param name="moonlightProgram">Whether the Orchestrator searches for Moonlight and follows its state (AD-29); production turns it on.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null, bool moonlightProgram = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -285,6 +286,18 @@ public sealed partial class Orchestrator
         _builtInRegistry = config.AppsBuiltIn;
         _internalMoonlightId = config.InternalMoonlightAppId;
         _computers = config.Computers.Where(computer => !_appsById.ContainsKey(computer.HostId)).Select(computer => new Computer(computer)).ToList();
+        _moonlightProgram = moonlightProgram;
+        _program = moonlightProgram ? config.MoonlightProgram : null;
+        _moonlightSeen = config.MoonlightSeen || _program is { State: not MoonlightProgramState.Missing };
+        _chosenSent = config.Preferences.MoonlightProgram;
+        if (moonlightProgram && config.LinkApp is { } link && _configErrors.Count == 0)
+        {
+            AddApp(link, null, own: false);
+            _link = _appsById[link.Id];
+            _entries = [.. _entries, link];
+        }
+
+        ApplyMoonlightAbsence();
     }
 
     /// <summary>
@@ -358,6 +371,9 @@ public sealed partial class Orchestrator
             MoonlightGamesRead read => OnMoonlightGamesRead(read),
             RefreshHosts refresh => OnRefreshHosts(refresh),
             OpenMoonlight => OnOpenMoonlight(),
+            OpenLink open => OnOpenLink(open),
+            MoonlightProgramRead read => OnMoonlightProgramRead(read),
+            MoonlightProgramInspected inspected => OnMoonlightProgramInspected(inspected),
             _ => OrchestratorResult.None,
         };
 

@@ -15,7 +15,7 @@ public class ShellSettingsBridgeTests
     private static ShellSettings Values(long rev) =>
         new(rev, SettingsLanguage.Pl, UiLanguage.Pl, SettingsLanguage.Pl, ClockFormat.H24, new AutostartSettings(true, null), [], "");
 
-    private static ShellMoonlight Computers(long rev) => new(rev, null, []);
+    private static ShellMoonlight Computers(long rev) => new(rev, null, null, [], false, null, null);
 
     private static SettingResult Answer(string changeId) => new(changeId, true, null, null);
 
@@ -151,7 +151,7 @@ public class ShellSettingsBridgeTests
         Assert.Equal(1, outbox.LatestMoonlight!.Rev);
         outbox.MarkReady();
 
-        Assert.True(outbox.PublishPrograms(new ShellPrograms([])));
+        Assert.True(outbox.PublishPrograms(new ShellPrograms([], null)));
         Assert.False(outbox.PublishMoonlight(Computers(2)));
         Assert.False(outbox.PublishMoonlight(Computers(3)));
         Assert.False(outbox.PublishSettings(Values(1)));
@@ -172,7 +172,7 @@ public class ShellSettingsBridgeTests
         outbox.MarkReady();
 
         Assert.True(outbox.PublishSettingResult(Answer("c1")));
-        Assert.False(outbox.PublishPrograms(new ShellPrograms([])));
+        Assert.False(outbox.PublishPrograms(new ShellPrograms([], null)));
         Assert.False(outbox.PublishSettings(Values(1)));
 
         Assert.Collection(
@@ -187,7 +187,7 @@ public class ShellSettingsBridgeTests
     public void A_program_list_before_ready_is_logged_without_names_and_one_after_ready_is_sent()
     {
         var (bridge, view, log) = Bridge();
-        var list = new ShellPrograms([new ShellProgram("k", "Secret name", new ImageRef(ImageHost.Images, "a.png"), null)]);
+        var list = new ShellPrograms([new ShellProgram("k", "Secret name", new ImageRef(ImageHost.Images, "a.png"), null)], null);
 
         bridge.PublishPrograms(list);
         Assert.Empty(view.Sent);
@@ -200,7 +200,7 @@ public class ShellSettingsBridgeTests
 
         Assert.Equal(["snapshot", "programs"], Types(view));
         Assert.Equal(
-            """{"v":1,"type":"programs","payload":{"programs":[{"programKey":"k","name":"Secret name","icon":{"host":"images","file":"a.png"},"tileAppId":null}]}}""",
+            """{"v":1,"type":"programs","payload":{"programs":[{"programKey":"k","name":"Secret name","icon":{"host":"images","file":"a.png"},"tileAppId":null}],"moonlightProgramKey":null}}""",
             view.Sent[1]);
     }
 
