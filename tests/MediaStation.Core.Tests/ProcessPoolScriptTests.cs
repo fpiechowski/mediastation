@@ -143,6 +143,26 @@ public class ProcessPoolScriptTests
         Assert.Equal(new[] { "RESULTS 0 1 2", "STARTED 2 1 0", "SLOWFIRST 0:0 1:0 2:0" }, lines);
     }
 
+    // A process can read as ended before it has its end time (the year 1601); the time of a run is never below 0.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void The_time_of_a_run_is_never_below_zero_also_when_the_process_has_no_end_time_yet(string host)
+    {
+        var lines = RunCase(host, """
+            $start = [datetime]'2026-01-01 10:00:00'
+            "ENDED $(Get-RunSeconds -Started $start -Ended $start.AddSeconds(3) -Elapsed 9)"
+            "NOEND $(Get-RunSeconds -Started $start -Ended ([datetime]::FromFileTime(0)) -Elapsed 2.5)"
+            $runs = @(foreach ($n in 1..60) { [pscustomobject]@{ FilePath = $env:ComSpec; ArgumentList = '/c exit 0'; OutPath = (Join-Path $Work "c$n.out"); ErrPath = (Join-Path $Work "c$n.err"); LimitMinutes = 2 } })
+            $watch = [System.Diagnostics.Stopwatch]::StartNew()
+            $results = @(Invoke-ProcessPool -Runs $runs -Limit 8)
+            $wall = $watch.Elapsed.TotalSeconds
+            "SHORT $($results.Count) $(@($results | Where-Object { $_.Ok -and $_.Seconds -ge 0 -and $_.Seconds -le $wall }).Count)"
+            """);
+
+        Assert.Equal(new[] { "ENDED 3", "NOEND 2.5", "SHORT 60 60" }, lines);
+    }
+
     // The cases that wait for the limit of a run are a class of their own, so that xUnit runs them beside the other cases and the step dotnet-test does
     // not get longer.
     public sealed class Limits

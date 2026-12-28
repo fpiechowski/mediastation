@@ -134,6 +134,14 @@ function Start-PoolChild {
     return [pscustomobject]@{ Process = $process; Job = $job; Watch = $watch; StartError = $startError; Index = 0; Group = ''; LimitMinutes = [double]$Run.LimitMinutes }
 }
 
+function Get-RunSeconds {
+    # The time of a process that ended, from its own start and end, so that work of the caller between the end and the judging does not count. An end before
+    # the start (a process with no end time yet reads as the year 1601) is never used: -Elapsed, the time of the caller's own watch, is the time then.
+    param([datetime]$Started, [datetime]$Ended, [double]$Elapsed)
+    if ($Ended -ge $Started) { return ($Ended - $Started).TotalSeconds }
+    return $Elapsed
+}
+
 function Invoke-ProcessPool {
     # Runs the runs of a list, at most -Limit at once, and writes one result for each run to the pipeline, in the order of the list, as soon as that run and all runs
     # before it have ended (a caller that prints in the pipeline prints in a fixed order while the runs go on). A run has FilePath, ArgumentList, OutPath, ErrPath,
@@ -191,10 +199,12 @@ function Invoke-ProcessPool {
                         [void]$child.Process.WaitForExit(10000)
                     }
                 }
+                # HasExited can be true before the process ended in full: its end time is then not there yet.
+                [void]$child.Process.WaitForExit(10000)
                 $child.Watch.Stop()
                 $code = if ($timedOut) { -1 } else { $child.Process.ExitCode }
                 $ok = (-not $timedOut) -and $null -ne $code -and $code -eq 0
-                $seconds = if ($timedOut) { $child.Watch.Elapsed.TotalSeconds } else { ($child.Process.ExitTime - $child.Process.StartTime).TotalSeconds }
+                $seconds = if ($timedOut) { $child.Watch.Elapsed.TotalSeconds } else { Get-RunSeconds -Started $child.Process.StartTime -Ended $child.Process.ExitTime -Elapsed $child.Watch.Elapsed.TotalSeconds }
                 $results[$child.Index] = [pscustomobject]@{ Index = $child.Index; Started = $true; Ok = $ok; Seconds = $seconds; Code = $code; TimedOut = $timedOut; StartError = ''; LimitMinutes = $child.LimitMinutes }
                 if ($null -ne $OnEnd) { & $OnEnd $results[$child.Index] }
                 if ($child.Job -ne [System.IntPtr]::Zero) { [MediaStationTools.ProcessJob]::Close($child.Job) }
