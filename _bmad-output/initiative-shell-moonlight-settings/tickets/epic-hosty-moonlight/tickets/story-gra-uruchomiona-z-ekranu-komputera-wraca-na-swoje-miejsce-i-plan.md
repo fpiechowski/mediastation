@@ -3,7 +3,7 @@ title: 'Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak s
 type: feature
 ticket: '6'
 created: '2026-12-28'
-status: in-review
+status: built
 baseline_revision: '640d03dc4be25067dc2eeaa2266498fdedf226e4'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -202,6 +202,12 @@ Czerwone testy z pierwszych przebiegów (logi w `%TEMP%\mediastation-briefs\`, w
 - `3.6-dev-test-2.log` (`dotnet test`), 9 testów w `tests/MediaStation.Core.Tests/`: `ShellSnapshotContractTests` (`Envelope_wraps_snapshot`, `Shell_osk_true_serializes_as_a_boolean_after_the_focus_request_and_round_trips`, `Placeholder_screen_serializes_apps_and_focus_request`), `MoonlightHomeRegressionTests.The_home_screen_of_a_home_without_computers_is_the_same_as_before` — nowe pole `focusRequest.gameId`; `CoreMessageContractTests` (`Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`, `Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`) — nowe komunikaty; `OrchestratorGameSessionTests` (`An_answer_to_a_question_from_before_the_trigger_does_not_count`, `A_client_closed_during_the_evaluation_for_another_computer_leaves_the_own_game`) i `MoonlightHostTests.A_session_stop_closes_the_stream_window_without_quit` — błędy ustawienia testu.
 - `3.6-dev-test-3.log` (`npm test`), 28 testów w `web/shell/src/`: `App.test.tsx` (6), `ComputerScreen.test.tsx` (21), `moonlightSection.test.tsx` (1) — wszystkie od kolizji nazw `SessionBar`.
 - `3.6-dev-test-4.log` (`npm run test:edge`) — przebieg przerwany: `build:shell` był czerwony, więc brakowało `web/shell/dist`.
+- `3.6-dev-test-7.log` i `3.6-dev-test-8.log` (`npm run test:edge`), `web/page/edge/shell-session-bar.edge.test.ts` (`pl` i `en`): tytuł w teście był za krótki, żeby się uciąć, a miejsce siatki mierzyła okładka z fokusem.
+
+Scalenie `master` z 4.1 (`baa15058`): 25 konfliktów, prawie wszystkie to nowe elementy obu biletów w tych samych miejscach, więc zostały oba. Sekcje ustawień idą w porządku z EXPERIENCE: Kafelki, Moonlight, Pilot, Ogólne. Testy 4.1 liczyły sekcje bez „Moonlight”, więc dev poprawił w nich liczbę kroków (auto). Czerwone po scaleniu, naprawione:
+
+- `3.6-dev-test-10.log` (`npm test`), 29 testów w `web/shell/src/`: `App.test.tsx`, `bridge.test.ts`, `learningNav.test.ts`, `settingsNav.test.ts`, `moonlightSection.test.tsx`.
+- `3.6-dev-test-13.log` (`npm run test:edge`), 8 testów: `web/page/edge/shell-remote.edge.test.ts` i `shell-settings.edge.test.ts`.
 
 ## Plan Change Log
 
@@ -413,12 +419,14 @@ Etap dev na **ALDER**, 2026-12-28. Etap planu (ta sama maszyna) przeszedł bramk
 
 **Dalszy przegląd:** `followup_review_recommended: true` (poprawione wpisy: kilka `medium`). Ryzyko niesprawdzone: kolejność zdarzeń między końcem starej sesji a nowym startem — poprawki z przeglądu w `Orchestrator.MoonlightSession.cs` mają testy, ale nikt ich nie czytał drugi raz.
 
-**Sprawdzenia** (pod mutexem `Local\MediaStation.Gate`):
+**Sprawdzenia** (ALDER, pod mutexem `Local\MediaStation.Gate`; commit to drzewo, na którym sprawdzenie biegło):
 
-- `dotnet test --filter "Category!=Desktop"` — kod 0, 8723 z 8723 (`3.6-dev-test-5.log`).
-- `npm run contracts`, `npm run typecheck`, `npm run build:shell` — kod 0. `npm ci` niepotrzebne (lockfile bez zmian).
-- `npm test` — kod 0, 3006 z 3006 (`3.6-dev-test-6.log`).
-- `npm run test:edge` — EDGE_RESULT
+- `dotnet test --filter "Category!=Desktop"` — kod 0, 8884 z 8884, na `baa15058` (`3.6-dev-test-9.log`). Późniejsze commity nie zmieniają `src/` ani `tests/`.
+- `npm run contracts` — kod 0, na `baa15058`. `npm ci` niepotrzebne (lockfile bez zmian).
+- `npm run typecheck` — kod 0, na `b9eeb131`.
+- `npm test` — kod 0, 3035 z 3035, na `02eb8862` (`3.6-dev-test-12.log`).
+- `npm run build:shell` — kod 0, na `02eb8862`.
+- `npm run test:edge` — pełny przebieg na `02eb8862`: kod 1, 198 z 206, 8 czerwonych w dwóch plikach (`3.6-dev-test-13.log`). Po poprawce testów na `b9eeb131` te dwa pliki: kod 0, 23 z 23 (`npx vitest run --config vitest.edge.config.ts shell-remote shell-settings`, `3.6-dev-test-14.log`). Pełnego przebiegu po poprawce nie było.
 - `git diff --name-only 2567fdae HEAD -- apps.json input.json settings.json` — pusto.
 - Macierz I/O: każdy wiersz ma test w `OrchestratorGameSessionTests` albo `MoonlightSessionRulesTests`.
 - Live: `not-applicable` (live checks off).
