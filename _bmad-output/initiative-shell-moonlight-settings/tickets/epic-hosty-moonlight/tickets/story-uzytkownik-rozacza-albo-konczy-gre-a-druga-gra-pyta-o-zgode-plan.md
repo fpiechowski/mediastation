@@ -3,14 +3,14 @@ title: 'Użytkownik rozłącza albo kończy grę, a druga gra pyta o zgodę'
 type: feature
 ticket: '7'
 created: '2026-12-28'
-status: in-progress
+status: in-review
 baseline_revision: '29c8eaed5575d8a107175c986c25f76582e5dc86'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -184,6 +184,41 @@ note 12: proces „Moonlight.exe quit” z 3.7 nie jest klientem; szukanie obceg
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 31 findings — high 0, medium 5, low 20, false 6, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` „Zakończ i uruchom nową” może zakończyć grę, której użytkownik nie potwierdził (Blind Hunter 1) — `launchGame{replaceRunning}` nie niesie `gameId` gry z dialogu, a `OnStartAnswer` kończy to, co da świeży odczyt. Poprawka: Core pamięta grę z ostatniego `conflict` i dla innej gry odpowiada `conflict` zamiast `quit`.
+  - `[low]` `[reject]` „Wróć do działającej gry” nic nie robi dla gry spoza listy komputera (Blind Hunter 2) — wymaga gry, której nie ma w liście; `GamesDue` czyta listę od nowa, a poprawka to nowa droga w Core.
+  - `[low]` `[patch]` Zadanie DW-307 jest odhaczone, a wpis się nie zmienił (Blind Hunter 3) — `deferred-work.md` ma dalej `status: open`.
+  - `[low]` `[patch]` Drugie „Rozłącz” nadpisuje `disconnecting` i gubi porażkę pierwszego (Blind Hunter 4) — druga prośba dostaje `busy`, a odpowiedź pierwszej nie pasuje już do `requestId`.
+  - `[low]` `[reject]` Odmowa „Zakończ grę” albo „Rozłącz” nie ma komunikatu (Blind Hunter 5) — `busy` i `unknownGame` są tu tylko przy wyścigu, pasek pokazuje aktualny stan, a UX nie ma tekstu dla tej odmowy.
+  - `[low]` `[reject]` Linia „Nie udało się zakończyć gry” może być nieaktualna (Blind Hunter 6) — znika w tych samych krokach co linia z 3.6; inna reguła to nowa praca poza planem.
+  - `[low]` `[reject]` Porażka zakończenia ginie, gdy użytkownik wyjdzie z ekranu komputera (Blind Hunter 7) — wymaga porażki i wyjścia w czasie „Zamykam…”; po powrocie pasek dalej pokazuje grę i „Zakończ grę”, a poprawka wymaga nowego pola kontraktu.
+  - `[false]` `[reject]` Nic nie ogranicza czasu `_ending` (Blind Hunter 8) — `MoonlightHost.QuitGameAsync` wysyła dokładnie jedno `GameQuitEnded` w `finally` z terminem 30 s, `KillTree` połyka odmowy, a `MissingHostPort` wysyła `CommandFailed`.
+  - `[low]` `[reject]` Okno `quit` może zabrać użytkownika z pulpitu (Blind Hunter 9) — okno pojawia się do 1,5 s po wyborze w MediaStation; poprawka wymaga nowego faktu o pierwszym planie w Core.
+  - `[low]` `[reject]` Host zgłasza tylko jedno okno `quit` i nie zgłasza go drugi raz (Blind Hunter 10) — drugiego okna ani powrotu okna nikt nie widział; próba z prawdziwym oknem czeka na UM760.
+  - `[low]` `[patch]` Nowy test stoi między komentarzem `<summary>` a klasą `Fixture` (Blind Hunter 11) — `MoonlightQuitLoopTests.cs`.
+  - `[false]` `[reject]` `endGame` w czasie „Rozłącz” albo ukrycia wysyła `quit` (Edge Case Hunter 1) — plan (lista odmów `endGame`) tego nie odrzuca, a ślad w kodzie nie ma złego wyniku: `CloseSession` wraca przy `Stopping`, `SettleDisconnect` daje swój wynik, `FinishEnding` swój.
+  - `[false]` `[reject]` Back w czasie zamiany nie anuluje nowego startu (Edge Case Hunter 2) — tak mówi plan: „Back nie anuluje startu, jak w 3.6”; anuluje Home.
+  - `[medium]` `[patch]` Zmiana gry po otwarciu dialogu, potem „Zakończ i uruchom nową” (Edge Case Hunter 3) — ta sama przyczyna co Blind Hunter 1.
+  - `[low]` `[reject]` Gra bez nazwy: „Wróć do działającej gry” daje `unknownGame` (Edge Case Hunter 4) — ta sama przyczyna co Blind Hunter 2.
+  - `[low]` `[patch]` DW-307 bez `resolution` (Edge Case Hunter 5) — ta sama przyczyna co Blind Hunter 3.
+  - `[low]` `[reject]` Wynik `endFailed` po wyjściu z ekranu (Edge Case Hunter 6) — ta sama przyczyna co Blind Hunter 7.
+  - `[low]` `[patch]` `MissingHostPort.QuitGame` nie ma testu (Verification Gap 1).
+  - `[medium]` `[patch]` Brak testu `busy` przy starcie bez odpowiedzi i przy ocenie końca sesji (Verification Gap 2) — ten warunek pilnuje, żeby `quit` nie szedł w trakcie startu.
+  - `[low]` `[patch]` Brak testu komputera, który znika z listy w czasie zakończenia (Verification Gap 3).
+  - `[medium]` `[patch]` Brak testu zakończenia na komputerze B przy żywej sesji na A (Verification Gap 4) — strażnik w `ClearEndedGame` pilnuje, żeby nie zamknąć obcego klienta.
+  - `[low]` `[patch]` Test końca klienta w czasie `quit` nie sprawdza `ForgetProcessTree` (Verification Gap 5).
+  - `[low]` `[patch]` Komentarz `Fixture` jest rozdzielony (Verification Gap 6) — ta sama przyczyna co Blind Hunter 11.
+  - `[low]` `[patch]` Próg 2 s w pętli sprawdza tylko dawną drogę `CloseApp`, nie `QuitGame` (Intent Alignment 1) — droga `QuitGame` nie ma w teście granicy czasu.
+  - `[low]` `[patch]` DW-307 nie ma wpisu o zamknięciu (Intent Alignment 2) — ta sama przyczyna co Blind Hunter 3.
+  - `[medium]` `[patch]` Zgoda z dialogu dotyczy nazwanej gry, a Core kończy każdą inną (Intent Alignment 3) — ta sama przyczyna co Blind Hunter 1.
+  - `[false]` `[reject]` Zamiana przy `unknown` albo `noneOwn` startuje bez `quit` (Intent Alignment 4) — tak mówią tabela „Przed startem” (AD-30) i wiersz macierzy „Zamiana, a gry już nie ma”.
+  - `[low]` `[reject]` Porażka zakończenia po wyjściu z ekranu (Intent Alignment 5) — ta sama przyczyna co Blind Hunter 7.
+  - `[false]` `[reject]` Paski `startFailed`, `lost` i obraz nie mają „Zakończ grę” (Intent Alignment 6) — kryterium daje ten przycisk tylko paskom „Działa: <gra>” i „W grze”.
+  - `[false]` `[reject]` Dawny wpis kończy grę bez dialogu (Intent Alignment 7) — tak ma zostać: INV-8 i AD-10.
+  - `[low]` `[reject]` Test używa klasy `Qt673QWindowIcon`, a przywrócone okno nie jest zgłaszane drugi raz (Intent Alignment 8) — `MoonlightCli.IsQtMainWindowClass` przyjmuje każdą wersję `Qt…QWindowIcon`; powrót okna jak Blind Hunter 10.
 
 ## Design Notes
 
