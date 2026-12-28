@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-wizard.html
 warnings: []
-deferred: []
+deferred: ['DW-NEW-3.8-1']
 ---
 
 <intent-contract>
@@ -424,6 +424,77 @@ Etap dev skończony na ALDER (`B760 Pro RS/D4`). Baza planu to `68b7797a`, kod s
 **Ryzyka, które zostają:**
 
 - Kształt wpisu Moonlight w „Aplikacjach” nie jest potwierdzony na UM760. Folder domyślny i ręczny wybór dają drogę zapasową.
-- `MoonlightHost` może zapisać w logu ścieżkę wybraną przez użytkownika, gdy plik zniknie między wyszukiwaniem a startem (IA5). Bilet nie zmienia `MoonlightHost.cs`.
+- `MoonlightHost` zapisuje w logu pełną ścieżkę programu przy każdym starcie, także ścieżkę wybraną przez użytkownika (poprawione przez niezależne review, DW-NEW-3.8-1). Bilet nie zmienia `MoonlightHost.cs`.
 - Po Home okno Edge z wpisu `link` działa w tle i nie ma kafelka.
 - Produkcja nie ma jeszcze czytnika magazynu (3.10), więc komputery w sekcji działają tylko na sztucznym katalogu.
+
+## Independent review
+
+Sesja `bmad-review`, 2026-12-28, maszyna **ALDER** (płyta `B760 Pro RS/D4`). Treść: diff `5fb45cbb..7a80a22f` bez pliku planu. Soczewki: `adversarial` (13 uwag), `edge-case-hunter` (18), `verification-gap` (13). Soczewki `structure` i `prose` są dla dokumentów, więc nie biegły. Plan jako `claims` dostała tylko `edge-case-hunter`. Wszystkie decyzje: 2026-12-28 (auto).
+
+**Triage: 44 uwagi: `patch` 21, `defer` 8, `reject` 15.** Skróty: A = adversarial, E = edge-case-hunter, V = verification-gap, liczba = numer uwagi w soczewce.
+
+Poprawki kodu:
+
+- `[patch]` `[low]` A4, E4, V4: jeden nieczytelny wpis „Aplikacji” gubił wszystkich kandydatów. `WindowsMoonlightFiles` pomija teraz tylko ten wpis. Etap dev odrzucił to jako BH4 i EC1. Macierz mówi „wyjątek: następny krok”, a poprawka jest mała.
+- `[patch]` `[low]` A5, E6: `InstallLocation` bez pełnej ścieżki (na przykład `""`) dawał szukanie `Moonlight.exe` w bieżącym folderze. Taki kandydat odpada. Filtr po `DisplayName` z A5 odrzucony: kształt wpisu nie jest potwierdzony, a o wyborze decyduje `ProductName`.
+- `[patch]` `[low]` E9: gdy pierwszy wynik wyszukiwania to brak, a Moonlight nigdy nie było, kafelek działającego okna znikał. Kafelek zostaje teraz do końca okna.
+- `[patch]` `[low]` A12, E14: `openTextField` przyjmował wewnętrzny wpis `link`. Core odpowiada teraz `unknownApp`, tak jak przy `setTileHidden`.
+- `[patch]` `[low]` E16: lista wyboru Moonlight zamykała się, gdy z listy zniknął komputer, którego strona była otwarta wcześniej. Lista zostaje otwarta.
+
+Poprawki testów (kod był dobry, brakowało dowodu):
+
+- `[patch]` `[medium]` A13, V2, V3: prawdziwy odczyt `ProductName` i wersji (zasób wersji biblioteki testów) i prawdziwy odczyt rejestru (tymczasowy klucz w `HKCU`, także wpis bez prawa odczytu). Kształt wpisu instalatora Moonlight zostaje do odbioru na UM760.
+- `[patch]` `[medium]` V5: start podaje hostom znaleziony program przed pierwszą sondą.
+- `[patch]` `[medium]` V6: `CompositionRoot` podaje routerowi port, a pierwszemu snapshotowi `MoonlightSeen` i wynik wyszukiwania.
+- `[patch]` `[medium]` V7: `MoonlightHost` bierze nową ścieżkę przy drugim starcie.
+- `[patch]` `[low]` V8: komunikat `settings` zmienia się razem z brakiem i powrotem Moonlight.
+- `[patch]` `[low]` V9: „Odśwież listę” kończy się dopiero po ostatniej odpowiedzi.
+- `[patch]` `[medium]` V10: spóźniona odpowiedź starego wyszukiwania nie przywraca starego programu.
+- `[patch]` `[medium]` V11: druga zmiana w czasie pierwszej nie dostaje fałszywego „Zapisano”.
+- `[patch]` `[low]` V12: pierwszy snapshot z ręcznym `apps.json`.
+- `[patch]` `[low]` V13: wpis `moonlightProgram` w logu pętli ma tylko stan, wersję i źródło.
+
+Odłożone (wpisy w `deferred-work.md`):
+
+- `[defer]` `[medium]` A1, E1, E2, E3, E17, V1: **DW-NEW-3.8-1**. `MoonlightHost` zapisuje pełną ścieżkę wybranego programu w logu przy **każdym** udanym starcie (`appLaunch.commandLine`), a nie tylko w rzadkim wyścigu. Ocena IA5 z etapu dev była więc błędna. „Always” tego planu zabrania pełnej ścieżki w logu, a „Never” zabrania zmiany w `MoonlightHost.cs`, więc ta sesja nie zmieniła tego pliku.
+- `[defer]` `[low]` A7, E15: **DW-NEW-3.8-2**. Otwarty ekran komputera nie ma stanu dla braku Moonlight. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX.
+
+Odrzucone:
+
+- `[reject]` A2 (fałszywa): strona kafelka znikniętego komputera nie pokazuje innego kafelka. Zmiana listy komputerów wysyła `settings`, a `settingsArrived` wraca wtedy do panelu.
+- `[reject]` A3, E10: OK na obecnym programie nie zapisuje nic, także gdy zapisany wybór wskazuje brakujący plik. Tak mówi kryterium tego planu, a kolejność źródeł daje pierwszeństwo wyborowi, gdy jego plik wróci.
+- `[reject]` A6, E5: powtarzany `warn` wymaga trwałego błędu odczytu. Nieczytelny wpis „Aplikacji” nie daje już `warn`. Wyszukiwanie co 30 s to decyzja „Kiedy Core czyta program znowu”.
+- `[reject]` A8, E12: nieudane otwarcie strony Moonlight bez tekstu. Macierz wymaga tu `IgnoredIntent` i restartu przy następnym OK.
+- `[reject]` A9, E13: okno Edge z wpisu `link` zostaje w tle. To znane ryzyko planu.
+- `[reject]` A10: brak limitu czasu w Core. Pytanie o plik na martwym udziale kończy się po limicie Windows, a port ma własny wątek.
+- `[reject]` A11, E8: brak wpisu o odrzuconym programie z `settings.json`. AD-29 i INV-7 wymagają `ProductName` „Moonlight”, a log ma `state` i `source`.
+- `[reject]` E7: plik nieczytelny w czasie aktualizacji Moonlight. Macierz mówi „następny krok”, a następna kontrola naprawia stan.
+- `[reject]` E11: spóźniony pierwszy wynik nie powtarza sondy. OK na kafelku i tak przejmuje żywego klienta przed startem.
+- `[reject]` E18: `warn` portu poza listą w `HostSessionRaceTests`. Ten test pilnuje hostów sesji, a nazwy wpisów portu sprawdza `MoonlightProgramPortTests`.
+
+**Weryfikacja (ALDER, 2026-12-28, pod mutexem `Local\MediaStation.Gate`).** Logi stoją w `%TEMP%\mediastation-briefs\`.
+
+Przebieg 1, `7a80a22f` z niezacommitowanymi poprawkami:
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `npm run contracts`, `npm run typecheck`, `npm run build:shell` | 0 | `3.8-review-contracts-1.log`, `3.8-review-typecheck-1.log`, `3.8-review-build-shell-1.log` |
+| `npm test` | 0 | `3.8-review-test-web-1.log`, 2902 testy |
+| `npm run test:edge` | 0 | `3.8-review-test-edge-1.log`, 180 testów |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-review-build-1.log` |
+| `dotnet test --filter "Category!=Desktop"` | 2 | `3.8-review-test-dotnet-1.log`, 1 czerwony z 8268 |
+
+- Czerwony: `MoonlightProgramPortTests.An_entry_of_Apps_names_the_program(installLocation: "C:", …)`. Nowy przypadek miał złe oczekiwanie: `Path.Combine("C:", …)` daje pełną ścieżkę `C:\Moonlight.exe`. Przypadek ma teraz ścieżkę względną do dysku (`C:Test`). Kod produkcyjny bez zmiany.
+
+Przebieg 2, commit `eb5eab38` (po przebiegu 1 zmienił się tylko ten test, więc bez powtórki `web/`):
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-review-build-2.log` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3.8-review-test-dotnet-2.log`, 8268 testów, 0 czerwonych |
+| `git diff --stat 5fb45cbb…` dla plików zakazanych | 0 | pusty wynik |
+
+- Poza mutexem biegła jedna kompilacja `dotnet build -p:SkipWebBuild=true`, kod 0.
+- Pełna bramka nie biegła: dowodzi jej bramka scalenia.
+- Punkty live biletu: `not-applicable`, powód `live checks off`.
