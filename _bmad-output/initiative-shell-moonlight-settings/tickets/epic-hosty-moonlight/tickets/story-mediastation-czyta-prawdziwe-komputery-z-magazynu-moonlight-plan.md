@@ -3,14 +3,14 @@ title: 'MediaStation czyta prawdziwe komputery z magazynu Moonlight'
 type: feature
 ticket: '10'
 created: '2026-12-28'
-status: in-progress
+status: in-review
 baseline_revision: 'a75f5e711a141bee17cf28f4cc238d8ec9f0f647'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,16 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      AD-29 does not describe the built behaviour of the store reader and the catalog: the backup read,
+      the missing-array rule, the 5 s store limit, the set-aside file name and the one-bad-computer rule.
+    evidence: |-
+      The reader and the catalog of ticket 3.10 implement these rules, and the plan marks only two existing
+      AD-29 rows as built. The brief sends a change of architecture to the Ticket Lead under Open.
+    location: >-
+      _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29)
+    severity: low
 ---
 
 <intent-contract>
@@ -108,20 +117,20 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- dodaj do `StoreRead` znak `HasList` (domyślnie `true`); `false` znaczy: korzeń jest, tablicy komputerów nie ma. Popraw komentarz portu -- katalog rozróżnia E2 i E3.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightStoreReader.cs` (nowy) -- czytnik według wierszy R, U, E i S oraz Design Notes. Konstruktor bierze korzeń rejestru (`RegistryKey`), `ILog` i `TimeProvider` dla pauz -- jedyne miejsce, które zna format.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- wołaj czytnik z limitem 5 s na `_time` (T1, T2). Dla `Ok` bez `HasList` i z niepustą pamięcią daj `Unreadable`/`UnknownFormat` (E3) -- DW-618 i INV-4.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` -- ponawiaj odczyt zablokowanego pliku w `Load`; w `Save` najpierw odłóż plik z innym `schemaVersion` (M1, M2) -- DW-617.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- podaj `new MoonlightStoreReader(Registry.CurrentUser, log, time)` w miejsce `reader: null` i popraw komentarz. Zmień tylko te linie -- start produkcji; plik zmienia też 3.7.
-- [ ] `tests/fixtures/moonlight/store/hosts.json` (nowy) i `tests/fixtures/moonlight/README.md` -- opis korzenia, `hosts\1` i sześciu gier: nazwa, typ i sztuczna wartość każdej wartości z raportu. Certyfikaty i klucz to znaczniki, które test zamienia na dane z czasu biegu -- E03-REQ-05.
-- [ ] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link nowego czytnika.
-- [ ] `tests/MediaStation.App.Tests/MoonlightStoreReaderTests.cs` (nowy) -- wiersze R1–R11, U1–U5, E1, E2, S1, S2 na prywatnym hivie. Test „tylko odczyt”: ACL daje tylko prawo odczytu, czytnik daje `Ok`, a zawartość klucza jest ta sama przed odczytem i po nim. Test prywatności logu i `ToString()`. Test fixture: tylko dozwolone sztuczne wartości, brak bloków PEM.
-- [ ] `tests/MediaStation.App.Tests/MoonlightStoreCatalogTests.cs` (nowy) -- prawdziwy czytnik, `MoonlightCatalog` i komputer z loopbacku: komputer i gry w `MoonlightStoreRead`, potem odpowiedź z `source: https`. W pliku pamięci i w logu nie ma certyfikatu ani klucza. Wiersz E3.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` -- wiersze M1, M2 (także nieudane odłożenie), T1 i T2.
-- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- nowy tekst konstruktora z czytnikiem.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz tylko znacznik `[zbudowane, ticket 3.10, <data> (auto)]` w AD-29: wiersz „komputery” w „Źródła” i „Kolejność” (porównanie `certificate` i `key`). Nie zmieniaj reguł -- wymaga tego bilet.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-617 i DW-618 z polem `resolution`.
-- [ ] Ten plan, `## Implementation Notes` -- porównaj raz fixture z raportem (nazwy i typy) i zapisz wynik. Testy nie czytają raportu.
+- [x] `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- dodaj do `StoreRead` znak `HasList` (domyślnie `true`); `false` znaczy: korzeń jest, tablicy komputerów nie ma. Popraw komentarz portu -- katalog rozróżnia E2 i E3.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightStoreReader.cs` (nowy) -- czytnik według wierszy R, U, E i S oraz Design Notes. Konstruktor bierze korzeń rejestru (`RegistryKey`), `ILog` i `TimeProvider` dla pauz -- jedyne miejsce, które zna format.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- wołaj czytnik z limitem 5 s na `_time` (T1, T2). Dla `Ok` bez `HasList` i z niepustą pamięcią daj `Unreadable`/`UnknownFormat` (E3) -- DW-618 i INV-4.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` -- ponawiaj odczyt zablokowanego pliku w `Load`; w `Save` najpierw odłóż plik z innym `schemaVersion` (M1, M2) -- DW-617.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- podaj `new MoonlightStoreReader(Registry.CurrentUser, log, time)` w miejsce `reader: null` i popraw komentarz. Zmień tylko te linie -- start produkcji; plik zmienia też 3.7.
+- [x] `tests/fixtures/moonlight/store/hosts.json` (nowy) i `tests/fixtures/moonlight/README.md` -- opis korzenia, `hosts\1` i sześciu gier: nazwa, typ i sztuczna wartość każdej wartości z raportu. Certyfikaty i klucz to znaczniki, które test zamienia na dane z czasu biegu -- E03-REQ-05.
+- [x] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link nowego czytnika.
+- [x] `tests/MediaStation.App.Tests/MoonlightStoreReaderTests.cs` (nowy) -- wiersze R1–R11, U1–U5, E1, E2, S1, S2 na prywatnym hivie. Test „tylko odczyt”: ACL daje tylko prawo odczytu, czytnik daje `Ok`, a zawartość klucza jest ta sama przed odczytem i po nim. Test prywatności logu i `ToString()`. Test fixture: tylko dozwolone sztuczne wartości, brak bloków PEM.
+- [x] `tests/MediaStation.App.Tests/MoonlightStoreCatalogTests.cs` (nowy) -- prawdziwy czytnik, `MoonlightCatalog` i komputer z loopbacku: komputer i gry w `MoonlightStoreRead`, potem odpowiedź z `source: https`. W pliku pamięci i w logu nie ma certyfikatu ani klucza. Wiersz E3.
+- [x] `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` -- wiersze M1, M2 (także nieudane odłożenie), T1 i T2.
+- [x] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- nowy tekst konstruktora z czytnikiem.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz tylko znacznik `[zbudowane, ticket 3.10, <data> (auto)]` w AD-29: wiersz „komputery” w „Źródła” i „Kolejność” (porównanie `certificate` i `key`). Nie zmieniaj reguł -- wymaga tego bilet.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-617 i DW-618 z polem `resolution`.
+- [x] Ten plan, `## Implementation Notes` -- porównaj raz fixture z raportem (nazwy i typy) i zapisz wynik. Testy nie czytają raportu.
 
 **Acceptance Criteria:**
 - E03-REQ-19: WHEN magazyn ma kształt z raportu, the system shall podać Orchestratorowi komputer i jego sześć gier przez port katalogu, bez pytania do sieci.
@@ -138,9 +147,51 @@ deferred: []
 
 ## Implementation Notes
 
+Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28.
+
+- **Fixture a raport.** Jedno porównanie (PowerShell, poza testami): 66 wpisów raportu i 66 wpisów fixture według kształtu (`hosts\#`, `apps\#`), nazwa i typ. Różnic nie ma. `certificate` i `key` leżą w korzeniu jako `String`, a czytnik daje z nich czysty PEM, który przyjmuje `TransientClientKey.Create`.
+- **Port (auto).** Czytnik przyjmuje port tylko jako `DWord` albo brak wartości. Inny typ to nieznany kształt. `DWord` ujemny albo ponad 65535 to adres pominięty.
+- **Kopia (auto).** Gdy jest `hostsbackup` bez licznika większego od 0 i nie ma `hosts`, wynik to `Unreadable`/`UnknownFormat`.
+- **Limit 5 s a test z 3.3.** `A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http` miał limit pytania w tej samej chwili co nowy limit czytnika. Pytanie zaczyna się teraz 500 ms przed odczytem magazynu. Sens testu i jego asercje zostają.
+- **Testy praw.** Hive z pliku odmawia zmiany praw jednego klucza (sprawdzone na ALDER: `UnauthorizedAccessException`). Dwa testy (U4 i „tylko odczyt”) używają więc klucza `HKCU\Software\MediaStation.Tests\<guid>`, jak `MoonlightProgramPortTests`. Żaden test nie dotyka klucza Moonlight.
+- **`CompositionRoot`.** Czytnik ma zmienną `moonlightStore` i pełną nazwę `Microsoft.Win32.Registry.CurrentUser`, bez nowego `using`.
+- **Pliki.** Nowe: `MoonlightStoreReader.cs`, `MoonlightStoreFixture.cs`, `MoonlightStoreReaderTests.cs`, `MoonlightStoreCatalogTests.cs`, `tests/fixtures/moonlight/store/hosts.json`. Zmienione: pliki z `## Tasks & Acceptance` i `MoonlightHttpsCatalogTests.cs`.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 28 findings — high 0, medium 2, low 21, false 5, maybe-false 0
+- findings:
+  - `low` `reject` Blind: blokada pliku pamięci dłuższa niż 3 próby, a potem `Save` nadpisuje dobrą pamięć — M1 każe ponowić 3 razy co 100 ms i ostrzec jak dziś; przypadek rzadki, naprawa wymaga nowego stanu.
+  - `low` `reject` Blind: luki plików odłożonych (nadpisanie starszego `schema-<n>`, brak logu, brak odczytu, błąd zapisu po przeniesieniu) — nowszy plik zastępuje starszy; przypadek rzadki, naprawa dodaje złożoność.
+  - `false` `reject` Blind: nieznane kodowania Qt (`@Invalid`, `@Variant`) przechodzą jako tekst — Moonlight zapisuje te pola jako `QString` albo `QByteArray`; Qt nie pisze dla nich tych form, a pusta tablica to `@ByteArray()`.
+  - `low` `reject` Blind: przyczyna `ReadFailed` i `UnknownFormat` nie ma logu — Core loguje `moonlightStoreUnreadable {reason}`; naprawa to więcej niż prosta poprawka.
+  - `low` `reject` Blind: odrzucona lista gier nie ma logu — R9 każe dać pustą listę przy magazynie `Ok`; naprawa wymaga licznika przez `GamesOf`.
+  - `low` `reject` Blind: zawieszony czytnik zostawia wątek przy każdym odczycie, a log spóźnionego wyniku ginie — zawieszony rejestr jest bardzo rzadki; Design Notes przyjmują taki wątek.
+  - `low` `reject` Blind: zmieniony test HTTPS nie pokrywa już kolejności z produkcji — oba wyniki zachowują wartość z HTTP; ściga się tylko powód w logu.
+  - `low` `patch` Blind: asercje wycieku mogą nie znaleźć linii PEM ze znakiem `+` (JSON `\u002B`) — poprawione: asercje szukają też formy z `\u002B`.
+  - `low` `reject` Blind: stany trwałe (brak klucza, nowy Moonlight) są ponawiane — Design Notes tak każą; najwyżej 400 ms na wątku w tle.
+  - `low` `reject` Blind: reguła brakującej tablicy zostawia stare kafelki po resecie Moonlight — wiersz E3 macierzy tego wymaga.
+  - `low` `defer` Blind: AD-29 nie opisuje nowych zachowań czytnika i katalogu — brief każe podać zmianę architektury pod `Open`; plan nie zmienia reguł AD-29.
+  - `low` `reject` Blind: ostrzeżenie o pominiętym adresie powtarza się przy każdym odczycie — ostrzeżenie nie ma adresu i nie psuje niczego.
+  - `medium` `patch` Blind: testy zapisu w trakcie nie mają głównych stanów (brak klucza `hosts`, kopia o rozmiarze 0) — poprawione razem z luką o kopii: S1 to teoria (usunięte `hosts`, usunięte `hosts\size`), nowy `A_backup_of_size_0_leaves_the_array`.
+  - `low` `reject` Blind: klucze testów zostawiają ślad `HKCU\Software\MediaStation.Tests` — wzorzec z repozytorium; klucze są tymczasowe.
+  - `low` `reject` Edge-case: blokada dłuższa niż próby prowadzi do nadpisania — jak pierwszy wiersz.
+  - `low` `reject` Edge-case: istniejący plik odłożony tej samej wersji ginie — jak drugi wiersz.
+  - `low` `reject` Edge-case: liczba zawieszonych wątków nie ma granicy — jak szósty wiersz.
+  - `medium` `patch` Verification gap: nie ma testu kopii o rozmiarze 0 obok pełnego `hosts` — poprawione: `A_backup_of_size_0_leaves_the_array`.
+  - `low` `patch` Verification gap: nie ma testu, że plik bieżącej wersji zostaje pod swoją nazwą — poprawione: `A_memory_file_of_this_schema_version_stays_under_its_name`.
+  - `low` `patch` Verification gap: nie ma testu z istniejącym plikiem odłożonym — poprawione: test M2 zapisuje wcześniej plik odłożony.
+  - `low` `reject` Intent: punkt OKR-2 na żywo nie ma próby — live checks off (AD-21); sprawdzi go odbiór na UM760.
+  - `low` `reject` Intent: U4 i testy tylko do odczytu używają klucza testowego w HKCU, nie `SetupHive` — prywatny hive odmawia praw na klucz (sprawdzone na ALDER); żaden test nie dotyka klucza Moonlight.
+  - `low` `reject` Intent: R9 jest szerszy (brak albo inna wartość `hidden` czyści gry) — Design Notes: `hidden` to `true` albo `false`; Qt zapisuje `bool` właśnie tak.
+  - `false` `reject` Intent: ponowienia są szersze (każdy nieczytelny wynik poza `AccessDenied`) — Design Notes wymieniają `UnknownFormat`, `ReadFailed` i brak tablicy.
+  - `false` `reject` Intent: test E3 nie sprawdza logu `moonlightStoreUnreadable` — to zachowanie Core, które pokrywają istniejące `OrchestratorLoopTests`.
+  - `false` `reject` Intent: nic nie pokazuje, że katalog trzyma znane gry (R8) — pokazuje to istniejący `A_list_of_the_store_takes_the_known_covers_and_an_empty_one_keeps_the_games`.
+  - `false` `reject` Intent: „nigdy pusta lista `Ok`” trzyma katalog, a nie czytnik — tak ma być: `HasList` rozdziela E2 i E3 w katalogu.
+  - `low` `reject` Intent: granica DW-617 (plik dalej zablokowany, potem nadpisany) — jak pierwszy wiersz.
 
 ## Design Notes
 
@@ -166,6 +217,13 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 **Commands:**
 - `dotnet test --filter "Category!=Desktop"` -- expected: kod 0; zielone `MoonlightStoreReaderTests`, `MoonlightStoreCatalogTests`, `MoonlightCatalogTests`, `MoonlightCatalogGamesTests`, `MoonlightHttpsCatalogTests`, `MoonlightProgramPortTests`, `MoonlightProgramTests`, `MoonlightPrivacyTests`, `OrchestratorMoonlightTests`, `CompositionRootStartupOrderTests` i `CiWorkflowTests`.
 - `git diff --name-only <baza> HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- expected: pusty wynik.
+
+**Wyniki etapu dev** (ALDER, 2026-12-28; `%TEMP%\mediastation-briefs\`):
+
+- `dotnet build tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj -p:SkipWebBuild=true` i to samo dla `MediaStation.Core.Tests` -- kod 0, na drzewie przed commitem `dd3cedf8`.
+- `dotnet test --project <App.Tests> -p:SkipWebBuild=true --filter "FullyQualifiedName~Moonlight"` i Core z `~Moonlight|~CompositionRoot|~CiWorkflow` (`3.10-dev-targeted.log`, przed commitem) -- App kod 2, Core kod 0 (846/846). Czerwone w App: `With_only_the_right_to_read_the_store_is_read_and_stays_as_it_was` (błąd listy praw w teście) i dwa razy `A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http` (Implementation Notes, „Limit 5 s”). Po poprawce testów ten sam przebieg App: kod 0 (190/190).
+- `dotnet test --filter "Category!=Desktop"` -- kod 0, 9094/9094, 0 pominiętych, commit `dd3cedf86076d6e24d3b4a5c195a0f769fc531c7` (`3.10-dev-test-1.log`).
+- `git diff --name-only 34e5d716 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, pusty wynik, commit `dd3cedf8`.
 
 **Live (not-applicable: live checks off):**
 - Start MediaStation na UM760: komputery z Moonlight stoją na zakładce Game, a ekran komputera pokazuje jego gry. Best-effort, przy odbiorze epiki.
