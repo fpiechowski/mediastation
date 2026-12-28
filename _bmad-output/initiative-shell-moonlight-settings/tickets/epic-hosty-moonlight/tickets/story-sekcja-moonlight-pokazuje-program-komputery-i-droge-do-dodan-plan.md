@@ -342,10 +342,43 @@ Etap planu nie uruchomił żadnego testu ani budowania. Etap dev zapisuje cały 
 - `tools/run-gates.ps1 -Ref 3.8` w tle, limit co najmniej 90 min, bez `NO_COLOR` -- expected: ostatnia linia `GATE PASS`.
 
 **Live (not-applicable: live checks off):**
-- Na UM760 sprawdź, że sekcja pokazuje „Znaleziony” i wersję zainstalowanego Moonlight.
-- Na UM760 otwórz „Dodaj komputer”, wybierz „Otwórz Moonlight”, sparuj komputer i naciśnij Home. Podstrona ma wrócić, a komputer ma być na liście (po 3.10).
-- Na UM760 otwórz stronę Moonlight z sekcji, użyj myszy i naciśnij Home.
-- Na UM760 wskaż Moonlight z innego folderu i otwórz jego okno.
+- `not-applicable`, powód `live checks off`: na UM760 sprawdź, że sekcja pokazuje „Znaleziony” i wersję zainstalowanego Moonlight.
+- `not-applicable`, powód `live checks off`: na UM760 otwórz „Dodaj komputer”, wybierz „Otwórz Moonlight”, sparuj komputer i naciśnij Home. Podstrona ma wrócić, a komputer ma być na liście (po 3.10).
+- `not-applicable`, powód `live checks off`: na UM760 otwórz stronę Moonlight z sekcji, użyj myszy i naciśnij Home.
+- `not-applicable`, powód `live checks off`: na UM760 wskaż Moonlight z innego folderu i otwórz jego okno.
+
+**Zapis przebiegów (etap dev, ALDER).** Logi stoją w `%TEMP%\mediastation-briefs\`. Komendy testów biegły pod mutexem `Local\MediaStation.Gate`.
+
+Przebieg 1, 2026-12-27, commit `68b7797a` z niezacommitowaną zmianą:
+
+| Komenda | Kod | Log |
+| --- | --- | --- |
+| `npm run contracts` | 0 | `3.8-dev-contracts.log` |
+| `npm run typecheck` | 2 | `3.8-dev-typecheck.log`: `moonlightSection.ts` i `MoonlightSection.tsx` różniły się tylko wielkością liter |
+| `dotnet test --filter "Category!=Desktop"` | 2 | `3.8-dev-test-1.log`: 12 czerwonych z 8235 |
+| `npm test` | 1 | `3.8-dev-test-2.log`: 11 czerwonych z 2887 |
+
+- Czerwone w logu 1 (`MediaStation.Core.Tests`): `BrowserHostTests.Without_own_websites_the_netflix_session_is_the_one_from_before_ticket_2_1` (dwa przypadki); `CompositionRootStartupOrderTests.Only_the_shell_bridge_reads_the_loop_lazily`, `.The_availability_port_is_built_from_the_search_of_the_hosts_and_wired_to_the_router`, `.The_native_host_gets_the_real_sources_of_its_adoption`, `.The_orchestrator_comes_from_the_host_selection_factory_and_moonlight_gets_its_production_host`; `ConfigLoaderDefaultsTests.A_new_installation_writes_only_the_choices_and_their_copy_after_the_readiness`; `CoreMessageContractTests.Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`; `HostSessionRaceTests.The_warn_entries_of_the_hosts_keep_their_names_and_the_two_start_failures_stay_apart`; `MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path`; `OrchestratorSettingsTests.No_setting_change_ends_a_process_or_changes_a_window`; `ShellMessageGateTests.Bad_intents_of_the_screen_of_a_computer_are_rejected("refreshHosts", "{}")`.
+- Czerwone w logu 2: 3 testy `moonlightSection.test.tsx` (`draws only the way to Moonlight…`, `draws the program with its version…`, `says that it checks…`) i 8 testów `settingsNav.test.ts` (grupy `the general section and the text field` i `the language and the start with Windows`), bo przejście listy sekcji trafiało w Moonlight.
+
+Przebieg 2, 2026-12-28 00:56, commit `68b7797a` z niezacommitowaną zmianą: `contracts` 0, `typecheck` 0, `build:shell` 0, `npm test` 0 (`3.8-dev-test-3.log`, 2887), `test:edge` 1 (`3.8-dev-test-4.log`), `dotnet build` 0, `dotnet test` 0 (`3.8-dev-test-5.log`, 8239).
+
+- Czerwony w logu 4: `shell-settings.edge.test.ts > a left click opens the list of the languages, takes a language and switches the start with Windows (E01-REQ-11)`. Test klikał drugą sekcję, a „Ogólne” jest teraz trzecia.
+
+Poza mutexem 2026-12-28 01:18 biegł jeden wąski `npx vitest run` trzech plików web (77 testów, 1 s, kod 0).
+
+Przebieg 3 po poprawkach z review, 2026-12-28 02:21, commit `06b053bd`:
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `npm run contracts`, `npm run typecheck`, `npm run build:shell` | 0 | |
+| `npm test` | 0 | `3.8-dev-test-6.log`, 2901 testów |
+| `npm run test:edge` | 0 | `3.8-dev-test-7.log`, 180 testów |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-dev-build.log`, ostrzeżenia tylko w plikach, których bilet nie zmienia |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3.8-dev-test-8.log`, 8252 testy |
+| `git diff --stat 5fb45cbb…` dla plików zakazanych | 0 | pusty wynik |
+
+Zrzuty w `artifacts/l3-moonlight-section/` sprawdzone wzrokowo w `pl` i `en`: bez uciętego tekstu. `npm ci` nie biegł, bo `node_modules` już były.
 
 ## Auto Run Result
 
