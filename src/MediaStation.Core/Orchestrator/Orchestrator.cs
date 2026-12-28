@@ -528,8 +528,17 @@ public sealed partial class Orchestrator
 
                 // A reason belongs to Unavailable only; the code that enters that state sets it after the state.
                 UnavailableReason = null;
+
+                // The same for the failed stop: the Stopping deadline sets it after it enters Failed.
+                StopFailed = false;
             }
         } = AppLifecycleState.NotRunning;
+
+        /// <summary>
+        /// <see cref="AppLifecycleState.Failed"/> by the <c>Stopping</c> deadline of a <c>native</c> or <c>moonlight</c> app (ticket 2.12): the program may still
+        /// run, and its host reports the real end. <see cref="OnProcessExited"/> then gives <c>NotRunning</c>, and a missing program file changes nothing.
+        /// </summary>
+        public bool StopFailed { get; set; }
 
         /// <summary>Why the app is <see cref="AppLifecycleState.Unavailable"/> (AD-31), or <c>null</c> for a type without a host and in every other state.</summary>
         public UnavailableReason? UnavailableReason { get; set; }

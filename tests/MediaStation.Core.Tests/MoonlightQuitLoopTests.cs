@@ -187,7 +187,7 @@ public class MoonlightQuitLoopTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void A_client_left_without_its_window_is_ended_before_a_short_stopping_deadline(bool survivesTheKill)
+    public void A_client_left_without_its_window_gets_an_answer_before_a_short_stopping_deadline(bool survivesTheKill)
     {
         using var fixture = new Fixture(stoppingTimeout: 2);
         fixture.Rig.QuitRootExitsAfter = null;
@@ -200,19 +200,64 @@ public class MoonlightQuitLoopTests
         fixture.Loop.Post(new CloseApp(AppId));
         fixture.WaitForState(AppLifecycleState.Stopping);
         fixture.WaitLog("moonlightQuit");
-        fixture.Rig.Time.StepUntil(
-            () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
-            deadline,
-            () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+        if (survivesTheKill)
+        {
+            // Ticket 2.12: the host fails the stop before the deadline, and the deadline gives Failed: the client still runs.
+            // The answers are the one of the start, then the one of the stop.
+            fixture.Rig.Time.StepUntil(
+                () => fixture.Rig.Posted.Count(m => m is CommandCompleted or CommandFailed) >= 2,
+                deadline,
+                () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
 
-        Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
-        Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
-        Assert.Equal("quit", Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+            Assert.Contains(fixture.Rig.Posted, m => m is CommandFailed);
+            Assert.DoesNotContain(fixture.Rig.Posted, m => m is ProcessExited);
+            Assert.Equal("quit", Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "appStopFailed").Data!["stage"]);
+            fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.Failed);
+        }
+        else
+        {
+            fixture.Rig.Time.StepUntil(
+                () => fixture.State is AppLifecycleState.NotRunning or AppLifecycleState.Failed,
+                deadline,
+                () => $"log: {string.Join(", ", fixture.Rig.Log.Messages())}.");
+
+            Assert.Equal(AppLifecycleState.NotRunning, fixture.State);
+            Assert.Equal("ProcessExited", fixture.Transition("stopping", "notRunning")!.Data!["cause"]);
+            Assert.Equal("quit", Assert.Single(fixture.Rig.Log.Entries, e => e.Msg == "appStopped").Data!["stage"]);
+        }
+
         Assert.Equal(1, process.KillCalls);
     }
 
+    /// <summary>Ticket 2.12 (BUG-03, BUG-08): the client survives the stop of a hide: the tile stays with <c>appCloseFailed</c>.</summary>
+    [Fact]
+    public void A_hide_of_a_client_that_cannot_be_closed_keeps_the_tile()
+    {
+        using var fixture = new Fixture();
+        fixture.Rig.QuitRootExitsAfter = null;
+        fixture.Rig.IgnoreClose = true;
+        var process = fixture.ToBackground();
+        process.IgnoreKill = true;
+
+        fixture.Loop.Post(new ChangeSetting("c1", new SetTileHidden(AppId, true)));
+        fixture.WaitForState(AppLifecycleState.Stopping);
+        fixture.WaitLog("moonlightQuit");
+        fixture.AdvanceUntil(() => fixture.Rig.Posted.Count(m => m is CommandCompleted or CommandFailed) >= 2);
+
+        Assert.IsType<CommandFailed>(fixture.Rig.Posted.Last(m => m is CommandCompleted or CommandFailed));
+        Assert.DoesNotContain(fixture.Rig.Posted, m => m is ProcessExited);
+        Assert.Equal(1, process.KillCalls);
+
+        fixture.AdvanceUntil(() => !fixture.Results.IsEmpty);
+        var result = Assert.Single(fixture.Results);
+        Assert.Equal(("c1", false, SettingErrorCode.AppCloseFailed), (result.ChangeId, result.Ok, result.ErrorCode!.Value));
+        Assert.Equal("Moonlight", result.Args!["name"]);
+        fixture.WaitForState(AppLifecycleState.Failed);
+        Assert.Empty(fixture.Writes);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IDisposable, IPreferencesPort
     {
         private readonly ConcurrentQueue<ShellSnapshot> _published = new();
         private readonly ConcurrentQueue<int> _unmutes = new();
@@ -235,14 +280,23 @@ public class MoonlightQuitLoopTests
                 new SilentKeyInjection(),
                 _timers,
                 new LogOskPort(Rig.Log),
-                Rig.Log, autostart: new SilentAutostartPort());
-            _loop = new OrchestratorLoop(new CoreOrchestrator(config, Rig.Time), router.Dispatch, _published.Enqueue, _ => { }, Rig.Log);
+                Rig.Log, autostart: new SilentAutostartPort(), preferences: this);
+            _loop = new OrchestratorLoop(
+                new CoreOrchestrator(config, Rig.Time), router.Dispatch, _published.Enqueue, _ => { }, Rig.Log, publishSettingResult: Results.Enqueue);
             Rig.Forward = message => _loop?.Post(message);
             _loop.Start();
             WaitFor(() => !_published.IsEmpty, "the startup snapshot");
         }
 
         public MoonlightHostTests.Rig Rig { get; }
+
+        /// <summary>The answers to the settings screens, in order.</summary>
+        public ConcurrentQueue<SettingResult> Results { get; } = new();
+
+        /// <summary>The writes of the preferences that the Orchestrator asked for, in order.</summary>
+        public ConcurrentQueue<ApplyPreferenceChange> Writes { get; } = new();
+
+        public void Apply(ApplyPreferenceChange command) => Writes.Enqueue(command);
 
         public OrchestratorLoop Loop => _loop!;
 

@@ -6573,7 +6573,8 @@ severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-NEW-2.12-5 i DW-609.
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6967,5 +6968,63 @@ location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
 reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Czas `selftests` w szacunku to dolna granica (limit zatrzymał ten krok), więc biegów może być mniej. Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33. Druga droga: szerszy filtr ścieżek w `ci.yml`. Zmiana tylko w `.agents/**`, `_bmad/**`, `AGENTS.md` albo `skills-lock.json` uruchamia dziś pełny bieg; najpierw trzeba sprawdzić, czy żaden self-test nie czyta tych plików.
+owner: backlog
+status: open
+
+### DW-NEW-2.12-1: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: `StopCoreAsync` wyjmuje sesję z mapy przed stopem, a po nieudanym stopie oddaje ją dopiero na końcu. Drugi `StopApp` w tym czasie nie widzi sesji i wysyła `ProcessExited` oraz `CommandCompleted`, więc usunięcie albo ukrycie kafelka się uda, choć program może działać. Orchestrator wysyła taki stop dopiero po terminie `Stopping`, więc trzeba do tego stopu dłuższego niż termin (krótki `stoppingTimeout`, DW-614). Układ jest starszy niż 2.12. Wniosek jest z kodu; nikt tego nie uruchomił. Naprawa: pamiętać trwający stop aplikacji i odpowiadać drugiemu jego wynikiem. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał dwa układy z tej samej przyczyny. Stop, który przyjdzie, gdy start zamyka poprzedni proces (`RegisterForStartAsync`), bierze nową sesję bez procesu i zgłasza koniec. Gdy w czasie nieudanego stopu nowy start zarejestruje swoją sesję, `Retain` zapomina stary proces bez wpisu w logu.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-NEW-2.12-2: po restarcie MediaStation program z prawami administratora może nie zostać przejęty
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`Open`), `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: pamięć o programie, który przeżył stop, ginie po restarcie MediaStation. Gdy przejęcie (2.11) nie znajdzie albo nie otworzy takiego programu, usunięcie kafelka się uda, choć program działa. Niezależny przegląd 2.12 (2026-12-28 (auto), ran on ALDER) sprawdził proces, który daje tylko odczyt stanu: WMI (`ProcessCommandLines.All`) nie podaje jego ścieżki ani linii poleceń, więc przejęcie go pomija. Tak samo wyglądają `ctfmon` i `uihost`. Próba z prawdziwym programem administratora na UM760: uruchom go ręcznie jako administrator, uruchom MediaStation od nowa i usuń jego kafelek.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-NEW-2.12-3: nikt nie sprawdził na żywo stopu programu z prawami administratora
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `WaitOrReadExitAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-NEW-2.12-2). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-NEW-2.12-5).
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-NEW-2.12-4: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `ExitCode`, `WaitOrReadExitAsync`, `KillTree`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: gdy Windows odmawia pełnych praw, .NET nie trzyma uchwytu i przy każdym odczycie otwiera proces po numerze PID. Są trzy skutki. Gdy Windows użyje numeru ponownie między dwoma odczytami (250 ms), host nie zobaczy końca, a następny stop może trafić w obcy proces. Kodu wyjścia nie da się odczytać (`null`, sprawdzone na ALDER), więc zwykłe zamknięcie takiego programu na pierwszym planie daje `Failed`, zgodnie z AD-10. Na .NET 11.0.1 `Process.HasExited` daje `true` przy odmowie odczytu, a na .NET 10 rzuca wyjątek, więc po zmianie wersji nieznany stan znów byłby końcem. Naprawa: otworzyć raz uchwyt z `PROCESS_QUERY_LIMITED_INFORMATION` i `SYNCHRONIZE`, trzymać go do końca sesji, na nim czekać i z niego czytać kod.
+owner: backlog
+status: open
+
+### DW-NEW-2.12-5: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`, `RegisterForStartAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-NEW-2.12-2). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-NEW-2.12-6: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
+origin: bramka niezależnego przeglądu 2.12 na `40071be8`, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-window`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
 owner: backlog
 status: open

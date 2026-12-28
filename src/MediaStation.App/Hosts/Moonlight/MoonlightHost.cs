@@ -42,6 +42,10 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// For <see cref="ErrorCode.WindowNotFound"/> the cause is posted first and the client's log is read after it, so a slow log cannot lose against the
 /// deadline; the entry carries <c>diagnosticsMs</c> (DW-304, DW-305).
 /// <para>
+/// A client that survives a stop is kept: the stop fails, <see cref="ProcessExited"/> waits for the real end, and a start that cannot close it fails with
+/// the reason <c>previousStillRuns</c> and runs no second client (ticket 2.12).
+/// </para>
+/// <para>
 /// App mode (backlog-30, AD-5, AD-10, AD-11, AD-15): an entry with no <c>host</c> and no <c>app</c> runs <c>Moonlight.exe</c> with no arguments, and the user picks the
 /// host and the app in Moonlight. The window is the SDL stream window, else the Qt main window (<see cref="MoonlightCli.PickAppWindow"/>); a start succeeds on the
 /// Qt window, and a start without any window fails with <c>failedStage: noWindow</c>. An observer reports a change of that window as a new
@@ -368,7 +372,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             // The session is registered before the process starts, so a Stop from the gap is not lost; a second start of the same app
             // first closes the previous session instead of orphaning it.
             var session = new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode };
-            await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false);
+            if (!await RegisterForStartAsync(app.Id, session, received).ConfigureAwait(false))
+            {
+                FailWith(command, "previousStillRuns");
+                return;
+            }
 
             var info = new ProcessStartInfo(exe) { UseShellExecute = false };
             foreach (var arg in launch.Args)

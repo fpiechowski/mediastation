@@ -344,6 +344,25 @@ public partial class NativeAppHostTests
         Assert.Single(rig.Posted.OfType<ProcessExited>());
     }
 
+    /// <summary>Ticket 2.12 (BUG-06): a second start of a program of the Store that cannot be closed activates nothing.</summary>
+    [Fact]
+    public async Task A_start_whose_previous_program_of_the_store_survives_the_close_activates_nothing()
+    {
+        var rig = new Rig(Contoso) { IgnoreClose = true };
+        var process = Activates(rig, windows => windows.Add(Frame(), Aumid));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+        process.IgnoreKill = true;
+
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Any(m => m is CommandCompleted { CmdId: 2 } or CommandFailed { CmdId: 2 }));
+
+        Assert.Contains(new CommandFailed(2, ErrorCode.Unexpected), rig.Posted);
+        Assert.Equal([Aumid], rig.Activations);
+        Assert.Equal("previousStillRuns", Assert.Single(rig.Log.Entries, e => e.Msg == "nativeStartFailed").Data!["reason"]);
+        Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
+    }
+
     [Fact]
     public async Task A_stop_during_the_activation_ends_the_program_that_the_start_ran()
     {
