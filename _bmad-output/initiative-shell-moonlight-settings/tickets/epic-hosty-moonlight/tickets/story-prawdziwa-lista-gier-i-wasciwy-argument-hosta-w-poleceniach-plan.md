@@ -3,7 +3,7 @@ title: 'Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta'
 type: feature
 ticket: '11'
 created: '2026-12-28'
-status: built
+status: done
 baseline_revision: '2b14c43d56e8f1521146db5c5a5f00e3951d28c5'
 route: full
 route_source: pinned
