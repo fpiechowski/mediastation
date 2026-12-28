@@ -21,21 +21,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-3.7-1: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie.
+      DW-671: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie.
     evidence: |-
       `OnEndGame` porównuje grę z odczytem sprzed najwyżej 20 s; `quit` nie niesie gry, więc może skończyć inną grę niż ta z dialogu.
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs (OnEndGame)
     severity: medium
   - summary: >-
-      DW-NEW-3.7-2: odmowa prośby o grę nie ma tekstu na ekranie komputera.
+      DW-672: odmowa prośby o grę nie ma tekstu na ekranie komputera.
     evidence: |-
       `unknownGame` i `busy` nic nie pokazują; UX nie ma tekstu dla tych odmów.
     location: >-
       web/shell/src/focus.ts (applyGameResult)
     severity: low
   - summary: >-
-      DW-NEW-3.7-3: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry.
+      DW-673: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry.
     evidence: |-
       `CloseSecondClient` zamyka sesję, zanim okno strumienia się liczy, więc `RememberOwnGame` nic nie zapisuje. Kod jest z 3.12.
     location: >-
@@ -363,7 +363,7 @@ Sesja dev #2 na **ALDER** (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28
 
 **Proces `Moonlight.exe quit` nie jest klientem.** `ClientsOf` z 3.12 pomija linie `quit`, `list` i `pair`. `AdoptionRoots` i `AppModeAdoptionRoots` ich nie biorą. Proces `quit` z 3.7 nie jest sesją w `ProcessAppHost`. `MoonlightHost.cs` i `ProcessAppHost.cs` scaliły się poprawnie. Testy: `MoonlightHostTests.A_start_during_the_quit_of_an_end_leaves_the_quit_process` i `OrchestratorMoonlightClientTests.End_and_start_new_closes_the_program_tile_after_quit_and_starts_only_after_its_end`.
 
-**`deferred-work.md`.** Wpisy z mastera są bez zmian. Gałąź zamyka DW-307 i dodaje `DW-NEW-3.7-1`, `DW-NEW-3.7-2` i `DW-NEW-3.7-3`.
+**`deferred-work.md`.** Wpisy z mastera są bez zmian. Gałąź zamyka DW-307 i dodaje `DW-671`, `DW-672` i `DW-673`.
 
 **Przegląd scalenia** skillem `bmad-review` na `git show --remerge-diff 72d17ee1`: Adversarial (A, 10 uwag) i Edge-Case Hunter (E, 2 uwagi).
 
@@ -376,7 +376,7 @@ Sesja dev #2 na **ALDER** (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28
 | A5 | `reject` | Core nie wie, z którym komputerem łączy się kafelek (tryb aplikacji, `native`, dawny wpis z nazwą). Koniec takiego klienta idzie zwykłą drogą aplikacji. Scalenie tego nie zmienia. |
 | A6 | `reject` | `CloseClients` ponawia `StopApp` klienta, który nie skończył się w terminie. Porażka wymaga procesu, którego nie da się zabić dwa razy. |
 | A7 | `reject` | Jest już w 3.7. Home anuluje start, a `quit` biegnie do końca. Komputer dalej zgłasza grę. |
-| A8 | `defer` (low) | DW-NEW-3.7-3. Kod jest z 3.12. |
+| A8 | `defer` (low) | DW-673. Kod jest z 3.12. |
 | A9 | `reject` | Tak mówi wiersz „Druga prośba” macierzy (E03-REQ-16): `busy`. |
 
 **Skutek poprawki A1.** Kafelek, który czeka na koniec gry, nie ma osobnego stanu na ekranie. Może czekać do 30 s na `quit`, a potem na odczyt komputera. Nowsza decyzja użytkownika anuluje start, jak w 3.12.
@@ -411,7 +411,7 @@ Razem 26 uwag: 11 `patch`, 6 `defer`, 9 `reject`. A15 ma dwie części, obie `re
 
 **Strażnik `_namedConflict`.** Miał wadę: gdy żaden `conflict` nie nazwał gry na tym komputerze, `launchGame` z `replaceRunning` od razu wysyłał `quit`. Zgoda nigdy też nie wygasała. Obecny Shell tą drogą nie idzie, więc użytkownik nie mógł tego wywołać, ale Core nie pilnował reguły sam. Teraz `quit` po `replaceRunning` wychodzi tylko dla gry, którą nazwał ostatni `conflict` tego komputera, a zgoda liczy się dla jednej prośby.
 
-**Drogi do `quit` przed potwierdzeniem.** `QuitGame` tworzy tylko `StartEnding`. Wywołują go `OnEndGame` (Intent z potwierdzonego dialogu) i `OnStartAnswer` (za strażnikiem). Innej drogi sesji nie ma. Zostaje jedno ryzyko: DW-NEW-3.7-1.
+**Drogi do `quit` przed potwierdzeniem.** `QuitGame` tworzy tylko `StartEnding`. Wywołują go `OnEndGame` (Intent z potwierdzonego dialogu) i `OnStartAnswer` (za strażnikiem). Innej drogi sesji nie ma. Zostaje jedno ryzyko: DW-671.
 
 | Uwaga | Decyzja | Opis i powód |
 | --- | --- | --- |
@@ -422,8 +422,8 @@ Razem 26 uwag: 11 `patch`, 6 `defer`, 9 `reject`. A15 ma dwie części, obie `re
 | E5 | `patch` (low) | `conflict` nad komunikatem ginął bez dialogu. Poprawka: dialog otwiera się przy każdej treści ekranu. Nowy test w `computerNav.test.ts`. |
 | A14 | `patch` (low) | Starszy błąd Moonlight zasłaniał linię o nieudanym „Rozłącz”. Poprawka: „Rozłącz” zapamiętuje ostatni błąd jak start gry. Nowy test w `computerNav.test.ts`. |
 | V1 | `patch` (low) | Brak testu udanego zakończenia przy `unknown`, gdy klient skończył się w czasie `quit`. Test `A_successful_end_after_the_client_ended_forgets_the_game_on_a_computer_that_cannot_say`. |
-| A3, E1, V3 | `defer` (medium) | „Zakończ grę” sprawdza grę bez świeżego odczytu: DW-NEW-3.7-1. Odczyt przed `quit` zmienia AD-30, więc decyduje Architekt. |
-| A9, A11, E6 | `defer` (low) | Odmowa bez tekstu: DW-NEW-3.7-2. Potrzebna decyzja UX. |
+| A3, E1, V3 | `defer` (medium) | „Zakończ grę” sprawdza grę bez świeżego odczytu: DW-671. Odczyt przed `quit` zmienia AD-30, więc decyduje Architekt. |
+| A9, A11, E6 | `defer` (low) | Odmowa bez tekstu: DW-672. Potrzebna decyzja UX. |
 | A4 | `reject` | `gameId` w `endGame` jest opcjonalne w kontrakcie architektury, a Shell zawsze je wysyła. |
 | A6 | `reject` | Back nie anuluje zamiany: tak mówią Design Notes. Anuluje Home. |
 | A7 | `reject` | `quit` sesji idzie tylko do `MoonlightHost`, który odpowiada z `finally` i ma termin 30 s; bez hosta wychodzi `CommandFailed`. Nie znaleziono drogi bez odpowiedzi. |

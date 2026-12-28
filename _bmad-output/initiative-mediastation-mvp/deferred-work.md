@@ -7156,7 +7156,7 @@ reason: E03-REQ-05 mówi, że log nie zapisuje nazw komputerów ani adresów, a 
 owner: backlog
 status: open
 
-### DW-NEW-3.7-1: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie
+### DW-671: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie
 origin: niezależny przegląd 3.7 (VG3, A3, E1), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs` (`OnEndGame`, `KnownGameOf`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
@@ -7166,7 +7166,7 @@ reason: AD-30 i plan 3.7 opisują drogę `quit`, a potem odczyt. Odczyt przed `q
 owner: backlog
 status: open
 
-### DW-NEW-3.7-2: odmowa prośby o grę nie ma tekstu na ekranie komputera
+### DW-672: odmowa prośby o grę nie ma tekstu na ekranie komputera
 origin: niezależny przegląd 3.7 (A9, A11, E6), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/shell/src/focus.ts` (`applyGameResult`), `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` (`OnLaunchGame`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
@@ -7176,7 +7176,7 @@ reason: UX nie ma tekstu dla tych odmów. Naprawa wymaga decyzji UX: linia pod n
 owner: backlog
 status: open
 
-### DW-NEW-3.7-3: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry
+### DW-673: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry
 origin: przegląd scalenia `master` w 3.7 (soczewka Adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs` (`CloseSecondClient`, `DisconnectClient`), `Orchestrator.MoonlightSession.cs` (`OnAdoptSession`, `RememberOwnGame`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
