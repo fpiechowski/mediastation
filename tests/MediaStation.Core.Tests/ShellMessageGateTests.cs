@@ -188,6 +188,25 @@ public class ShellMessageGateTests
         Assert.Equal(new OpenLink(ShellLink.MoonlightDownload), link.Intent);
     }
 
+    [Fact]
+    public void A_launch_of_a_game_is_accepted_with_a_game_and_without_it()
+    {
+        var game = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("launchGame", "{\"requestId\":\"g1\",\"hostId\":\"host-a\",\"gameId\":2}"), Origin));
+        var back = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("launchGame", "{\"requestId\":\"g2\",\"hostId\":\"host-a\"}"), Origin));
+
+        Assert.Equal(new LaunchGame("g1", "host-a", 2), game.Intent);
+        Assert.Equal(new LaunchGame("g2", "host-a"), back.Intent);
+    }
+
+    [Theory]
+    [InlineData("{\"requestId\":\"\",\"hostId\":\"host-a\",\"gameId\":2}")]
+    [InlineData("{\"requestId\":\"g1\",\"hostId\":\"\",\"gameId\":2}")]
+    [InlineData("{\"requestId\":\"g1\",\"gameId\":2}")]
+    public void A_launch_of_a_game_without_its_ids_is_rejected(string payload)
+    {
+        Assert.Equal("launchGame", Rejected(Message("launchGame", payload)).Type);
+    }
+
     [Theory]
     [InlineData("openLink", "{\"link\":\"https://kino.example\"}")]
     [InlineData("refreshHosts", "{\"hostId\":\"\"}")]

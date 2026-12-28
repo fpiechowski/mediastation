@@ -30,8 +30,11 @@ public sealed record ShellGame(int GameId, string Title, ImageRef? Cover)
     public override string ToString() => $"ShellGame {{ GameId = {GameId}, TitleLength = {Title.Length} }}";
 }
 
-/// <summary>A computer as its screen shows it. <see cref="Games"/> are in the order of the catalog, without the hidden ones.</summary>
-public sealed record ShellComputer(string HostId, string Name, ComputerState State, ComputerListState ListState, IReadOnlyList<ShellGame> Games)
+/// <summary>
+/// A computer as its screen shows it. <see cref="Games"/> are in the order of the catalog, without the hidden ones. <see cref="Running"/> is the game that
+/// runs on it, or <c>null</c>.
+/// </summary>
+public sealed record ShellComputer(string HostId, string Name, ComputerState State, ComputerListState ListState, IReadOnlyList<ShellGame> Games, RunningGameInfo? Running = null)
 {
     // The games compare one by one, so a message with the same content is not sent again.
     public bool Equals(ShellComputer? other) =>
@@ -40,6 +43,7 @@ public sealed record ShellComputer(string HostId, string Name, ComputerState Sta
         && Name == other.Name
         && State == other.State
         && ListState == other.ListState
+        && Running == other.Running
         && Games.SequenceEqual(other.Games);
 
     public override int GetHashCode() => HashCode.Combine(HostId, Name, State, ListState, Games.Count);
@@ -65,7 +69,8 @@ public sealed record ShellOpenFailure(long Seq, OpenFailureReason Reason);
 /// The content of the screen of a computer and of the Moonlight section, envelope type <c>moonlight</c> (AD-26, AD-29): the whole state with its own
 /// <see cref="Rev"/>, so the newest wins. <see cref="MoonlightAppId"/> is the entry of the registry that opens the whole Moonlight application, and
 /// <see cref="LinkAppId"/> the entry that opens the website of Moonlight, or <c>null</c> when there is none. <see cref="Refreshing"/> says that "Refresh the
-/// list" runs. <see cref="Program"/> is <c>null</c> while the search for Moonlight has no answer.
+/// list" runs. <see cref="Program"/> is <c>null</c> while the search for Moonlight has no answer. <see cref="StartingGame"/> is the game that is about to start,
+/// <see cref="Session"/> the live session of a game and <see cref="LastOutcome"/> how the last one ended (AD-30).
 /// </summary>
 public sealed record ShellMoonlight(
     long Rev,
@@ -74,7 +79,10 @@ public sealed record ShellMoonlight(
     IReadOnlyList<ShellComputer> Computers,
     bool Refreshing,
     ShellMoonlightProgram? Program,
-    ShellOpenFailure? OpenFailure)
+    ShellOpenFailure? OpenFailure,
+    StartingGame? StartingGame = null,
+    GameSessionInfo? Session = null,
+    LastGameOutcome? LastOutcome = null)
 {
     public override string ToString() =>
         $"ShellMoonlight {{ Rev = {Rev}, MoonlightAppId = {MoonlightAppId}, Computers = {Computers.Count}, Refreshing = {Refreshing}, Program = {Program}, OpenFailure = {OpenFailure} }}";

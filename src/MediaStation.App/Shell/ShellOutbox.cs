@@ -30,6 +30,12 @@ public abstract record ShellDelivery
     /// <summary>A <c>settingResult</c> that came before <c>ready</c>: it is not kept (AD-26).</summary>
     public sealed record DroppedSettingResult(SettingResult Result) : ShellDelivery;
 
+    /// <summary>One <c>gameResult</c> to send, after the <c>moonlight</c> of the same step (AD-30).</summary>
+    public sealed record GameResultDelivery(GameResult Result) : ShellDelivery;
+
+    /// <summary>A <c>gameResult</c> that came before <c>ready</c>: it is not kept (AD-26).</summary>
+    public sealed record DroppedGameResult(GameResult Result) : ShellDelivery;
+
     /// <summary>One message of a text field to send (AD-27).</summary>
     public sealed record TextDelivery(TextFieldMessage Message) : ShellDelivery;
 
@@ -68,6 +74,7 @@ public sealed class ShellOutbox
     private readonly Func<long> _nowMs;
     private readonly Queue<Action> _actions = new();
     private readonly Queue<SettingResult> _results = new();
+    private readonly Queue<GameResult> _gameResults = new();
     private readonly Queue<TextFieldMessage> _texts = new();
     private ShellSettings? _settings;
     private bool _settingsPending;
@@ -77,7 +84,7 @@ public sealed class ShellOutbox
     private ShellMoonlight? _moonlight;
     private bool _moonlightPending;
 
-    // One flag for the settings, the program list, the results, the text messages and the Actions: at most one planned Drain for them.
+    // One flag for the settings, the program list, the setting and game results, the text messages and the Actions: at most one planned Drain for them.
     private bool _flushScheduled;
     private bool _ready;
 
@@ -212,6 +219,18 @@ public sealed class ShellOutbox
         }
     }
 
+    /// <summary>Adds one <c>gameResult</c>; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishGameResult(GameResult result)
+    {
+        ArgumentNullException.ThrowIfNull(result);
+
+        lock (_gate)
+        {
+            _gameResults.Enqueue(result);
+            return ScheduleLocked();
+        }
+    }
+
     /// <summary>Adds one message of a text field, FIFO; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
     public bool PublishText(TextFieldMessage message)
     {
@@ -263,7 +282,7 @@ public sealed class ShellOutbox
         }
     }
 
-    /// <summary>Takes all that waits: the snapshot, the settings, the computers of Moonlight, the program list, the setting results, the text messages and then the Actions, each in the order of publication (AD-26).</summary>
+    /// <summary>Takes all that waits: the snapshot, the settings, the computers of Moonlight, the program list, the setting results, the game results, the text messages and then the Actions, each in the order of publication (AD-26).</summary>
     public IReadOnlyList<ShellDelivery> Drain()
     {
         // Kolejność jest istotna: Orchestrator publikuje snapshot kroku przed jego Action, więc Actions zabrane
@@ -275,6 +294,7 @@ public sealed class ShellOutbox
         Action[] actions;
         SettingResult[] results;
         TextFieldMessage[] texts;
+        GameResult[] gameResults;
         bool ready;
         ShellSettings? settings = null;
         ShellLearning? learning = null;
@@ -287,6 +307,8 @@ public sealed class ShellOutbox
             _actions.Clear();
             results = [.. _results];
             _results.Clear();
+            gameResults = [.. _gameResults];
+            _gameResults.Clear();
             texts = [.. _texts];
             _texts.Clear();
             programs = _programs;
@@ -346,6 +368,11 @@ public sealed class ShellOutbox
         foreach (var result in results)
         {
             deliveries.Add(ready ? new ShellDelivery.SettingResultDelivery(result) : new ShellDelivery.DroppedSettingResult(result));
+        }
+
+        foreach (var result in gameResults)
+        {
+            deliveries.Add(ready ? new ShellDelivery.GameResultDelivery(result) : new ShellDelivery.DroppedGameResult(result));
         }
 
         foreach (var text in texts)

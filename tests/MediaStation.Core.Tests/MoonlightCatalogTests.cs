@@ -406,6 +406,25 @@ public sealed class MoonlightCatalogTests : IDisposable
         Assert.Equal(TimeSpan.FromSeconds(2), MoonlightCatalog.AskTimeout);
     }
 
+    // AD-30: Core waits 2 s for the state before the start of a game, so the port gives its answer before that.
+    [Fact]
+    public void The_question_before_a_start_ends_after_1800_milliseconds()
+    {
+        var silent = new FakeMoonlightHost { Silent = true };
+        _owned.Add(silent);
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(OrchestratorTestSupport.T0);
+        var memory = new CatalogMemory(CatalogMemory.CurrentSchemaVersion, true, [new RememberedComputer(Uuid1, "TEST-PC-1", true, false, false, [new("127.0.0.1", silent.Port)], [])]);
+        var catalog = new MoonlightCatalog(_reader, Memory, memory, _posted.Add, _log, new FakeMoonlightHttps(), time);
+        _owned.Add(catalog);
+
+        catalog.Ask(new AskMoonlightComputers(1, [MoonlightComputer.HostIdOf(Uuid1)], BeforeStart: true));
+        Assert.True(SpinWait.SpinUntil(() => silent.Connections > 0, Patience));
+        time.Advance(MoonlightCatalog.BeforeStartTimeout);
+
+        Assert.False(Next<MoonlightComputerRead>().Answered);
+        Assert.Equal(TimeSpan.FromMilliseconds(1800), MoonlightCatalog.BeforeStartTimeout);
+    }
+
     [Fact]
     public void The_port_has_only_read_operations()
     {

@@ -67,8 +67,8 @@ public sealed partial class Orchestrator
 
     private OrchestratorResult OnOpenTextField(OpenTextField intent)
     {
-        // The entry of the website of Moonlight is no tile, so it has no name and no address to change.
-        var tile = intent.AppId is { } appId && _appsById.TryGetValue(appId, out var found) && found != _link ? found : null;
+        // The entry of the website of Moonlight and the game session are no tiles, so they have no name and no address to change.
+        var tile = intent.AppId is { } appId && _appsById.TryGetValue(appId, out var found) && found != _link && found != _session ? found : null;
         var reason = _configErrors.Count > 0 ? "configError"
             : _mode != InputMode.Shell || _osk is not null ? "notOnShell"
             : intent.AppId is { } removing && IsRemoving(removing) ? "removingTile"

@@ -73,6 +73,24 @@ public class ShellOutboxTests
     }
 
     [Fact]
+    public void A_game_result_goes_once_after_the_computers_and_is_dropped_before_ready()
+    {
+        var result = new GameResult("g1", GameAction.Launch, true, null, null);
+        var waiting = new ShellOutbox(Snap(0), () => 100);
+        waiting.PublishGameResult(result);
+        Assert.Equal([new ShellDelivery.DroppedGameResult(result)], waiting.Drain());
+
+        var outbox = Ready(() => 100);
+        var moonlight = new ShellMoonlight(1, null, null, [], false, null, null);
+
+        outbox.PublishGameResult(result);
+        outbox.PublishMoonlight(moonlight);
+
+        Assert.Equal([new ShellDelivery.MoonlightDelivery(moonlight), new ShellDelivery.GameResultDelivery(result)], outbox.Drain());
+        Assert.Empty(outbox.Drain());
+    }
+
+    [Fact]
     public void Publish_asks_for_one_flush_until_drained()
     {
         var outbox = Ready(() => 0);

@@ -52,6 +52,21 @@ public static class AppRegistry
         return new WebsiteApp(id, AppCategory.Game, "Moonlight", MoonlightProgramRules.DownloadUrl);
     }
 
+    /// <summary>The internal entry of the game session (AD-30). Its id is free in <paramref name="registry"/>, as in <see cref="WithMoonlightApp"/>.</summary>
+    public static MoonlightApp SessionEntry(IReadOnlyList<AppEntry> registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+
+        var taken = new HashSet<string>(registry.Select(static app => app.Id), StringComparer.Ordinal);
+        var id = BuiltInConfig.MoonlightSessionId;
+        for (var i = 2; taken.Contains(id); i++)
+        {
+            id = $"{BuiltInConfig.MoonlightSessionId}-{i}";
+        }
+
+        return BuiltInConfig.SessionTile(id);
+    }
+
     /// <summary>
     /// Appends <paramref name="ownApps"/> after the entries of <paramref name="apps"/>. An own tile whose id
     /// <c>apps.json</c> already takes is left out, and its id is in <c>Skipped</c>. When no tile is added, the registry

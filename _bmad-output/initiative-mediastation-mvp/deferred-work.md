@@ -7126,3 +7126,13 @@ evidence: self-test bramki biegnie w `dotnet-test` tylko w pwsh 7. W 5.1 `Proces
 reason: regresja tylko w 5.1 nie da czerwieni w bramce. Naprawa: uruchomić te cztery przypadki także z dzieckiem 5.1, tak jak robi to przypadek `no-host`.
 owner: backlog
 status: open
+
+### DW-NEW-3.6-1: test zamiany okien Moonlight przekracza limit 30 s w pełnej bramce
+origin: pierwsza bramka merge 3.6, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/MoonlightAppModeLoopTests.cs` (`A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden`)
+source_spec: `DW-466`
+severity: low
+evidence: w bramce `Timed out waiting for the second window fact` po 30,07 s; reszta bramki zielona (`DOTNET passed=8934 failed=1`). Sama klasa testów na tym samym kodzie (HEAD 8eb04151): 5 razy z rzędu 3/3, każdy przebieg około 1,4 s, exit 0. Bramkę puszczono drugi raz.
+reason: DW-466 jest zamknięty (strażnik 30 s), a test nadal potrafi przekroczyć limit pod obciążeniem. Ticket 3.6 zmienia `MoonlightHost` i `OrchestratorLoop`, więc rzadki wyścig z tych zmian nie jest wykluczony; przy następnej czerwieni tego testu najpierw sprawdzić wyścig.
+owner: backlog
+status: open

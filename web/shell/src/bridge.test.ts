@@ -565,7 +565,7 @@ describe('learning (AD-28)', () => {
     const stub = stubWebview();
     const onLearning = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
+    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
     return { ...stub, onLearning, send: (payload: unknown) => stub.emit({ v: 1, type: 'learning', payload }) };
   };
 
@@ -685,5 +685,72 @@ describe('the computers of Moonlight and their games (AD-29)', () => {
     emit({ v: 1, type: 'action', payload: { ...home, fromAppId: 5 } });
 
     expect(onAction).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('the game session (AD-30)', () => {
+  const computer = { hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [], running: { gameId: 2, title: null } };
+  const payload = {
+    rev: 1, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers: [computer],
+    startingGame: { hostId: 'host-1', gameId: 2 },
+    session: { hostId: 'host-1', gameId: 2, title: 'TEST-GAME-2', background: true, gameEnded: false },
+    lastOutcome: { hostId: 'host-1', gameId: 2, outcome: 'startFailed', otherGameTitle: null },
+  };
+  const result = { requestId: 'g1', action: 'launch', ok: false, errorCode: null, conflict: { gameId: 2, title: 'TEST-GAME-2' } };
+
+  const connect = () => {
+    const { emit, postMessage } = stubWebview();
+    const onMoonlight = vi.fn();
+    const onGameResult = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, undefined, undefined, undefined, undefined, onMoonlight, onGameResult);
+    return { emit, postMessage, onMoonlight, onGameResult, warn };
+  };
+
+  it('takes a message with a session, a game that starts and an outcome, and with all of them null', () => {
+    const { emit, onMoonlight } = connect();
+
+    emit({ v: 1, type: 'moonlight', payload });
+    emit({ v: 1, type: 'moonlight', payload: { ...payload, rev: 2, startingGame: null, session: null, lastOutcome: null, computers: [{ ...computer, running: null }] } });
+
+    expect(onMoonlight).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['a session without its background', { session: { ...payload.session, background: undefined } }],
+    ['an unknown outcome', { lastOutcome: { ...payload.lastOutcome, outcome: 'crashed' } }],
+    ['a game that starts without a host', { startingGame: { gameId: 2 } }],
+    ['a running game without a number', { computers: [{ ...computer, running: { title: 'TEST-GAME-2' } }] }],
+  ])('drops a message with %s and logs no name', (_, part) => {
+    const { emit, onMoonlight, warn } = connect();
+
+    emit({ v: 1, type: 'moonlight', payload: { ...payload, ...part } });
+
+    expect(onMoonlight).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
+
+  it('passes a good gameResult and rejects a bad one without its title', () => {
+    const { emit, onGameResult, warn } = connect();
+
+    emit({ v: 1, type: 'gameResult', payload: result });
+    emit({ v: 1, type: 'gameResult', payload: { ...result, ok: true, conflict: null } });
+    emit({ v: 1, type: 'gameResult', payload: { ...result, errorCode: 'other' } });
+    emit({ v: 1, type: 'gameResult', payload: { ...result, requestId: 1 } });
+
+    expect(onGameResult).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls).toEqual([['bridge: invalid gameResult'], ['bridge: invalid gameResult']]);
+  });
+
+  it('sends launchGame with a game, and without it for the return to the live session', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'launchGame', requestId: 'g1', hostId: 'host-1', gameId: 2 });
+    sendFocusIntent({ type: 'launchGame', requestId: 'g2', hostId: 'host-1', gameId: null });
+
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['launchGame', { requestId: 'g1', hostId: 'host-1', gameId: 2 }],
+      ['launchGame', { requestId: 'g2', hostId: 'host-1' }],
+    ]);
   });
 });

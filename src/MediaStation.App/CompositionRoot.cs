@@ -464,6 +464,7 @@ public static class CompositionRoot
             bridge.PublishText,
             bridge.PublishPrograms,
             bridge.PublishMoonlight,
+            bridge.PublishGameResult,
             bridge.PublishLearning);
         postsTo = loop;
 

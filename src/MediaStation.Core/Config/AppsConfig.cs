@@ -81,7 +81,17 @@ public sealed record MoonlightApp(
 {
     /// <summary>Tryb aplikacji (AD-11): oba pola <c>host</c> i <c>app</c> są nieobecne. Nie jest polem pliku.</summary>
     [JsonIgnore]
-    public bool IsAppMode => Host is null && App is null;
+    public bool IsAppMode => !IsSession && Host is null && App is null;
+
+    /// <summary>
+    /// The one internal entry of the game session (AD-30): its <see cref="Host"/> and <see cref="App"/> are the target of the running session, and they are
+    /// <c>null</c> before the first one. No file sets it.
+    /// </summary>
+    [JsonIgnore]
+    public bool IsSession { get; init; }
+
+    // The App of an entry can be the title of a game, which is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"MoonlightApp {{ Id = {Id}, IsSession = {IsSession} }}";
 
     /// <summary>Polityka Back (AD-8): <c>home</c> albo <c>key:&lt;nazwa&gt;</c>.</summary>
     public string Back { get; init; } = "key:Escape";

@@ -615,6 +615,7 @@ public class CoreMessageContractTests
 
         Assert.Equal("""{"v":1,"type":"commandFailed","payload":{"cmdId":9,"errorCode":"updateApplyRejected"}}""", json);
     }
+
     [Fact]
     public void Clear_stale_audio_mutes_command_envelope_serializes_exactly_and_round_trips()
     {
@@ -848,7 +849,7 @@ public class CoreMessageContractTests
     {
         var names = MessageTypes.All.Select(MessageTypes.NameOf).ToArray();
 
-        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "configRecovery", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "startLearning", "decideLearning", "setInputMap", "rawButtonObserved", "refreshHosts", "openMoonlight", "openLink", "findMoonlightProgram", "inspectMoonlightProgram", "useMoonlightProgram", "moonlightProgramRead", "moonlightProgramInspected", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "readMoonlightGames", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "repairConfig", "requestRestart", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "moonlightGamesRead", "displayStateChanged", "appWindowAttached", "processExited", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
+        Assert.Equal(["action", "launchApp", "closeApp", "restartApp", "installUpdate", "configRecovery", "changeSetting", "openTextField", "commitText", "cancelText", "textTyped", "requestPrograms", "viewChanged", "startLearning", "decideLearning", "setInputMap", "rawButtonObserved", "refreshHosts", "openMoonlight", "openLink", "launchGame", "findMoonlightProgram", "inspectMoonlightProgram", "useMoonlightProgram", "moonlightProgramRead", "moonlightProgramInspected", "readPrograms", "programsRead", "setInputRouting", "setManagedWindows", "sendKey", "setAppRegistry", "startApp", "stopApp", "probeExisting", "renewSession", "sendPageAction", "sendPageBack", "navigateBack", "sendPagePause", "sendPagePrepareClose", "sendPageOsk", "showOsk", "hideOsk", "setOskTarget", "sendOskAction", "focusOskDone", "setLanguage", "readAutostart", "setAutostart", "checkAvailability", "readMoonlightStore", "askMoonlightComputers", "readMoonlightGames", "activateWindow", "minimizeWindow", "showShell", "reportForeground", "muteProcessTree", "unmuteProcessTree", "forgetProcessTree", "clearStaleAudioMutes", "applyUpdate", "checkForUpdate", "downloadUpdate", "applyPreferenceChange", "repairConfig", "requestRestart", "scheduleTimer", "cancelTimer", "commandCompleted", "commandFailed", "orchestratorStarted", "systemResumed", "applyVersionRequested", "updateAvailable", "updateStaged", "readinessReported", "preferencesChanged", "autostartRead", "clockFormatChanged", "availabilityRead", "moonlightStoreRead", "moonlightComputerRead", "moonlightGamesRead", "displayStateChanged", "appWindowAttached", "processExited", "streamWindowLost", "cdpLost", "pageVersionRejected", "pageBackAnswered", "pagePauseAnswered", "pagePauseDropped", "pageCloseReady", "pagePrepareCloseDropped", "pageSessionReady", "pageHelloAccepted", "pagePlaybackReported", "pageTextFocusReported", "pageScreenReported", "pageMediaReported", "browserVersionConfirmed", "pageActionAnswered", "timerElapsed", "foregroundChanged", "oskCloseRequested"], names);
         Assert.Equal(names.Length, names.Distinct(StringComparer.Ordinal).Count());
         Assert.DoesNotContain(Envelope.SnapshotType, names);
         Assert.DoesNotContain(Envelope.ReadyType, names);
@@ -1458,7 +1459,7 @@ public class CoreMessageContractTests
             false, new ShellMoonlightProgram(MoonlightProgramState.Outdated, "6.1.0"), new ShellOpenFailure(3, OpenFailureReason.MoonlightMissing));
 
         Assert.Equal(
-            """{"v":1,"type":"moonlight","payload":{"rev":2,"moonlightAppId":"moonlight","linkAppId":"moonlight-link","computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"listDenied","games":[{"gameId":7,"title":"TEST-GAME-7","cover":{"host":"images","file":"a.png"}},{"gameId":8,"title":"","cover":null}]}],"refreshing":false,"program":{"state":"outdated","version":"6.1.0"},"openFailure":{"seq":3,"reason":"moonlightMissing"}}}""",
+            """{"v":1,"type":"moonlight","payload":{"rev":2,"moonlightAppId":"moonlight","linkAppId":"moonlight-link","computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"listDenied","games":[{"gameId":7,"title":"TEST-GAME-7","cover":{"host":"images","file":"a.png"}},{"gameId":8,"title":"","cover":null}],"running":null}],"refreshing":false,"program":{"state":"outdated","version":"6.1.0"},"openFailure":{"seq":3,"reason":"moonlightMissing"},"startingGame":null,"session":null,"lastOutcome":null}}""",
             ContractJson.Serialize(Envelope.Moonlight(moonlight)));
         Assert.Equal("""{"v":1,"type":"refreshHosts","payload":{"hostId":"host-a"}}""", ContractJson.SerializeEnvelope<Intent>(new RefreshHosts("host-a")));
         Assert.Equal("""{"v":1,"type":"openMoonlight","payload":{}}""", ContractJson.SerializeEnvelope<Intent>(new OpenMoonlight()));
@@ -1498,6 +1499,27 @@ public class CoreMessageContractTests
             new UseMoonlightProgram(6) { Exe = Exe }.ToString(), new MoonlightProgramPreference(Exe).ToString(),
         ];
         Assert.All(texts, text => Assert.DoesNotContain("Test", text, StringComparison.Ordinal));
+    }
+
+    // Ticket 3.6: a game from the screen of a computer and its session (AD-26, AD-30).
+    [Fact]
+    public void The_messages_of_a_game_have_their_envelopes_with_explicit_nulls()
+    {
+        var moonlight = new ShellMoonlight(5, "moonlight", null,
+            [new ShellComputer("host-a", "TEST-PC-1", ComputerState.On, ComputerListState.Ready, [], new RunningGameInfo(7, null))], false, null, null,
+            new StartingGame("host-a", 8), new GameSessionInfo("host-a", 7, null, true, false), new LastGameOutcome("host-a", 7, SessionOutcome.StartFailed, null));
+
+        Assert.Equal(
+            """{"v":1,"type":"moonlight","payload":{"rev":5,"moonlightAppId":"moonlight","linkAppId":null,"computers":[{"hostId":"host-a","name":"TEST-PC-1","state":"on","listState":"ready","games":[],"running":{"gameId":7,"title":null}}],"refreshing":false,"program":null,"openFailure":null,"startingGame":{"hostId":"host-a","gameId":8},"session":{"hostId":"host-a","gameId":7,"title":null,"background":true,"gameEnded":false},"lastOutcome":{"hostId":"host-a","gameId":7,"outcome":"startFailed","otherGameTitle":null}}}""",
+            ContractJson.Serialize(Envelope.Moonlight(moonlight)));
+        Assert.Equal(
+            """{"v":1,"type":"gameResult","payload":{"requestId":"g1","action":"launch","ok":true,"errorCode":null,"conflict":null}}""",
+            ContractJson.Serialize(Envelope.GameResult(new GameResult("g1", GameAction.Launch, true, null, null))));
+        Assert.Equal(
+            """{"v":1,"type":"gameResult","payload":{"requestId":"g2","action":"launch","ok":false,"errorCode":null,"conflict":{"gameId":9,"title":null}}}""",
+            ContractJson.Serialize(Envelope.GameResult(new GameResult("g2", GameAction.Launch, false, null, new GameConflict(9, null)))));
+        Assert.Equal(new LaunchGame("g3", "host-a"), ContractJson.DeserializeEnvelope<Intent>("""{"v":1,"type":"launchGame","payload":{"requestId":"g3","hostId":"host-a"}}"""));
+        Assert.Equal(new LaunchGame("g4", "host-a", 7), ContractJson.DeserializeEnvelope<Intent>("""{"v":1,"type":"launchGame","payload":{"requestId":"g4","hostId":"host-a","gameId":7}}"""));
     }
 
     // ── Schematy ──────────────────────────────────────────────────────────────
@@ -1540,11 +1562,13 @@ public class CoreMessageContractTests
                 "focus-osk-done.schema.json",
                 "foreground-changed.schema.json",
                 "forget-process-tree.schema.json",
+                "game-result.schema.json",
                 "hide-osk.schema.json",
                 "input-config.schema.json",
                 "inspect-moonlight-program.schema.json",
                 "install-update.schema.json",
                 "launch-app.schema.json",
+                "launch-game.schema.json",
                 "minimize-window.schema.json",
                 "moonlight-computer-read.schema.json",
                 "moonlight-games-read.schema.json",
@@ -1627,6 +1651,7 @@ public class CoreMessageContractTests
                 "start-app.schema.json",
                 "start-learning.schema.json",
                 "stop-app.schema.json",
+                "stream-window-lost.schema.json",
                 "system-resumed.schema.json",
                 "text-close.schema.json",
                 "text-delete.schema.json",

@@ -19,7 +19,8 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnLaunchApp(LaunchApp launch)
     {
-        if (!_appsById.TryGetValue(launch.AppId, out var app))
+        // The session is no tile: only launchGame reaches it (AD-30).
+        if (!_appsById.TryGetValue(launch.AppId, out var app) || ReferenceEquals(app, _session))
         {
             return Ignored(launch, "nieznany appId");
         }

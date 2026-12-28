@@ -74,6 +74,11 @@ public sealed class MoonlightHomeRegressionTests : IDisposable
         var now = JsonNode.Parse(ContractJson.Serialize(snapshot))!;
         OrchestratorTestSupport.RemoveEmptyComputerMembers(now);
         OrchestratorTestSupport.RemoveNullConfigRecovery(now);
+        // Ticket 3.6 gave the focus request a game, which a home without computers never names.
+        var focus = now["focusRequest"]!.AsObject();
+        Assert.True(focus.ContainsKey("gameId"));
+        Assert.Null(focus["gameId"]);
+        focus.Remove("gameId");
         Assert.True(JsonNode.DeepEquals(before, now), now.ToJsonString());
     }
 

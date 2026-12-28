@@ -6,7 +6,7 @@ import type { ShellLearning } from '../../contracts/generated/shell-learning';
 import { ComputerScreen } from './ComputerScreen';
 import { applyConfigErrorAction, applyConfigErrorClick, type ConfigErrorStep } from './configErrorNav';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
-import { applyAction, applyClick, applyMoonlight, applySnapshot, initialFocusState, shownComputer, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
+import { applyAction, applyClick, applyGameResult, applyMoonlight, applySnapshot, initialFocusState, shownComputer, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
 import { learningArrived } from './learningNav';
 import { LearningScreen } from './LearningScreen';
 import { Placeholder } from './Placeholder';
@@ -104,6 +104,7 @@ export function App() {
         },
         // No `forgetFailedImages` here: a cover without a file is asked once (AD-29).
         (moonlight) => show(applyMoonlight(focusRef.current, moonlight, appsRef.current, performance.now())),
+        (result) => show(applyGameResult(focusRef.current, result, performance.now())),
         (message: ShellLearning) => {
           const { nav, ended } = learningArrived(focusRef.current.learning, message);
           const settingsNav = focusRef.current.settings;

@@ -36,6 +36,11 @@ public static class Envelope
     /// <summary>host → UI: the computers of Moonlight and their games (AD-26, AD-29).</summary>
     public const string MoonlightType = "moonlight";
 
+    /// <summary>host → UI: the one answer to <c>launchGame</c> (AD-26).</summary>
+    public const string GameResultType = "gameResult";
+
+    public static Envelope<GameResult> GameResult(GameResult result) => new(Version, GameResultType, result);
+
     public static Envelope<ShellSnapshot> Snapshot(ShellSnapshot snapshot) => new(Version, SnapshotType, snapshot);
 
     public static Envelope<ShellLearning> Learning(ShellLearning learning) => new(Version, LearningType, learning);

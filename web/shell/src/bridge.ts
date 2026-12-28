@@ -3,7 +3,8 @@
 // state (an older `rev` is dropped), `learning` with the screen of the learning of the remote (an older `rev` is dropped, AD-28),
 // `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
 // of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26), the computers of Moonlight with their games
-// (`moonlight`, an older `rev` is dropped, AD-29) and the messages of a text field (`textOpen` …, AD-27).
+// (`moonlight`, an older `rev` is dropped, AD-29), the answer to `launchGame` (`gameResult`, AD-30) and the messages of a text field
+// (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
@@ -32,10 +33,12 @@ import type {
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
+import type { ComputerListState, MoonlightProgramState, OpenFailureReason, SessionOutcome, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
+import type { GameAction, GameErrorCode, GameResult } from '../../contracts/generated/game-result';
+import type { LaunchGame } from '../../contracts/generated/launch-game';
 import type { LearningNoteKind, LearningResult, LearningStage, ShellLearning } from '../../contracts/generated/shell-learning';
 import type { StartLearning } from '../../contracts/generated/start-learning';
 import type { DecideLearning } from '../../contracts/generated/decide-learning';
-import type { ComputerListState, MoonlightProgramState, OpenFailureReason, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { RefreshHosts } from '../../contracts/generated/refresh-hosts';
 import type { OpenLink } from '../../contracts/generated/open-link';
 import type { OpenMoonlight } from '../../contracts/generated/open-moonlight';
@@ -89,7 +92,9 @@ function isComputer(value: unknown): boolean {
   const computer = value as Record<string, unknown>;
   if (typeof computer.state !== 'string' || !Object.hasOwn(COMPUTER_STATES, computer.state)) return false;
   const game = computer.game as Record<string, unknown> | null;
-  return game === null || (typeof game === 'object' && (game.title === null || typeof game.title === 'string'));
+  if (game !== null && !(typeof game === 'object' && (game.title === null || typeof game.title === 'string'))) return false;
+  const session = computer.session as Record<string, unknown> | null | undefined;
+  return session == null || (typeof session === 'object' && isOptionalString(session.title) && typeof session.gameEnded === 'boolean');
 }
 
 function isAppSnapshot(value: unknown): boolean {
@@ -113,7 +118,7 @@ function isAppSnapshot(value: unknown): boolean {
 function isFocusRequest(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const focus = value as Record<string, unknown>;
-  return typeof focus.target === 'string' && typeof focus.seq === 'number';
+  return typeof focus.target === 'string' && typeof focus.seq === 'number' && (focus.gameId == null || typeof focus.gameId === 'number');
 }
 
 // Rekord po kluczach typu z generated, jak ACTION_KINDS: nowa faza w C# nie przejdzie typechecku, zamiast po cichu odrzucać każdy snapshot.
@@ -379,7 +384,61 @@ function isMoonlightComputer(value: unknown): boolean {
     typeof computer.listState === 'string' &&
     Object.hasOwn(LIST_STATES, computer.listState) &&
     Array.isArray(computer.games) &&
-    computer.games.every(isGame)
+    computer.games.every(isGame) &&
+    (computer.running == null || isRunningGame(computer.running))
+  );
+}
+
+const SESSION_OUTCOMES: Record<SessionOutcome, true> = { startFailed: true, disconnected: true, lost: true, ended: true };
+
+/** A host and a game in one object. */
+function isGameRef(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const ref = value as Record<string, unknown>;
+  return typeof ref.hostId === 'string' && typeof ref.gameId === 'number';
+}
+
+function isRunningGame(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const running = value as Record<string, unknown>;
+  return typeof running.gameId === 'number' && isOptionalString(running.title);
+}
+
+function isSession(value: unknown): boolean {
+  return isGameRef(value) && isOptionalString(value.title) && typeof value.background === 'boolean' && typeof value.gameEnded === 'boolean';
+}
+
+function isLastOutcome(value: unknown): boolean {
+  return (
+    isGameRef(value) &&
+    typeof value.outcome === 'string' &&
+    Object.hasOwn(SESSION_OUTCOMES, value.outcome) &&
+    isOptionalString(value.otherGameTitle)
+  );
+}
+
+const GAME_ACTIONS: Record<GameAction, true> = { launch: true };
+const GAME_ERRORS: Record<GameErrorCode, true> = {
+  computerOff: true,
+  computerUnpaired: true,
+  appCloseFailed: true,
+  cancelled: true,
+  busy: true,
+  unknownGame: true,
+  moonlightMissing: true,
+};
+
+function isGameResult(value: unknown): value is GameResult {
+  if (typeof value !== 'object' || value === null) return false;
+  const r = value as Record<string, unknown>;
+  const conflict = r.conflict as Record<string, unknown> | null | undefined;
+  return (
+    typeof r.requestId === 'string' &&
+    typeof r.action === 'string' &&
+    Object.hasOwn(GAME_ACTIONS, r.action) &&
+    typeof r.ok === 'boolean' &&
+    (r.errorCode == null || (typeof r.errorCode === 'string' && Object.hasOwn(GAME_ERRORS, r.errorCode))) &&
+    (conflict == null || (typeof conflict === 'object' && typeof conflict.gameId === 'number' && isOptionalString(conflict.title)))
   );
 }
 
@@ -410,6 +469,9 @@ function isMoonlight(value: unknown): value is ShellMoonlight {
     typeof m.refreshing === 'boolean' &&
     isMoonlightProgram(m.program) &&
     isOpenFailure(m.openFailure) &&
+    (m.startingGame == null || isGameRef(m.startingGame)) &&
+    (m.session == null || isSession(m.session)) &&
+    (m.lastOutcome == null || isLastOutcome(m.lastOutcome)) &&
     Array.isArray(m.computers) &&
     m.computers.every(isMoonlightComputer)
   );
@@ -418,6 +480,7 @@ function isMoonlight(value: unknown): value is ShellMoonlight {
 type IntentPayloads = {
   requestPrograms: RequestPrograms;
   launchApp: LaunchApp;
+  launchGame: LaunchGame;
   restartApp: RestartApp;
   closeApp: CloseApp;
   installUpdate: InstallUpdate;
@@ -461,6 +524,12 @@ export function sendFocusIntent(intent: FocusIntent): void {
     case 'openLink':
       sendIntent('openLink', { link: 'moonlightDownload' });
       break;
+    case 'launchGame': {
+      // Without `gameId` it is "Back to game" or "Back to picture" of the live session (AD-30).
+      const { requestId, hostId, gameId } = intent;
+      sendIntent('launchGame', { requestId, hostId, ...(gameId !== null && { gameId }) });
+      break;
+    }
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
       break;
@@ -494,7 +563,7 @@ export function sendFocusIntent(intent: FocusIntent): void {
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
  * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText`, the
- * program lists to `onPrograms`, the computers of Moonlight to `onMoonlight` and the screen of the learning of the remote to `onLearning`.
+ * program lists to `onPrograms`, the computers of Moonlight to `onMoonlight`, the answers to `launchGame` to `onGameResult` and the screen of the learning of the remote to `onLearning`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -505,6 +574,7 @@ export function connectBridge(
   onText: (message: TextMessage) => void = () => {},
   onPrograms: (programs: ShellPrograms) => void = () => {},
   onMoonlight: (moonlight: ShellMoonlight) => void = () => {},
+  onGameResult: (result: GameResult) => void = () => {},
   onLearning: (learning: ShellLearning) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
@@ -559,6 +629,12 @@ export function connectBridge(
         return;
       }
       onSettingResult(message.payload);
+      return;
+    }
+    if (message.type === 'gameResult') {
+      // The title of a conflict is in no log (AD-29).
+      if (!isGameResult(message.payload)) console.warn('bridge: invalid gameResult');
+      else onGameResult(message.payload);
       return;
     }
     if (message.type === 'programs') {

@@ -310,4 +310,19 @@ public class ShellSettingsBridgeTests
 
         Assert.Equal(["snapshot", "settings", "settingResult"], Types(view));
     }
+
+    [Fact]
+    public void An_answer_about_a_game_before_ready_is_logged_and_one_after_ready_is_sent()
+    {
+        var (bridge, view, log) = Bridge();
+        bridge.PublishGameResult(new GameResult("g1", GameAction.Launch, true, null, null));
+        Assert.Empty(view.Sent);
+        var dropped = Assert.Single(log.Entries, entry => entry.Msg == "shellGameResultDropped");
+        Assert.Equal("g1", dropped.Data!["requestId"]);
+
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+        bridge.PublishGameResult(new GameResult("g2", GameAction.Launch, false, GameErrorCode.ComputerOff, null));
+
+        Assert.Equal(["snapshot", "gameResult"], Types(view));
+    }
 }

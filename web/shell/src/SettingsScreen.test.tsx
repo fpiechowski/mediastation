@@ -559,4 +559,10 @@ describe('a computer of Moonlight in the settings (AD-29)', () => {
     expect(page).toContain('TEST-PC-1');
     expect(texts(page, 'setting-row__label')).toEqual(['Pokazuj na ekranie głównym', 'Zmień kolejność']);
   });
+
+  it('says before it hides the computer that the game disconnects and stays on the computer', () => {
+    const html = render(nav({ view: 'tile', row: 'host-1', dialog: { kind: 'hide', appId: 'host-1', button: 'cancel' } }), { values: withPc });
+
+    expect(texts(html, 'dialog__body')).toEqual(['Gra zostanie rozłączona i będzie działać dalej na komputerze.']);
+  });
 });

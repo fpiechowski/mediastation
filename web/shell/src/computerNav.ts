@@ -1,8 +1,9 @@
-// The computer screen (AD-29) with no DOM and no React: what it shows, where the focus stands and when OK waits. The games and the state come only
-// from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
+// The computer screen (AD-29) with no DOM and no React: what it shows, where the focus stands and when OK waits. The games, the state and the
+// session bar (`sessionBarRules.ts`, AD-30) come only from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellComputer } from '../../contracts/generated/shell-moonlight';
 import type { OpenedWindow } from './moonlightRows';
+import type { BarButton, SessionBar } from './sessionBarRules';
 
 export const COLUMNS = 6;
 /** How long OK and a click do nothing after a move of the focus that the user did not make (AD-29). */
@@ -37,11 +38,24 @@ export interface ComputerNav {
   blockedUntil: number;
   /** The window that this screen opened last. */
   opened: OpenedWindow;
-  /** The failure that was there at the OK on "Open Moonlight"; a newer one shows its line. `null` without such an OK. */
+  /** The failure that was there at the OK on "Open Moonlight" or on a game; a newer one shows its line. `null` without such an OK. */
   failedAfter: number | null;
+  /** The focused button of the session bar; `null` while the focus is in the grid or in the message. */
+  bar: BarButton | null;
+  /** The screen was entered before the state of the computer was known: the first message with it sets the start focus. */
+  entry: boolean;
+  /** The `requestId` of the game that this screen asked for last, so only its `gameResult` counts. */
+  requested: string | null;
+  /** The game whose client did not close, for the line under the name; `null` without such a failure. */
+  closeFailed: { title: string | null } | null;
 }
 
-export type ComputerIntent = { type: 'refreshHosts'; hostId: string } | { type: 'openMoonlight' } | { type: 'openLink' };
+export type ComputerIntent =
+  | { type: 'refreshHosts'; hostId: string }
+  | { type: 'openMoonlight' }
+  | { type: 'openLink' }
+  /** `gameId` `null` is the return to the window of the live session. `focus.ts` adds the `requestId`. */
+  | { type: 'launchGame'; hostId: string; gameId: number | null };
 
 export interface ComputerStep {
   nav: ComputerNav;
@@ -49,7 +63,7 @@ export interface ComputerStep {
 }
 
 /** An element of the screen that a click can hit. */
-export type ComputerTarget = { kind: 'game'; gameId: number } | { kind: 'computerButton'; button: ComputerButton };
+export type ComputerTarget = { kind: 'game'; gameId: number } | { kind: 'computerButton'; button: ComputerButton } | { kind: 'barButton'; button: BarButton };
 
 /**
  * What the screen shows for `computer`; `previous` is what it shows now, or `null` when it opens. An open grid does not turn into a message of
@@ -81,8 +95,11 @@ function atGame(nav: ComputerNav, computer: ShellComputer, gameId: number | null
   return { ...nav, gameId: computer.games[index]?.gameId ?? null, gameIndex: index };
 }
 
-/** A new screen of `computer`: the focus on the last chosen game, else on the first cover or button. */
-export function openComputer(computer: ShellComputer, lastGame: number | undefined, outdated = false): ComputerNav {
+/**
+ * A new screen of `computer`: the focus on the first button of the session bar, else on the last chosen game, else on the first cover or
+ * button. While the computer is checked the start focus comes with the first message that knows its state.
+ */
+export function openComputer(computer: ShellComputer, lastGame: number | undefined, outdated = false, bar: SessionBar | null = null): ComputerNav {
   const body = bodyOf(computer, null, outdated);
   const nav: ComputerNav = {
     hostId: computer.hostId,
@@ -93,24 +110,53 @@ export function openComputer(computer: ShellComputer, lastGame: number | undefin
     blockedUntil: 0,
     opened: null,
     failedAfter: null,
+    bar: bar?.buttons[0] ?? null,
+    entry: computer.state === 'checking',
+    requested: null,
+    closeFailed: null,
   };
   return body === 'grid' ? atGame(nav, computer, lastGame ?? null) : nav;
 }
 
+/** The focus of a button of the bar that is gone goes to the first button of the bar, or back to the body (AD-30). */
+function keepBar(nav: ComputerNav, bar: SessionBar | null, now: number): ComputerNav {
+  if (nav.bar === null || bar?.buttons.includes(nav.bar)) return nav;
+  return { ...nav, bar: bar?.buttons[0] ?? null, blockedUntil: now + BLOCK_MS };
+}
+
 /** A new `moonlight` message. A move of the focus here is not the move of the user: OK and click wait 500 ms (AD-29). */
-export function updateComputer(nav: ComputerNav, computer: ShellComputer, now: number, outdated = false): ComputerNav {
+export function updateComputer(
+  nav: ComputerNav,
+  computer: ShellComputer,
+  now: number,
+  outdated = false,
+  bar: SessionBar | null = null,
+): ComputerNav {
+  if (nav.entry && computer.state !== 'checking') {
+    const { opened, failedAfter, requested, closeFailed } = nav;
+    const start = openComputer(computer, nav.gameId ?? undefined, outdated, bar);
+    return { ...start, opened, failedAfter, requested, closeFailed, blockedUntil: now + BLOCK_MS };
+  }
   const body = bodyOf(computer, nav.body, outdated);
   const blockedUntil = now + BLOCK_MS;
   if (body !== nav.body) {
     const next: ComputerNav = { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, blockedUntil };
-    return body === 'grid' ? atGame(next, computer, null) : next;
+    return keepBar(body === 'grid' ? atGame(next, computer, null) : next, bar, now);
   }
-  if (body !== 'grid') return nav;
+  if (body !== 'grid') return keepBar(nav, bar, now);
   const found = computer.games.findIndex((game) => game.gameId === nav.gameId);
-  if (found >= 0) return found === nav.gameIndex ? nav : { ...nav, gameIndex: found };
-  // The game left the list: the cover that now stands at its place, or the last one.
+  if (found >= 0) return keepBar(found === nav.gameIndex ? nav : { ...nav, gameIndex: found }, bar, now);
+  // The game left the list: the cover that now stands at its place, or the last one. With the focus on the bar nothing moves on the screen.
   const index = Math.min(nav.gameIndex, computer.games.length - 1);
-  return { ...nav, gameId: computer.games[index]!.gameId, gameIndex: index, blockedUntil };
+  const moved = { ...nav, gameId: computer.games[index]!.gameId, gameIndex: index };
+  return keepBar(nav.bar === null ? { ...moved, blockedUntil } : moved, bar, now);
+}
+
+/** A launch found the computer off or unpaired: the grid turns into the message, with the focus on its first button (AD-30). */
+export function showState(nav: ComputerNav, computer: ShellComputer, now: number, outdated = false): ComputerNav {
+  const body = bodyOf(computer, null, outdated);
+  if (body === nav.body || body === 'grid') return nav;
+  return { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, bar: null, blockedUntil: now + BLOCK_MS };
 }
 
 /** The place after one step of an arrow. The arrows stop at the edges; Down from a full row to a shorter one goes to the last cover. */
@@ -130,35 +176,85 @@ function gridStep(index: number, count: number, kind: Action['kind']): number {
   }
 }
 
-function press(nav: ComputerNav, button: ComputerButton): ComputerStep {
+/** A button of a message. The line of a client that did not close goes, so the line of the state shows again. */
+function press(from: ComputerNav, button: ComputerButton): ComputerStep {
+  const nav: ComputerNav = { ...from, closeFailed: null };
   if (button === 'openMoonlight') return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
   if (button === 'openDownload') return { nav: { ...nav, opened: 'link', failedAfter: null }, intent: { type: 'openLink' } };
   // "Try again" is the same question: Core reads the games again (AD-29).
   return { nav: { ...nav, failedAfter: null }, intent: { type: 'refreshHosts', hostId: nav.hostId } };
 }
 
-/** An Action on the open screen; Back and Home are not here (`focus.ts`). OK and long OK on a cover do nothing (ticket 3.6 starts a game). */
-export function computerAction(nav: ComputerNav, computer: ShellComputer, action: Action, now: number): ComputerStep {
-  if (action.kind === 'ok') {
-    if (action.phase !== 'press' || nav.button === null || now < nav.blockedUntil) return { nav };
-    return press(nav, nav.button);
-  }
-  if (nav.body === 'grid') {
-    const index = gridStep(nav.gameIndex, computer.games.length, action.kind);
-    return { nav: index === nav.gameIndex ? nav : { ...nav, gameId: computer.games[index]!.gameId, gameIndex: index } };
-  }
-  if (action.kind !== 'left' && action.kind !== 'right') return { nav };
-  const buttons = BODY_BUTTONS[nav.body];
-  const next = buttons[buttons.indexOf(nav.button!) + (action.kind === 'left' ? -1 : 1)];
-  return { nav: next === undefined ? nav : { ...nav, button: next } };
+/** A game starts, or the window of the live session comes back. The line of an earlier failure goes. */
+function launch(nav: ComputerNav, gameId: number | null): ComputerStep {
+  return { nav: { ...nav, closeFailed: null, failedAfter: null }, intent: { type: 'launchGame', hostId: nav.hostId, gameId } };
 }
 
-/** A click: the focus goes to the element and then OK. An element that the body does not have gets nothing. */
-export function computerClick(nav: ComputerNav, computer: ShellComputer, target: ComputerTarget, now: number): ComputerStep {
-  if (now < nav.blockedUntil) return { nav };
+function pressBar(nav: ComputerNav, bar: SessionBar, button: BarButton): ComputerStep {
+  if (button === 'openMoonlight') return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
+  return launch(nav, bar.gameId);
+}
+
+/** An arrow with the focus on the bar: Left and Right between its buttons, Down to the grid or the message. */
+function barStep(nav: ComputerNav, buttons: readonly BarButton[], kind: Action['kind']): ComputerNav {
+  if (kind === 'down') return nav.body === 'grid' || nav.button !== null ? { ...nav, bar: null } : nav;
+  if (kind !== 'left' && kind !== 'right') return nav;
+  const next = buttons[buttons.indexOf(nav.bar!) + (kind === 'left' ? -1 : 1)];
+  return next === undefined ? nav : { ...nav, bar: next };
+}
+
+/**
+ * An Action on the open screen; Back and Home are not here (`focus.ts`). OK on a cover starts the game, long OK does nothing. Up from the first
+ * row and from the buttons of a message goes to the session bar. Every Action of the user ends the wait for the start focus.
+ */
+export function computerAction(
+  nav: ComputerNav,
+  computer: ShellComputer,
+  action: Action,
+  now: number,
+  bar: SessionBar | null = null,
+): ComputerStep {
+  const current = nav.entry ? { ...nav, entry: false } : nav;
+  if (action.kind === 'ok') {
+    if (action.phase !== 'press' || now < current.blockedUntil) return { nav: current };
+    if (current.bar !== null) return bar === null ? { nav: current } : pressBar(current, bar, current.bar);
+    if (current.body === 'grid') return current.gameId === null ? { nav: current } : launch(current, current.gameId);
+    return current.button === null ? { nav: current } : press(current, current.button);
+  }
+  if (current.bar !== null) return { nav: barStep(current, bar?.buttons ?? [], action.kind) };
+  const first = bar?.buttons[0];
+  if (action.kind === 'up' && first !== undefined && (current.body !== 'grid' || current.gameIndex < COLUMNS)) {
+    return { nav: { ...current, bar: first } };
+  }
+  if (current.body === 'grid') {
+    const index = gridStep(current.gameIndex, computer.games.length, action.kind);
+    return { nav: index === current.gameIndex ? current : { ...current, gameId: computer.games[index]!.gameId, gameIndex: index } };
+  }
+  if (action.kind !== 'left' && action.kind !== 'right') return { nav: current };
+  const buttons = BODY_BUTTONS[current.body];
+  const next = buttons[buttons.indexOf(current.button!) + (action.kind === 'left' ? -1 : 1)];
+  return { nav: next === undefined ? current : { ...current, button: next } };
+}
+
+/** A click: the focus goes to the element and then OK. An element that the body and the bar do not have gets nothing. */
+export function computerClick(
+  nav: ComputerNav,
+  computer: ShellComputer,
+  target: ComputerTarget,
+  now: number,
+  bar: SessionBar | null = null,
+): ComputerStep {
+  const current = nav.entry ? { ...nav, entry: false } : nav;
+  if (now < current.blockedUntil) return { nav: current };
+  if (target.kind === 'barButton') {
+    return bar?.buttons.includes(target.button) ? pressBar({ ...current, bar: target.button }, bar, target.button) : { nav: current };
+  }
   if (target.kind === 'game') {
     const found = computer.games.findIndex((game) => game.gameId === target.gameId);
-    return { nav: nav.body === 'grid' && found >= 0 ? { ...nav, gameId: target.gameId, gameIndex: found } : nav };
+    if (current.body !== 'grid' || found < 0) return { nav: current };
+    return launch({ ...current, bar: null, gameId: target.gameId, gameIndex: found }, target.gameId);
   }
-  return BODY_BUTTONS[nav.body].includes(target.button) ? press({ ...nav, button: target.button }, target.button) : { nav };
+  return BODY_BUTTONS[current.body].includes(target.button)
+    ? press({ ...current, bar: null, button: target.button }, target.button)
+    : { nav: current };
 }

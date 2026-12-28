@@ -53,7 +53,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight,\s+bridge\.PublishLearning\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight,\s+bridge\.PublishGameResult,\s+bridge\.PublishLearning\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 

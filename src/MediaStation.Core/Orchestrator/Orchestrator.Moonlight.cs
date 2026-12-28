@@ -94,6 +94,7 @@ public sealed partial class Orchestrator
     {
         var before = ViewedComputer;
         _view = view;
+        _viewChanges++;
         if (ViewedComputer is { } computer && !ReferenceEquals(computer, before))
         {
             computer.GamesDue = true;
@@ -278,6 +279,13 @@ public sealed partial class Orchestrator
         computer.Checking = false;
         computer.Answered = read.Answered;
         computer.Game = read.Answered ? read.Game : RunningGame.Unknown;
+
+        // A certain answer says what runs, so the memory of an own game is not needed any more (AD-29).
+        if (computer.Game.Kind != RunningGameKind.Unknown)
+        {
+            computer.OwnGame = null;
+        }
+
         return computer.Project() == before ? OrchestratorResult.None : new OrchestratorResult([], Snapshot());
     }
 
@@ -424,10 +432,12 @@ public sealed partial class Orchestrator
 
         var appId = _apps.Find(app => app.MoonlightAppMode)?.AppId;
         var computers = _computers
-            .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, computer.ShownGames()))
+            .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, computer.ShownGames(), RunningOf(computer)))
             .ToArray();
         var program = _program is { } found ? new ShellMoonlightProgram(found.State, found.Version) : null;
-        var next = new ShellMoonlight((_moonlight?.Rev ?? 0) + 1, appId, _link?.AppId, computers, _refreshing, program, _openFailure);
+        var next = new ShellMoonlight(
+            (_moonlight?.Rev ?? 0) + 1, appId, _link?.AppId, computers, _refreshing, program, _openFailure,
+            StartingGameMessage(), SessionMessage(), LastOutcomeMessage());
         if (_moonlight is { } last && last.Computers.SequenceEqual(computers) && next with { Rev = last.Rev, Computers = last.Computers } == last)
         {
             return null;
@@ -435,6 +445,13 @@ public sealed partial class Orchestrator
 
         return _moonlight = next;
     }
+
+    // The running game of the screen of a computer: the game it gives, or the own game while it says nothing certain (AD-29).
+    private static RunningGameInfo? RunningOf(Computer computer) =>
+        computer.Project().State != ComputerState.On ? null
+        : computer.Game.Kind == RunningGameKind.Game ? new RunningGameInfo(computer.Game.GameId!.Value, NameOf(computer, computer.Game.GameId.Value))
+        : computer.Game.Kind == RunningGameKind.Unknown && computer.OwnGame is { } own ? new RunningGameInfo(own, null)
+        : null;
 
     // Returns whether a tile changed (it now says that it is checked).
     private bool PlanRound(List<Command> commands, IOrchestratorMessage message)
@@ -523,18 +540,29 @@ public sealed partial class Orchestrator
     // One list of tiles for the home screen, the settings and the order: the entries of the registry and the computers (AD-29).
     private IReadOnlyList<Tile> Tiles() =>
         TileLayout.Arrange(
-            _apps.Where(app => app != _link && !IsOmitted(app)).Select(app => new Tile(app.AppId, app.Category, app, null)).ToList(),
+            _apps.Where(app => app != _link && app != _session && !IsOmitted(app)).Select(app => new Tile(app.AppId, app.Category, app, null)).ToList(),
             _computers.Select(computer => computer.Known).ToList(),
             known => new Tile(known.HostId, AppCategory.Game, null, _computers.Find(computer => computer.Known.HostId == known.HostId)),
             tile => tile.App is { MoonlightAppMode: true },
             _builtInRegistry);
 
-    private AppSnapshot TileSnapshot(Tile tile) =>
-        tile.App is { } app
-            ? new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason, null)
-            : new AppSnapshot(
-                tile.AppId, tile.Category, MoonlightAbsent ? AppLifecycleState.Unavailable : AppLifecycleState.NotRunning, tile.Computer!.Known.Name, null,
-                AppType.Moonlight, null, MoonlightAbsent ? UnavailableReason.MoonlightMissing : null, tile.Computer.Project());
+    private AppSnapshot TileSnapshot(Tile tile)
+    {
+        if (tile.App is { } app)
+        {
+            return new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason, null);
+        }
+
+        // A session in the background shows on the tile of its computer (AD-30).
+        var session = BackgroundSessionOf(tile.AppId);
+        var state = session is not null ? AppLifecycleState.Background
+            : MoonlightAbsent ? AppLifecycleState.Unavailable
+            : AppLifecycleState.NotRunning;
+        return new AppSnapshot(
+            tile.AppId, tile.Category, state, tile.Computer!.Known.Name, null,
+            AppType.Moonlight, null, state == AppLifecycleState.Unavailable ? UnavailableReason.MoonlightMissing : null,
+            tile.Computer.Project() with { Session = session });
+    }
 
     private sealed record Tile(string AppId, AppCategory Category, AppState? App, Computer? Computer);
 
@@ -546,6 +574,9 @@ public sealed partial class Orchestrator
         public bool? Answered { get; set; }
 
         public RunningGame Game { get; set; } = RunningGame.Unknown;
+
+        /// <summary>The game of a client that MediaStation closed, until a certain answer or the next start on this computer (AD-29).</summary>
+        public int? OwnGame { get; set; }
 
         public bool Checking { get; set; }
 
@@ -608,10 +639,11 @@ public sealed partial class Orchestrator
                 return new ComputerSnapshot(ComputerState.Checking, null);
             }
 
-            // A hidden game can run too, so its title comes from the whole list; a title with no visible character is no title.
-            var game = state == ComputerState.On && Game.Kind == RunningGameKind.Game
-                ? new ComputerGame(Known.Games.FirstOrDefault(candidate => candidate.Id == Game.GameId) is { } running
-                    && MoonlightGameList.CleanTitle(running.Title) is { Length: > 0 } title ? title : null)
+            // A hidden game can run too, so its title comes from the whole list; a title with no visible character is no title. An own game of a computer
+            // that gives no certain answer shows without a name ("W grze").
+            var game = state != ComputerState.On ? null
+                : Game.Kind == RunningGameKind.Game ? new ComputerGame(NameOf(this, Game.GameId!.Value))
+                : Game.Kind == RunningGameKind.Unknown && OwnGame is not null ? new ComputerGame(null)
                 : null;
             return new ComputerSnapshot(state, game);
         }
