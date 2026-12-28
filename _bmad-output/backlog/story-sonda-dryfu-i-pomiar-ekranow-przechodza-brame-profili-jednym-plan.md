@@ -3,7 +3,7 @@ title: 'Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknię
 type: feature
 ticket: '65'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '4274c860e52b8937d31e17bf2a26782c6ac21343'
 route: full
 route_source: pinned
