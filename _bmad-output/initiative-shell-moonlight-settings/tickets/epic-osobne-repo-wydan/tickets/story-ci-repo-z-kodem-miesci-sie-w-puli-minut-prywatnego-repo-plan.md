@@ -24,7 +24,7 @@ deferred:
   - summary: >-
       Zawieszony krok z dużym limitem czasu trzyma mutex bramki dłużej niż domyślne czekanie innej bramki i niż limit czasu sesji (DW-NEW-5.2-1).
     evidence: |-
-      Limit kroku to 2 razy czas na dwóch rdzeniach, a lokalna bramka używa tych samych limitów. -MutexWaitMinutes ma domyślnie 120, a instrukcje sesji mówią o 60 min lub więcej.
+      Limit kroku to 2 razy czas na dwóch rdzeniach, a lokalna bramka używa tych samych limitów. -MutexWaitMinutes ma domyślnie 120, a instrukcje sesji mówią o 90 min lub więcej.
     location: >-
       tools/run-gates.ps1 ($stepTable, -MutexWaitMinutes)
     severity: medium
@@ -250,6 +250,40 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-NEW-5.2-1`).
   - `[low]` `[patch]` Intent: AD-20 nie zgadza się sam ze sobą — jak wiersz Blind o AD-20.
   - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o liczbie biegów (`DW-NEW-5.2-2`).
+
+## Independent review
+
+Etap przeglądu, 2026-12-28 (auto), `bmad-review`, ran on ALDER (B760 Pro RS/D4). Przegląd czytał `git diff 687ae71f 2e6aff94` bez pliku planu; plan i commity dostała tylko soczewka `edge-case-hunter`. Soczewki: `adversarial` (17), `edge-case-hunter` (11), `verification-gap` (3). `structure` i `prose` dotyczą tylko dokumentów, więc nie biegły.
+
+**Triage:** 31 znalezisk: 21 `patch`, 4 `defer`, 6 `reject`. Waga: high 0, medium 4, low 27.
+
+- `[medium]` `[patch]` Adversarial, Edge, Verification (3 wiersze): reguła `Filter` milczy, gdy test podaje ścieżkę, której repo nie ma (dziś całe `docs/user`) — taka ścieżka liczy się teraz jako najbliższy istniejący folder albo sam pominięty folder; nowe wiersze testu.
+- `[low]` `[patch]` Edge: nazwa ucięta przed zmienną (`"_bmad-output/backlog/story-" + name`) znika bez śladu — ta sama poprawka i wiersz testu.
+- `[low]` `[patch]` Verification: test, który przechodzi folder `docs`, czyta też `docs/user` — reguła zgłasza też folder, który zawiera pominięty folder; wiersz testu.
+- `[low]` `[patch]` Adversarial, Edge (2 wiersze): reguła nie czyta innych skryptów Node w `tools/` — czyta teraz wszystkie pliki `.mjs` z `tools/`. Pliki `.csproj`, `.props` i `.json` zostają poza regułą: dziś żaden nie podaje pominiętej ścieżki.
+- `[low]` `[patch]` Edge: plan (Code Map) mówi, że `tools/osk-overlay-probe/run.mjs` nie biegnie w bramce — `node --test` uruchamia go do pierwszego procesu; folderu `probes` wtedy nie czyta. Plik jest teraz pod regułą, z wyjątkiem i powodem.
+- `[low]` `[patch]` Adversarial (2 wiersze), Edge: czas `selftests` to dolna granica, a zapas „4 razy” i „138 min” tego nie mówią — zdania w `docs/release.md`. Limity bez zmian: 58 self-testów trwało 1534,7 s, więc 125 min to nadal ponad 3 razy czas z biegu 52231283453.
+- `[low]` `[patch]` Adversarial: `git push --atomic` gałęzi i tagu uruchamia bramkę dwa razy — zdanie w `docs/release.md`.
+- `[low]` `[patch]` Adversarial: krok 4 dnia wydania każe czekać na bieg, którego może nie być — zdanie w `docs/release.md`.
+- `[low]` `[patch]` Adversarial: token zostaje w oknie po błędzie publikacji — polecenie ma `try`/`finally`.
+- `[low]` `[patch]` Adversarial, Edge (2 wiersze): AD-20 podaje „tabelę w tym pliku” i starą regułę 30 min jako dzisiejszą — poprawione miejsce tabeli, stara reguła ma „Przed ticketem 5.2”.
+- `[low]` `[patch]` Adversarial: kod nazywa szacunek pomiarem — `TableTimes` w `RunGatesScriptTests` i komentarz w `CiWorkflowTests`.
+- `[low]` `[patch]` Adversarial, Edge (3 wiersze): stary wyzwalacz w opisie `ReleaseWorkflowTests` i stary limit 90 min w `tools/adr-release-tests-in-default-configuration.md` — poprawione.
+- `[low]` `[patch]` Edge: `DW-NEW-5.2-1` cytuje „60 min or more”, a instrukcje mówią „90 min or more” — poprawione we wpisie i w `deferred`.
+- `[low]` `[defer]` Adversarial: zmiana tylko w `.agents/**`, `_bmad/**` albo `AGENTS.md` uruchamia pełny bieg — filtr narzuca E05-REQ-07; szerszy filtr jest drugą drogą naprawy w `DW-NEW-5.2-2`.
+- `[medium]` `[defer]` Adversarial: liczby AD-33 (45–90 min, 35–65 % puli) nie zgadzają się z szacunkiem — `DW-NEW-5.2-2`; tekst AD-33 należy do Winstona.
+- `[low]` `[defer]` Adversarial: AD-20 ma stary wyzwalacz i „do zbudowania” — plan zabrania zmiany reguł w AD-20; pod `Open` do Winstona.
+- `[low]` `[defer]` Edge: `_bmad/custom/fp-lead-core.toml:55` mówi o limicie joba 90 min — plik należy do Process Leada; pod `Open`.
+- `[low]` `[reject]` Adversarial: trwający bieg `ci.yml` liczy się jak brak biegu — tak mówi E05-REQ-08; log podaje numer i stan biegu, a `docs/release.md` każe czekać.
+- `[low]` `[reject]` Adversarial: zielony bieg `release.yml` tego samego commita się nie liczy — E05-REQ-08 mówi o biegu `ci.yml`; po czekaniu na zielony `ci.yml` żaden z obu tagów nie powtarza bramki.
+- `[low]` `[reject]` Adversarial: `master` i `release/x.y` na jednym commicie dzielą grupę `concurrency` — grupę narzuca AD-20; bieg tego commita i tak powstaje, a linia z revertami ma własny commit.
+- `[low]` `[reject]` Adversarial: dwa całe pliki w `NotReads` — to dane reguły i repo tymczasowe; lista ścieżek dodaje utrzymanie bez dzisiejszej szkody.
+- `[low]` `[reject]` Edge: `gh api` może zawisnąć — rzadkie; bieg wydania obserwuje osoba, która może go anulować, a job ma limit. Własny limit czasu dodaje proces do zabicia.
+- `[low]` `[reject]` Verification: self-testy PowerShell są poza regułą — `docs/release.md` to mówi, a dziś żaden z bramki nie czyta pominiętych plików (sprawdzone w `tools/`); potrzebny byłby parser PowerShell.
+
+**Dane sprawdzone przez przegląd** (na GitHubie tylko odczyt):
+- Tabela w `docs/release.md`: każdy z 24 czasów to 2 razy najdłuższy czas z biegów `ci.yml` 49750872416, 51779111288, 51861799793, 52159626217 i 52231283453. Biegi `release.yml` 51785812459 i 51950868552 nie mają dłuższego kroku.
+- `tools/find-green-ci-run.ps1` z prawdziwym `gh api`: commity `dd67299a`, `e3d56852` i `105f5993` dały `run=<id>`, a `be7bc8c1` (czerwony bieg) dał brak wyjścia i „the gate runs”; kod 0 za każdym razem. Zapytanie działa więc na prawdziwych danych. Uprawnienie `actions: read` tokena workflowu, filtr ścieżek i `concurrency` dalej nie biegły na GitHubie.
 
 ## Auto Run Result
 

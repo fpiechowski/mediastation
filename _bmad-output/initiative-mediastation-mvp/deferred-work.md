@@ -6863,7 +6863,7 @@ origin: przegląd etapu dev biletu 5.2, 2026-12-27 (auto); ran on ALDER (B760 Pr
 location: `tools/run-gates.ps1` (`$stepTable`, `$pureCheckTable`, `-MutexWaitMinutes`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
-reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 125 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Limit `selftests` (125 min) jest dłuższy niż czekanie drugiej bramki na mutex, więc ta kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `_bmad/custom/bmad-build-auto.toml`, `fp-ticket-lead`) mówią o limicie tła „60 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
+reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 125 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Limit `selftests` (125 min) jest dłuższy niż czekanie drugiej bramki na mutex, więc ta kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `merge_checks` w `_bmad/custom/fp-lead-core.toml`) mówią o limicie tła „90 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
 owner: backlog
 status: open
 
@@ -6872,6 +6872,6 @@ origin: przegląd etapu dev #2 biletu 5.2, 2026-12-28 (auto); ran on ALDER (B760
 location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym repo”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
-reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33.
+reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Czas `selftests` w szacunku to dolna granica (limit zatrzymał ten krok), więc biegów może być mniej. Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33. Druga droga: szerszy filtr ścieżek w `ci.yml`. Zmiana tylko w `.agents/**`, `_bmad/**`, `AGENTS.md` albo `skills-lock.json` uruchamia dziś pełny bieg; najpierw trzeba sprawdzić, czy żaden self-test nie czyta tych plików.
 owner: backlog
 status: open

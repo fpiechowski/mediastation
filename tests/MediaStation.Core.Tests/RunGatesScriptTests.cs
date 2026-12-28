@@ -480,7 +480,7 @@ public class RunGatesScriptTests
             }
         }
 
-        var (steps, _) = MeasuredTimes();
+        var (steps, _) = TableTimes();
 
         Assert.Equal(expected, steps.Select(row => row.Step).ToList());
         Assert.All(steps, row => Assert.True(row.Seconds > 0, $"the time of {row.Step} must be above 0 s"));
@@ -490,7 +490,7 @@ public class RunGatesScriptTests
     public void Each_step_and_each_pure_check_has_the_limit_of_its_time_on_two_cores()
     {
         var expected = ExpectedLimits();
-        var (steps, _) = MeasuredTimes();
+        var (steps, _) = TableTimes();
 
         foreach (var row in steps)
         {
@@ -521,7 +521,7 @@ public class RunGatesScriptTests
     [Fact]
     public void Both_jobs_have_twice_the_gate_on_two_cores_plus_15_minutes()
     {
-        var (steps, job) = MeasuredTimes();
+        var (steps, job) = TableTimes();
         var expected = ExpectedJobMinutes();
 
         Assert.True(Math.Abs(job.Seconds - steps.Sum(row => row.Seconds)) < 0.5, $"the row '{JobRow}' gives {job.Seconds} s; the sum of the steps is {steps.Sum(row => row.Seconds)} s.");
@@ -543,7 +543,7 @@ public class RunGatesScriptTests
         // the worst case is the steps with the most seconds between their limit and their time (DW-493).
         const double beforeGate = 15 * 60;
         const double stopTree = 15;
-        var (steps, _) = MeasuredTimes();
+        var (steps, _) = TableTimes();
         var limits = ScriptLimits();
         var extra = steps.Select(row => (limits[RowOfTheScript(row.Step)] * 60) - row.Seconds + stopTree)
             .OrderByDescending(seconds => seconds)
@@ -558,7 +558,7 @@ public class RunGatesScriptTests
     private sealed record GateTime(string Step, double Seconds, int LimitMinutes);
 
     // The rows of the table of the section of docs/release.md; the last row is the job.
-    private static (GateTime[] Steps, GateTime Job) MeasuredTimes()
+    private static (GateTime[] Steps, GateTime Job) TableTimes()
     {
         var text = File.ReadAllText(Path.Combine(FindRepoRoot(), "docs", "release.md")).Replace("\r\n", "\n", StringComparison.Ordinal);
         var start = text.IndexOf(TimeSection + "\n", StringComparison.Ordinal);
@@ -578,12 +578,12 @@ public class RunGatesScriptTests
     private static string RowOfTheScript(string reportName) => Regex.Replace(reportName, @" \[(5\.1|7)\]$", string.Empty);
 
     // 2 times the time, rounded up to full 5 min, at least 5 min; a pure check takes the slower of its two editions.
-    private static Dictionary<string, int> ExpectedLimits() => MeasuredTimes().Steps
+    private static Dictionary<string, int> ExpectedLimits() => TableTimes().Steps
         .GroupBy(row => RowOfTheScript(row.Step), StringComparer.Ordinal)
         .ToDictionary(group => group.Key, group => Math.Max(5, (int)Math.Ceiling(2 * group.Max(row => row.Seconds) / 300) * 5), StringComparer.Ordinal);
 
     // 2 times the sum of the steps plus 15 min for the setup, the package and the publication, rounded up to full 10 min.
-    private static int ExpectedJobMinutes() => (int)Math.Ceiling(((2 * MeasuredTimes().Steps.Sum(row => row.Seconds) / 60) + 15) / 10) * 10;
+    private static int ExpectedJobMinutes() => (int)Math.Ceiling(((2 * TableTimes().Steps.Sum(row => row.Seconds) / 60) + 15) / 10) * 10;
 
     private static Dictionary<string, int> ScriptLimits() => StepLines().Concat(ReadScript().Split('\n').Where(line => line.Contains("[pscustomobject]@{ Check = '", StringComparison.Ordinal)))
         .ToDictionary(

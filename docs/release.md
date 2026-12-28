@@ -132,7 +132,8 @@ state of `origin`. The examples cut the line `0.4` after `v0.3.0`.
 
    `ci.yml` runs the gate on the push. `-CheckRemote` changes nothing. Its last line is `REMOTE OK release/0.4`,
    `REMOTE MISSING: <what>` or `REMOTE ERROR: <reason>`. Wait until that run is green before the tag: then the release
-   workflow does not run the gate again.
+   workflow does not run the gate again. If the push started no run (see "Continuous integration"), do not wait: the
+   release workflow runs the gate.
 
 5. **Tag the candidate.** This is a manual step.
 
@@ -203,7 +204,8 @@ check stops mistakes only. It is not access control: a person who can push a `re
 
 If the tag was pushed before its branch, the workflow fails in step 2. Push the branch, then run the failed workflow again, or
 delete the tag (see "Delete a test release") and push it again. A branch and a tag can also go in one atomic push, which
-the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`.
+the remote accepts in full or not at all: `git push --atomic origin master v1.2.3`. That push runs the gate two times, in
+`ci.yml` and in the release workflow, because no green run exists yet. Do not use it when the minutes are limited.
 
 A tag without a suffix makes the **latest** release. The publish script sets it with `gh release edit --latest` when it makes the
 release visible, so the choice does not depend on the rule of GitHub. A tag with a suffix (`-...`) makes a **prerelease**, and never the latest release.
@@ -246,8 +248,8 @@ limited pool of Windows minutes in a month (AD-33), so the workflow starts only 
 - It starts on a push of `master` or `release/*` and on a pull request. A push of another branch does not start it.
 - A change of only `_bmad-output/**` or `docs/user/**` does not start it, because no test reads these files. The exception is
   `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md`, which the tests read. `CiWorkflowTests` fails when a
-  test of `tests/`, `web/` or `tools/*.test.mjs` names a file of the repository that the filter skips. It does not read the
-  PowerShell self-tests of `tools/`.
+  file of `tests/` or `web/`, or a Node script of `tools/`, names a path of the repository that the filter skips. It does not
+  read the PowerShell self-tests of `tools/`.
 - A newer run of the same pull request, or of the same commit, stops the older run (`concurrency`).
 - GitHub looks at the first 3000 changed files of a push. When a larger push starts no run, the release workflow runs the
   gate itself.
@@ -280,6 +282,7 @@ The estimate:
   does not become slower. So 2 is the high end for the processor. The factor does not include the smaller memory of the private
   runner (8 GB, not 16 GB). On 2 cores the gate can also become red, not only slower, when a test waits for a fixed time.
 - **Margin:** the rules of the limits below give each step 2 times its estimate, which is 4 times the longest time seen.
+  The margin of `selftests` is smaller and not known, because its longest run did not end.
 
 The first run of `ci.yml` in the private repository gives the real times. Then put these times in the table and calculate the
 limits again with the same rules.
@@ -322,7 +325,8 @@ The rules of the limits:
 
 Each time in the table is 2 times the longest time of the step, so half of it is the time of the run. The job limit is
 2 × 8224 s + 15 min = 289.1 min, rounded up to 290 min. With these estimates one `ci.yml` run takes about 138 minutes (the sum
-of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 8 such runs.
+of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 8 such runs. A full
+`selftests` step takes longer than its row, so a run can take more minutes than this.
 
 ## Publish without the workflow
 
@@ -389,11 +393,11 @@ fails.
 
    Without a releases repository, leave both variables empty.
 
-7. Publish, then remove the two variables. Remove them also when the publication fails:
+7. Publish. The `finally` block removes the two variables, also when the publication fails:
 
    ```powershell
-   ./tools/publish-release.ps1 -Version 1.2.3 -CodeRepo <owner/name of the code repository> -AssetsDir artifacts
-   Remove-Item Env:RELEASES_REPO, Env:RELEASES_TOKEN
+   try { ./tools/publish-release.ps1 -Version 1.2.3 -CodeRepo <owner/name of the code repository> -AssetsDir artifacts }
+   finally { Remove-Item Env:RELEASES_REPO, Env:RELEASES_TOKEN -ErrorAction SilentlyContinue }
    ```
 
 ## Repositories and settings

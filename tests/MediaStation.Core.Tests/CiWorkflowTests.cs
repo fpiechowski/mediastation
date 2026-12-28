@@ -9,7 +9,7 @@ namespace MediaStation.Core.Tests;
 /// Each rule is a function on the workflow text that returns a list of problems. The same function checks the real file
 /// (zero problems) and a broken copy in memory (at least one problem), so a rule that checks nothing fails the matrix tests.
 /// Ticket 5.2 (AD-33, E05-REQ-07): a change of only the files that no test reads starts no run. The rule <c>Filter</c> applies the
-/// path filter of the file to every file of the repository that the text of a test of <c>tests/</c> or <c>web/</c> names.
+/// path filter of the file to every file of the repository that the text of <c>tests/</c>, <c>web/</c> or a Node script of <c>tools/</c> names.
 /// </summary>
 public class CiWorkflowTests
 {
@@ -38,6 +38,8 @@ public class CiWorkflowTests
     private static readonly (string File, string? Path, string Reason)[] NotReads =
     [
         ("web/vitest.config.ts", "_bmad-output/initiative-mediastation-mvp/ux-mediastation", "the folder that Vite may serve; the read file is DESIGN.md of the folder"),
+        ("tests/MediaStation.Core.Tests/BrowserAutomationGuardTests.cs", "_bmad-output/G.csproj", "a path of the test data; no such file is read"),
+        ("tools/osk-overlay-probe/run.mjs", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/probes", "the probe reads the folder only in a run by hand; its cases in the gate stop before that"),
         ("tests/MediaStation.Core.Tests/PublishReleaseScriptTests.cs", null, "the files of a temporary repository of the test"),
         ("tests/MediaStation.Core.Tests/CiWorkflowTests.cs", null, "the data of the rule Filter itself"),
     ];
@@ -120,6 +122,8 @@ public class CiWorkflowTests
         Assert.Contains("web/shell/src/tokens.test.ts", reads);
         // The web tests run scripts too (bundle.test.ts runs build-page.mjs), so the rule reads them.
         Assert.Contains("web/scripts/build-page.mjs", RepoSources.Value.Select(source => source.File));
+        // The tests of tools/ import and start other Node scripts there.
+        Assert.Contains("tools/osk-overlay-probe/run.mjs", RepoSources.Value.Select(source => source.File));
     }
 
     // E05-REQ-07: a new read of a skipped file makes the rule red and names the file and its reader.
@@ -134,6 +138,12 @@ public class CiWorkflowTests
     [InlineData("web/a.test.ts", "const f = import.meta.glob('../../_bmad-output/backlog/*.md');", "_bmad-output/backlog")]
     [InlineData("tests/A/New.cs", "var p = $\"_bmad-output/backlog/{name}.md\";", "_bmad-output/backlog")]
     [InlineData("tools/a.test.mjs", "const f = join(root, '_bmad-output', 'backlog');", "_bmad-output/backlog")]
+    // docs/user is not in the repository yet, a name can be cut before its variable part, and a folder can hold a skipped folder.
+    [InlineData("tests/A/New.cs", "var p = Path.Combine(root, \"docs\", \"user\", \"index.md\");", "docs/user")]
+    [InlineData("web/a.test.ts", "const f = join(root, 'docs', 'user');", "docs/user")]
+    [InlineData("tests/A/New.cs", "var p = \"_bmad-output/backlog/story-\" + name;", "_bmad-output/backlog")]
+    [InlineData("tests/A/New.cs", "var all = Directory.EnumerateFiles(Path.Combine(root, \"docs\"), \"*.md\", SearchOption.AllDirectories);", "docs")]
+    [InlineData("tools/a.mjs", "const f = join(root, '_bmad-output', 'backlog');", "_bmad-output/backlog")]
     public void A_new_read_of_a_skipped_path_is_reported_with_its_reader(string file, string source, string path)
     {
         var problems = FilterProblems(WorkflowText(), [.. RepoSources.Value, (file, source)], NotReads);
@@ -493,7 +503,8 @@ public class CiWorkflowTests
     }
 
     // E05-REQ-07: every file of the repository that a test names under a negation of the filter must start a run, and no test may name a
-    // folder that the filter skips. The filter is applied as GitHub does it: the last pattern that matches a file decides.
+    // folder that the filter skips, in whole or in part. A path that is not in the repository counts as its nearest folder that is there.
+    // The filter is applied as GitHub does it: the last pattern that matches a file decides.
     private static List<string> FilterProblems(string text, (string File, string Text)[] sources, (string File, string? Path, string Reason)[] notReads)
     {
         var filters = Filters(text);
@@ -522,26 +533,37 @@ public class CiWorkflowTests
         var used = new HashSet<int>();
         foreach (var (file, path) in References(sources, [.. roots]))
         {
-            var exception = Array.FindIndex(notReads, n => n.File == file && (n.Path is null || n.Path == path));
+            var place = ExistingPart(root, path, roots);
+            var exception = Array.FindIndex(notReads, n => n.File == file && (n.Path is null || n.Path == path || n.Path == place));
             if (exception >= 0)
             {
                 used.Add(exception);
                 continue;
             }
 
-            var full = Path.Combine(root, path);
-            if (File.Exists(full) && filters.Any(filter => !IsSelected(filter, path)))
+            if (!File.Exists(Path.Combine(root, place)))
             {
-                problems.Add($"the filter skips the file '{path}', but '{file}' names it: add it to the filter");
+                problems.Add($"'{file}' names the folder '{place}', and the filter skips files in it: add the files it reads to the filter, or add an exception with its reason");
             }
-            else if (Directory.Exists(full))
+            else if (filters.Any(filter => !IsSelected(filter, place)))
             {
-                problems.Add($"'{file}' names the folder '{path}' under a negation of the filter: add the files it reads to the filter, or add an exception with its reason");
+                problems.Add($"the filter skips the file '{place}', but '{file}' names it: add it to the filter");
             }
         }
 
         problems.AddRange(notReads.Where((_, i) => !used.Contains(i)).Select(n => $"the exception of '{n.File}' names no path under a negation of the filter: take it out"));
         return problems;
+    }
+
+    // The path without the last segments that are not in the repository, at the least the skipped folder itself (which may be absent too).
+    private static string ExistingPart(string root, string path, List<string> skippedFolders)
+    {
+        while (!Path.Exists(Path.Combine(root, path)) && skippedFolders.Any(folder => path.StartsWith(folder + "/", StringComparison.Ordinal)))
+        {
+            path = path[..path.LastIndexOf('/')];
+        }
+
+        return path;
     }
 
     // The path filters of both events; an event without one has no entry.
@@ -575,9 +597,9 @@ public class CiWorkflowTests
     private static readonly Regex TypeScriptToken = new(
         @"//[^\n]*|/\*[\s\S]*?\*/|'(?<s>(?:\\.|[^'\\\n])*)'|""(?<s>(?:\\.|[^""\\\n])*)""|`(?<s>(?:\\.|[^`\\])*)`");
 
-    // The paths under the roots that the literals of the sources name: the literals of one run of arguments (`Path.Combine(root, "a", "b")`)
+    // The paths under the roots, and the folders that hold a root, that the literals of the sources name: the literals of one run of arguments (`Path.Combine(root, "a", "b")`)
     // joined from each of them, and each literal that holds a separator. A prefix (PathPrefix) and a query such as `?raw` are not part of the path.
-    // A path ends before its first segment with a wildcard or an interpolation: what is left names a folder. A path that the test builds from
+    // A path ends before its first segment with a wildcard, an interpolation or `..`: what is left names a folder. A path that the test builds from
     // variables only, or finds by a walk of the folders, has no literal and the rule cannot see it.
     private static IEnumerable<(string File, string Path)> References((string File, string Text)[] sources, string[] roots)
     {
@@ -605,7 +627,7 @@ public class CiWorkflowTests
                 .Concat(run.Where(literal => literal.Contains('/') || literal.Contains('\\'))));
             foreach (var path in candidates.Select(Normalize).Distinct(StringComparer.Ordinal))
             {
-                if (roots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal)))
+                if (roots.Any(root => path == root || path.StartsWith(root + "/", StringComparison.Ordinal) || root.StartsWith(path + "/", StringComparison.Ordinal)))
                 {
                     yield return (file, path);
                 }
@@ -623,7 +645,7 @@ public class CiWorkflowTests
         }
 
         var segments = path.Split('/');
-        var open = Array.FindIndex(segments, segment => segment.Contains('*') || segment.Contains('{'));
+        var open = Array.FindIndex(segments, segment => segment == ".." || segment.Contains('*') || segment.Contains('{'));
         if (open >= 0)
         {
             path = string.Join('/', segments[..open]);
@@ -638,8 +660,8 @@ public class CiWorkflowTests
         string[] skipped = ["bin", "obj", "node_modules", "dist"];
         return new[] { (Folder: "tests", Extensions: new[] { ".cs" }), (Folder: "web", Extensions: new[] { ".ts", ".tsx", ".mts", ".js", ".mjs" }) }
             .SelectMany(set => Files(Path.Combine(root, set.Folder), skipped).Where(path => set.Extensions.Contains(Path.GetExtension(path))))
-            // The gate step selftests runs `node --test` on the tools/*.test.mjs files; the PowerShell self-tests are not scanned.
-            .Concat(Directory.EnumerateFiles(Path.Combine(root, "tools"), "*.test.mjs"))
+            // The gate step selftests runs `node --test` on the tools/*.test.mjs files, and they import or start the other .mjs files. The PowerShell self-tests are not scanned.
+            .Concat(Files(Path.Combine(root, "tools"), skipped).Where(path => Path.GetExtension(path) == ".mjs"))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToArray();
     }
@@ -657,7 +679,7 @@ public class CiWorkflowTests
         {
             foreach (var key in Keys(workflow).Where(k => !AllowedWorkflowKeys.Contains(k)))
             {
-                problems.Add($"the workflow has the key '{key}', which is not allowed (no env, defaults or concurrency at the top level)");
+                problems.Add($"the workflow has the key '{key}', which is not allowed (no env or defaults at the top level)");
             }
         }
 
@@ -685,7 +707,7 @@ public class CiWorkflowTests
             problems.Add($"the job has the key '{key}', which is not allowed (no own permissions, matrix, env or needs)");
         }
 
-        // Ticket 5.2: the value comes from the measurement on two cores (RunGatesScriptTests); 360 is the limit of GitHub.
+        // Ticket 5.2: the value comes from the estimate for two cores (RunGatesScriptTests); 360 is the limit of GitHub.
         if (!int.TryParse(ScalarOf(Get(job, "timeout-minutes")), out var timeout) || timeout is < 30 or > 360)
         {
             problems.Add("timeout-minutes of the job must be a number from 30 to 360");

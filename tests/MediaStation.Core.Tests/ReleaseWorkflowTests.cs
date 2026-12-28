@@ -6,7 +6,7 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// Ticket 11.10 (AD-13) and ticket 2.9 (AD-20): the shape of <c>.github/workflows/release.yml</c>, the workflow that publishes a
-/// GitHub Release on a tag. The gate on every push and pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
+/// GitHub Release on a tag. The gate on a push of master or release/* and on a pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
 /// gate (<c>tools/run-gates.ps1</c>) and has no list of tests of its own. The workflow cannot run in a test (a tag publishes a GitHub
 /// Release), so these tests parse it and keep the parts that the Updater and the release rely on: the trigger, the steps and their
 /// order, and the publish step (ticket 5.1, AD-33: it only calls <c>tools/publish-release.ps1</c>, which
