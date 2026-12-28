@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using MediaStation.App.Platform.Audio;
 using MediaStation.App.Platform.System;
 using MediaStation.Core.Install;
+using MediaStation.Core.Supervise;
 
 namespace MediaStation.App.Setup;
 
@@ -29,17 +31,25 @@ internal interface IInstallProcesses
 }
 
 /// <summary>
-/// The processes of the computer, also those of other Windows sessions. The name <c>MediaStation</c> only narrows the list: a process counts and is ended by the full path of its program
-/// (<see cref="OwnProcesses.IsOwn"/>), and the kill holds a handle and compares the creation time, so a pid that Windows gave to another process
+/// The processes of the computer, also those of other Windows sessions. The name <c>MediaStation</c> only narrows the list: a process counts and is
+/// ended by the full path of its program (<see cref="OwnProcesses.IsOwn"/>), and the kill holds a handle and compares the creation time, so a pid that Windows gave to another process
 /// is never hit.
 /// </summary>
 /// <param name="identities">Reads the creation time and the program path of a pid.</param>
 /// <param name="candidates">The pids to look at; a test gives only processes that it started itself, so that it can never reach the real app.</param>
 internal sealed class InstallProcesses(IProcessIdentitySource identities, Func<IReadOnlyList<int>> candidates) : IInstallProcesses
 {
-    private const string ProcessName = "MediaStation";
+    public static InstallProcesses Create() => new(new Win32ProcessIdentity(), () => PidsOf(VersionFolder.ProcessName));
 
-    public static InstallProcesses Create() => new(new Win32ProcessIdentity(), () => PidsOf(ProcessName));
+    /// <summary>
+    /// The folder of the program of <paramref name="pid"/> as Windows names it, from the same source as the paths that <see cref="Scan"/> compares.
+    /// The path that a process was started with can differ (a junction, a <c>subst</c> drive, a short name), and then no process would be its own.
+    /// <c>null</c> when it cannot be read, or when the program is not <c>MediaStation.exe</c>.
+    /// </summary>
+    public static string? ProgramFolder(IProcessIdentitySource identities, int pid) =>
+        identities.TryGet(pid)?.Exe is { } exe && string.Equals(Path.GetFileName(exe), VersionFolder.ExeName, StringComparison.OrdinalIgnoreCase)
+            ? Path.GetDirectoryName(exe)
+            : null;
 
     public ProcessScan Scan(string installRoot)
     {

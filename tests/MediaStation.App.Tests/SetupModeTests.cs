@@ -50,6 +50,80 @@ public sealed class SetupModeTests
         Assert.Equal([root], processes.Scanned);
     }
 
+    [Fact]
+    public void Shutdown_writes_its_log_in_the_data_root()
+    {
+        var root = Directory.CreateTempSubdirectory("ms-setup-mode-").FullName;
+        try
+        {
+            var code = SetupMode.Shutdown(
+                Path.Combine(root, "app", "1.2.0"),
+                () => new DataRootResolution.Resolved(Path.Combine(root, "data"), Install: null),
+                new ScanOnly(),
+                $@"Local\MediaStation.Test.Shutdown.{Guid.NewGuid():N}");
+
+            Assert.Equal(ExitCode.Ok, code);
+            var file = Assert.Single(Directory.GetFiles(Path.Combine(root, "data", "logs")));
+            Assert.Contains("shutdownNothingToDo", File.ReadAllText(file));
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    // The product calls this on the WPF thread and blocks it: a continuation that needs that thread would never run.
+    [Fact]
+    public void Shutdown_ends_on_a_thread_whose_context_is_blocked()
+    {
+        ExitCode? code = null;
+        var thread = new Thread(() =>
+        {
+            SynchronizationContext.SetSynchronizationContext(new NeverRuns());
+            code = SetupMode.Shutdown(
+                @"C:\none\1.2.0",
+                () => new DataRootResolution.Invalid("install.json is not valid JSON"),
+                new RunsUntilTheKill(),
+                $@"Local\MediaStation.Test.Shutdown.{Guid.NewGuid():N}");
+        }) { IsBackground = true };
+        thread.Start();
+
+        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "--shutdown waits for its own thread");
+        Assert.Equal(ExitCode.Ok, code);
+    }
+
+    // Read only: the folders, the registry root and the user that --register and the repair after an update work on.
+    [Fact]
+    public void The_account_is_the_one_of_the_user()
+    {
+        var account = SetupMode.Account();
+
+        Assert.Equal(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), account.LocalApplicationData);
+        Assert.EndsWith(@"\Start Menu\Programs", account.ProgramsFolder, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("HKEY_CURRENT_USER", account.UserRegistry.Name);
+        Assert.Equal($@"{Environment.UserDomainName}\{Environment.UserName}", account.UserId, ignoreCase: true);
+    }
+
+    private sealed class NeverRuns : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback d, object? state)
+        {
+        }
+    }
+
+    /// <summary>One process that is still in the list for two looks after its kill, so the mode has to wait.</summary>
+    private sealed class RunsUntilTheKill : IInstallProcesses
+    {
+        private int _looksLeft = int.MaxValue;
+
+        public ProcessScan Scan(string installRoot) =>
+            new(_looksLeft-- > 0 ? [new OwnProcess(1, DateTimeOffset.UnixEpoch, @"C:\none\1.2.0\MediaStation.exe")] : [], []);
+
+        public IReadOnlySet<int> Supervisors(IReadOnlyList<OwnProcess> processes) => new HashSet<int>();
+
+        public void Kill(string installRoot, OwnProcess process) => _looksLeft = 2;
+    }
+
     private sealed class ScanOnly : IInstallProcesses
     {
         public List<string> Scanned { get; } = [];

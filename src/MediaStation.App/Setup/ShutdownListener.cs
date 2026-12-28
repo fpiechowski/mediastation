@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Threading;
 using MediaStation.Core.Logging;
 
@@ -22,7 +23,7 @@ internal sealed class ShutdownListener : IDisposable
         ArgumentNullException.ThrowIfNull(shutdown);
         ArgumentNullException.ThrowIfNull(log);
 
-        _event = new EventWaitHandle(initialState: false, EventResetMode.ManualReset, eventName);
+        _event = Open(eventName, log);
         _wait = ThreadPool.RegisterWaitForSingleObject(
             _event,
             (_, _) =>
@@ -33,6 +34,23 @@ internal sealed class ShutdownListener : IDisposable
             state: null,
             Timeout.Infinite,
             executeOnlyOnce: true);
+    }
+
+    /// <summary>
+    /// The shutdown event, for the app and for its supervisor. When Windows refuses the name (an elevated MediaStation of the session made it, or
+    /// another object has it) the result is an event that nobody can set: the start goes on, and <c>--shutdown</c> ends the process by a kill.
+    /// </summary>
+    public static EventWaitHandle Open(string eventName, ILog log)
+    {
+        try
+        {
+            return new EventWaitHandle(initialState: false, EventResetMode.ManualReset, eventName);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or WaitHandleCannotBeOpenedException or IOException)
+        {
+            log.Warn("app", "shutdownEventUnavailable", error: ex);
+            return new EventWaitHandle(initialState: false, EventResetMode.ManualReset);
+        }
     }
 
     public void Dispose()

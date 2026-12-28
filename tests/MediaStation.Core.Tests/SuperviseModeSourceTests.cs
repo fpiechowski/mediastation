@@ -128,7 +128,7 @@ public class SuperviseModeSourceTests
     {
         var source = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MediaStation.App", "Supervise", "SuperviseMode.cs"));
 
-        Assert.Contains("using var shutdown = new NamedReadinessEvent(InstallDefaults.ShutdownEventName);", source, StringComparison.Ordinal);
+        Assert.Contains("using var shutdown = new NamedReadinessEvent(ShutdownListener.Open(InstallDefaults.ShutdownEventName, log));", source, StringComparison.Ordinal);
         Assert.Matches(@"new ConfigFolderStamp\(configDir\),\s+shutdown,\s+sessionEnd\);", source);
     }
 

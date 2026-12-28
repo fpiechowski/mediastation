@@ -113,6 +113,45 @@ public sealed class ShutdownModeTests : IDisposable
     }
 
     [Fact]
+    public async Task An_event_that_windows_refuses_leaves_the_kill()
+    {
+        using var refused = ShutdownListenerTests.Refused(_eventName);
+        _processes.Add(1);
+
+        Assert.Equal(ExitCode.Ok, await Shutdown());
+
+        Assert.Equal([1], _processes.Kills.Select(kill => kill.Pid));
+        Assert.Contains("shutdownEventUnavailable", _log.Messages());
+    }
+
+    // A process that ends loses its path before it leaves the list, and it can still hold its files.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_process_that_is_still_ending_is_not_gone(bool ends)
+    {
+        _processes.Add(1);
+        _processes.AfterKill = pid => _processes.Unreadable.Add(pid);
+        var killed = TimeSpan.Zero;
+        if (ends)
+        {
+            _processes.OnScan = at =>
+            {
+                if (_processes.Kills.Count > 0 && at - _processes.Kills[0].At >= TimeSpan.FromSeconds(1))
+                {
+                    _processes.Unreadable.Clear();
+                    killed = at;
+                }
+            };
+        }
+
+        Assert.Equal(ends ? ExitCode.Ok : ExitCode.ShutdownFailed, await Shutdown());
+
+        Assert.Equal(ends, killed >= TimeSpan.FromSeconds(1));
+        Assert.Equal(!ends, _log.Messages().Contains("shutdownFailed"));
+    }
+
+    [Fact]
     public async Task A_child_that_starts_while_the_supervisor_is_killed_is_killed_too()
     {
         _processes.Add(1);
@@ -257,11 +296,49 @@ public sealed class ShutdownModeTests : IDisposable
         Assert.Equal([process.Id], scan.Unreadable);
     }
 
-    // Read only: the list of the product is narrowed by the name, and a folder of the test owns none of it.
+    // Read only: the list of the product is narrowed by the name, and only the process of the test is in the folder of the test.
     [Fact]
-    public void The_processes_of_the_product_outside_the_folder_are_never_own()
+    public void The_list_of_the_product_has_the_running_program_of_the_folder_and_no_other()
     {
-        Assert.Empty(InstallProcesses.Create().Scan(Path.Combine(_folder, "app")).Own);
+        var root = Path.Combine(_folder, "app");
+        var own = Start(Path.Combine(root, "1.0.0"));
+        Start(Path.Combine(_folder, "other", "1.0.0"));
+
+        Assert.Equal([own.Id], InstallProcesses.Create().Scan(root).Own.Select(process => process.Pid));
+    }
+
+    // Windows names a program by its real path. `--shutdown` started through a junction must not say "nothing runs".
+    [Fact]
+    public void The_program_folder_has_the_path_that_the_list_has_also_through_a_junction()
+    {
+        var root = Path.Combine(_folder, "app");
+        Directory.CreateDirectory(Path.Combine(root, "1.0.0"));
+        var link = Path.Combine(_folder, "link");
+        using (var mklink = Process.Start(new ProcessStartInfo("cmd.exe", $"/d /c mklink /J \"{link}\" \"{root}\"") { CreateNoWindow = true, UseShellExecute = false })!)
+        {
+            mklink.WaitForExit();
+            Assert.Equal(0, mklink.ExitCode);
+        }
+
+        try
+        {
+            var process = Start(Path.Combine(link, "1.0.0"));
+
+            var folder = InstallProcesses.ProgramFolder(new Win32ProcessIdentity(), process.Id);
+
+            Assert.Equal(Path.Combine(root, "1.0.0"), folder, ignoreCase: true);
+            Assert.Equal([process.Id], OnTheStarted().Scan(Path.GetDirectoryName(folder)!).Own.Select(own => own.Pid));
+        }
+        finally
+        {
+            Directory.Delete(link); // Only the link.
+        }
+    }
+
+    [Fact]
+    public void Another_program_gives_no_program_folder()
+    {
+        Assert.Null(InstallProcesses.ProgramFolder(new Win32ProcessIdentity(), Environment.ProcessId));
     }
 
     private InstallProcesses OnTheStarted() => new(new Win32ProcessIdentity(), () => [.. _started.Select(process => process.Id)]);
@@ -306,12 +383,16 @@ public sealed class ShutdownModeTests : IDisposable
 
         public System.Action<int>? AfterKill { get; set; }
 
+        /// <summary>Called at each look at the processes with the time since the start.</summary>
+        public System.Action<TimeSpan>? OnScan { get; set; }
+
         public void Add(params int[] pids) =>
             _alive.AddRange(pids.Select(pid => new OwnProcess(pid, _start, @"C:\app\1.0.0\MediaStation.exe")));
 
         public ProcessScan Scan(string installRoot)
         {
             Assert.Equal(Root, installRoot);
+            OnScan?.Invoke(time.GetUtcNow() - _start);
             if (ExitAfterEvent is { } delay && time.GetUtcNow() - _start >= delay && IsEventSet())
             {
                 _alive.Clear();

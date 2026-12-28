@@ -157,10 +157,20 @@ public sealed class InstallEntryTests : IDisposable
             apartment = Thread.CurrentThread.GetApartmentState();
             thread = Environment.CurrentManagedThreadId;
             done.Set();
-        });
+        }, _log);
 
         Assert.True(done.Wait(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken));
         Assert.Equal(ApartmentState.STA, apartment);
         Assert.NotEqual(caller, thread);
+    }
+
+    // An exception that leaves a thread ends the whole app.
+    [Fact]
+    public void An_error_of_the_repair_is_a_log_entry()
+    {
+        InstallEntryRefresh.RunInBackground(() => throw new IOException("no account"), _log);
+
+        Assert.True(SpinWait.SpinUntil(() => _log.Entries.Count > 0, TimeSpan.FromSeconds(30)));
+        Assert.Equal((LogLevel.Warn, "arpUpdateFailed"), (_log.Entries[0].Level, _log.Entries[0].Msg));
     }
 }

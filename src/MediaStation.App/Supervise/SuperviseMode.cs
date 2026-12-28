@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using MediaStation.App.Platform.System;
+using MediaStation.App.Setup;
 using MediaStation.Core.Install;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Supervise;
@@ -37,7 +38,7 @@ public static class SuperviseMode
                 using var readiness = new NamedReadinessEvent(supervisorPid);
                 using var configBlocked = new NamedReadinessEvent(SupervisedChild.ConfigBlockedEventName(supervisorPid));
                 // AD-32: `--shutdown` sets this event of the session; the supervisor and its child end.
-                using var shutdown = new NamedReadinessEvent(InstallDefaults.ShutdownEventName);
+                using var shutdown = new NamedReadinessEvent(ShutdownListener.Open(InstallDefaults.ShutdownEventName, log));
                 var ports = new SupervisorPorts(
                     new ProcessChildLauncher(supervisorPid),
                     readiness,

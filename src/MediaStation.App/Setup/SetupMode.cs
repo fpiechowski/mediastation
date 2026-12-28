@@ -38,7 +38,11 @@ internal static class SetupMode
             return mode switch
             {
                 CliMode.Register register => (int)RegisterMode.Run(register, exeDirectory, informationalVersion, Account()),
-                CliMode.Shutdown => (int)Shutdown(exeDirectory, resolveDataRoot, InstallProcesses.Create(), InstallDefaults.ShutdownEventName),
+                CliMode.Shutdown => (int)Shutdown(
+                    InstallProcesses.ProgramFolder(new Win32ProcessIdentity(), Environment.ProcessId) ?? exeDirectory,
+                    resolveDataRoot,
+                    InstallProcesses.Create(),
+                    InstallDefaults.ShutdownEventName),
                 CliMode.Launch => LaunchMode.Run(resolveDataRoot(), ScheduledTaskAction.CreateService, LogIn, Console.Error),
                 _ => (int)ExitCode.InvalidArguments,
             };
@@ -59,17 +63,20 @@ internal static class SetupMode
     /// Points the "Apps" entry and the shortcut of this user at the version that runs (<see cref="InstallEntryRefresh"/>), beside the app:
     /// the call returns at once.
     /// </summary>
-    public static void RefreshInstallEntry(InstallContext install, ILog log)
-    {
-        var account = Account();
-        InstallEntryRefresh.RunInBackground(() =>
-            InstallEntryRefresh.Run(install, account.LocalApplicationData, account.UserRegistry, account.ProgramsFolder, log));
-    }
+    public static void RefreshInstallEntry(InstallContext install, ILog log) =>
+        InstallEntryRefresh.RunInBackground(
+            () =>
+            {
+                var account = Account();
+                InstallEntryRefresh.Run(install, account.LocalApplicationData, account.UserRegistry, account.ProgramsFolder, log);
+            },
+            log);
 
-    private static RegisterPorts Account() => new(
+    internal static RegisterPorts Account() => new(
         ScheduledTaskAction.CreateService,
         Registry.CurrentUser,
-        Environment.GetFolderPath(Environment.SpecialFolder.Programs),
+        // Without DoNotVerify a folder that is not there yet gives an empty path, and the shortcut step could not make it.
+        Environment.GetFolderPath(Environment.SpecialFolder.Programs, Environment.SpecialFolderOption.DoNotVerify),
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
         WindowsIdentity.GetCurrent().Name,
         LogIn,

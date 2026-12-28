@@ -82,10 +82,20 @@ internal static class InstallEntryRefresh
         }
     }
 
-    /// <summary>Runs <paramref name="refresh"/> beside the app, on a thread that the Shell accepts (STA).</summary>
-    public static void RunInBackground(System.Action refresh)
+    /// <summary>Runs <paramref name="refresh"/> beside the app, on a thread that the Shell accepts (STA). An error of it is a log entry and never ends the app.</summary>
+    public static void RunInBackground(System.Action refresh, ILog log)
     {
-        var thread = new Thread(() => refresh()) { IsBackground = true, Name = "installEntryRefresh" };
+        var thread = new Thread(() =>
+        {
+            try
+            {
+                refresh();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                log.Warn(Src, "arpUpdateFailed", error: ex);
+            }
+        }) { IsBackground = true, Name = "installEntryRefresh" };
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
     }
