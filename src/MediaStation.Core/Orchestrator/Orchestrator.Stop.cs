@@ -132,9 +132,19 @@ public sealed partial class Orchestrator
 
         // Stop potwierdzony = proces nie żyje: dopiero teraz reguła wyciszenia może zniknąć (przed StartApp restartu).
         var forget = ForgetRule(app);
-        if (!stop.Restart || AnotherAppIsActive(app))
+
+        // A restart of a client follows the one client rule (AD-30): a newer start of Moonlight wins, and another client ends before it.
+        var client = stop.Restart && StartsClient(app);
+        var superseded = client && (_request is not null || _clientStart is not null);
+        var waits = client && !superseded && _apps.Exists(other => !ReferenceEquals(other, app) && HasLiveClient(other));
+        if (!stop.Restart || superseded || waits || AnotherAppIsActive(app))
         {
             app.State = AppLifecycleState.NotRunning;
+            if (waits)
+            {
+                _clientStart = new ClientStart(app.AppId, stop.TransitionId, nameof(RestartApp), IsHiddenOrHiding(app.AppId));
+            }
+
             var commands = new List<Command>();
             if (forget is not null)
             {
@@ -148,20 +158,14 @@ public sealed partial class Orchestrator
             return new OrchestratorResult(commands, Snapshot());
         }
 
-        var cmdId = NextCmdId();
-        app.ForegroundTransition = stop.TransitionId;
-        app.State = AppLifecycleState.Starting;
-        StartElevatedRun(app);
-        ForgetTextFocusOfSession(app.AppId);
-        _pendingStarts.Add(cmdId, app.AppId);
+        var start = StartEntry(app, stop.TransitionId);
         var restartCommands = new List<Command>();
         if (forget is not null)
         {
             restartCommands.Add(forget);
         }
 
-        restartCommands.Add(new StartApp(cmdId, app.AppId));
-        restartCommands.Add(ScheduleStartTimeout(app.AppId));
+        restartCommands.AddRange(start);
         if (CancelTimeout(_stopTimers, app.AppId) is { } stopTimeout)
         {
             restartCommands.Add(stopTimeout);

@@ -556,6 +556,21 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// </summary>
     protected virtual bool? ReadElevated(int pid) => null;
 
+    /// <summary>The game of an adopted client of the game session, for the fact of its window (AD-30); <c>null</c> for every other session.</summary>
+    protected virtual AttachedGame? GameOf(TSession session) => null;
+
+    /// <summary>Whether a start may report the adopted <paramref name="session"/> in place of a new process; <c>MoonlightHost</c> checks the target (AD-30).</summary>
+    protected virtual bool MayReport(StartApp command, TSession session) => true;
+
+    /// <summary>The processes of every session of this host, also of one that is starting or being closed.</summary>
+    protected List<int> SessionProcessIds()
+    {
+        lock (_gate)
+        {
+            return _sessions.Values.Select(session => session.Process).OfType<IHostProcess>().Select(process => process.Id).ToList();
+        }
+    }
+
     /// <summary>
     /// The process whose elevation the fact of <paramref name="window"/> says; by default the process that owns the window. <c>NativeAppHost</c> takes the
     /// activated process of a program of the Store, because <c>ApplicationFrameHost</c> owns its frame.
@@ -599,7 +614,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             }
 
             session.Elevated = session.Elevated == true ? true : elevated ?? session.Elevated;
-            _post(new AppWindowAttached(appId, window.Hwnd, rootPid, adopted, session.Elevated));
+            _post(new AppWindowAttached(appId, window.Hwnd, rootPid, adopted, session.Elevated, Game: GameOf(session)));
             completed?.Invoke();
             return true;
         }
@@ -805,7 +820,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// </summary>
     private bool ReportAdoptedSession(StartApp command, TSession session)
     {
-        if (session is not { Adopted: true, Process: { } process })
+        if (session is not { Adopted: true, Process: { } process } || !MayReport(command, session))
         {
             return false;
         }

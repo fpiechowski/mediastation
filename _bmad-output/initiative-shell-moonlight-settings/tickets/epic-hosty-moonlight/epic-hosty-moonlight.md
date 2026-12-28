@@ -149,3 +149,5 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - 2026-12-28 (auto), z 3.6, otwarte dla UX (EXPERIENCE.md): dwie linie kafelka „W tle” nie mają wzorca; `appCloseFailed` przy starcie używa tekstu `settings.closeFailed`; `dialog.hide.computer` jest nowy.
 - 2026-12-28 (auto), z 3.6, otwarte dla architektury (AD-26, AD-29, AD-30): nowe nazwy kontraktu (kody `gameResult`, pola `moonlight` i snapshotu, `gameId` w `focusRequest`, `StreamWindowLost`, limit 1,8 s); brakuje reguł: użytkownik, który poszedł dalej, nie dostaje `focusRequest`; Core wysyła `StopApp` po wyniku przy żywym kliencie.
 - 2026-12-28 (auto), z 3.6, odbiór na UM760 (best-effort): start, Home i powrót, rozłączenie, koniec gry, kody wyjścia klienta, 3 s.
+- 2026-12-28 (auto), z 3.12, do Winstona: pola `StopApp.Disconnect`, `AppWindowAttached.Game`, `ProbeExisting.Games` i zamknięcie drugiego przejętego klienta po restarcie nie mają reguły (AD-30, AD-10).
+- 2026-12-28 (auto), z 3.12: dawny wpis nadal loguje `host` (DW-670). Prawdziwego klienta i restart sprawdza tylko odbiór na UM760.

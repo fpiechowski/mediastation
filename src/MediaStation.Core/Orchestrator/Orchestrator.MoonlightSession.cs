@@ -57,6 +57,9 @@ public sealed partial class Orchestrator
     // The end of the last session, until the next StartApp of a game.
     private LastOutcomeMemory? _lastOutcome;
 
+    // The session was adopted after a restart of MediaStation and no game started from a screen since, so it has no origin (AD-30).
+    private bool _noOrigin;
+
     // The client is being closed after a result that leaves the app in Failed.
     private bool _failAfterClose;
 
@@ -187,6 +190,7 @@ public sealed partial class Orchestrator
             return step;
         }
 
+        _noOrigin = false;
         var resumed = OnResume(session, hwnd);
         step.Commands.AddRange(resumed.Commands);
         step.Results.Add(new GameResult(requestId, GameAction.Launch, true, null, null));
@@ -258,12 +262,11 @@ public sealed partial class Orchestrator
         CloseThenStart(step);
     }
 
-    // The client of before ends first (AD-30, one client at a time). An end that waits for the computer gets no result.
+    // Every client of before ends first (AD-30, one client at a time). An end that waits for the computer gets no result.
     private void CloseThenStart(SessionStep step)
     {
         var request = _request!;
-        var session = _session!;
-        if (!SessionClientAlive)
+        if (!_apps.Exists(HasLiveClient))
         {
             StartGame(step);
             return;
@@ -271,10 +274,21 @@ public sealed partial class Orchestrator
 
         request.Closing = true;
         _end = null;
-        if (session.State != AppLifecycleState.Stopping)
+        CloseForGame(step, request);
+    }
+
+    private void CloseForGame(SessionStep step, GameRequest request)
+    {
+        switch (CloseClients(step, request.Tried, request.HostId, request.GameId))
         {
-            RememberOwnGame(request.HostId, request.GameId);
-            CloseSession(step);
+            case Clearing.Failed:
+                FailRequest(step, GameErrorCode.AppCloseFailed);
+                break;
+            case Clearing.Free:
+                StartGame(step);
+                break;
+            default:
+                break;
         }
     }
 
@@ -297,8 +311,8 @@ public sealed partial class Orchestrator
 
         var session = _session!;
         _target = new SessionTarget(request.HostId, request.GameId, NameOf(computer, request.GameId));
-        var uuid = request.HostId[MoonlightComputer.IdPrefix.Length..];
-        _entries = [.. _entries.Select(entry => entry.Id == session.AppId && entry is MoonlightApp app ? app with { Host = uuid, App = game.Title } : entry)];
+        SetSessionTarget(request.HostId, game.Title);
+        _noOrigin = false;
 
         computer.OwnGame = null;
         _gameEnded = false;
@@ -321,6 +335,41 @@ public sealed partial class Orchestrator
         step.Changed = true;
         _request = null;
     }
+
+    // The registry entry of the session names the computer and the game of its client.
+    private void SetSessionTarget(string hostId, string title)
+    {
+        var uuid = hostId[MoonlightComputer.IdPrefix.Length..];
+        _entries = [.. _entries.Select(entry => entry.Id == _session!.AppId && entry is MoonlightApp app ? app with { Host = uuid, App = title } : entry)];
+    }
+
+    // The client of before a restart of MediaStation is the session again (AD-30), with the window hidden as at every adoption. It has no origin.
+    private OrchestratorResult OnAdoptSession(AppWindowAttached attached)
+    {
+        if (attached.Game is not { } game || ComputerOf(game.HostId) is not { } computer || GameOf(computer, game.GameId) is not { } known)
+        {
+            return OrchestratorResult.None;
+        }
+
+        var session = _session!;
+        _target = new SessionTarget(game.HostId, game.GameId, NameOf(computer, game.GameId));
+        SetSessionTarget(game.HostId, known.Title);
+        _noOrigin = true;
+        _windowShown = false;
+        _gameEnded = false;
+        _end = null;
+        var registry = new SetAppRegistry(NextCmdId()) { Entries = _entries };
+        var adopted = OnAdopt(session, attached.Hwnd, attached.OtherHwnds, attached.RootPid, attached.Adopted);
+        return CloseSecondClient(session, adopted with { Commands = [registry, .. adopted.Commands] });
+    }
+
+    // The games that the host can adopt: the ones of the computers that are not hidden.
+    private List<ProbeGame> GamesToAdopt() =>
+        [.. _computers
+            .Where(computer => !IsHidden(computer.Known.HostId))
+            .SelectMany(computer => computer.Known.Games
+                .Where(game => !string.IsNullOrWhiteSpace(game.Title))
+                .Select(game => new ProbeGame(computer.Known.HostId, game.Id, computer.Known.HostId[MoonlightComputer.IdPrefix.Length..], game.Title)))];
 
     private void FailRequest(SessionStep step, GameErrorCode code)
     {
@@ -569,7 +618,7 @@ public sealed partial class Orchestrator
         // The user who moved on stays where they are.
         if (end.ReturnToOrigin && _transitionId == end.Transition && _viewChanges == end.ViewChanges)
         {
-            _focus = new FocusRequest(target.HostId, ++_focusSeq, target.GameId);
+            _focus = new FocusRequest(target.HostId, ++_focusSeq, _noOrigin ? null : target.GameId);
         }
 
         var failed = outcome is SessionOutcome.Lost or SessionOutcome.StartFailed;
@@ -604,7 +653,7 @@ public sealed partial class Orchestrator
     }
 
     // StopApp of the session: the host closes the client with no `quit`. The same stop deadline and correlation as a close of an app.
-    private void CloseSession(SessionStep step)
+    private void CloseSession(SessionStep step, bool disconnect = false)
     {
         var session = _session!;
         if (session.State == AppLifecycleState.Stopping)
@@ -617,7 +666,7 @@ public sealed partial class Orchestrator
             step.Commands.Add(new UnmuteProcessTree(NextCmdId(), session.RootPid));
         }
 
-        var stop = new StopApp(NextCmdId(), session.AppId);
+        var stop = new StopApp(NextCmdId(), session.AppId, disconnect);
         session.LateWindowExpected = false;
         session.State = AppLifecycleState.Stopping;
         _pendingStops.Add(stop.CmdId, new PendingStop(session.AppId, Restart: false, TransitionId: 0));
@@ -722,16 +771,9 @@ public sealed partial class Orchestrator
             {
                 FailRequest(step, GameErrorCode.Cancelled);
             }
-            else if (request.Closing && session.State != AppLifecycleState.Stopping)
+            else if (request.Closing)
             {
-                if (session is { State: AppLifecycleState.Failed, StopFailed: true })
-                {
-                    FailRequest(step, GameErrorCode.AppCloseFailed);
-                }
-                else
-                {
-                    StartGame(step);
-                }
+                CloseForGame(step, request);
             }
         }
 
@@ -813,6 +855,9 @@ public sealed partial class Orchestrator
 
         /// <summary>The answer let the game start, and the client of before has to end first.</summary>
         public bool Closing { get; set; }
+
+        /// <summary>The entries whose client the start waited for.</summary>
+        public HashSet<string> Tried { get; } = new(StringComparer.Ordinal);
     }
 
     // The facts of the trigger of an end; the state of the computer comes with the answer to AskCmdId.

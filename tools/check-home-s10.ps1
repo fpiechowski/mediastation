@@ -1014,7 +1014,7 @@ function Invoke-SelfTest {
     # Which host served the tile (log of the run).
     $hostEntry = { param($msg, $src = 'host', $data = @{}) [pscustomobject]@{ msg = $msg; src = $src; data = [pscustomobject]$data } }
     $browserHost = & $hostEntry 'browserHostEnabled' 'app' @{ apps = 1 }
-    $moonHost = & $hostEntry 'moonlightHostEnabled' 'app' @{ apps = 0; clientExe = $null }
+    $moonHost = & $hostEntry 'moonlightHostEnabled' 'app' @{ apps = 0; programSource = $null }
     $moonHarness = & $hostEntry 'devHarnessEnabled' 'app' @{ type = 'Moonlight'; apps = 0 }
     $webHarness = & $hostEntry 'devHarnessEnabled' 'app' @{ type = 'Web'; apps = 1 }
     $browserLaunch = & $hostEntry 'appLaunch' 'browser' @{ appId = 'restore-edge' }

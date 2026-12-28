@@ -100,6 +100,28 @@ public partial class MoonlightHostTests
         Assert.Equal(visible ? [new QuitWindowShown(901)] : [], rig.Posted.OfType<QuitWindowShown>());
     }
 
+    // The process of `quit` has the client file, but it is no client: the search for a foreign client before a start skips it (AD-30).
+    [Fact]
+    public async Task A_start_during_the_quit_of_an_end_leaves_the_quit_process()
+    {
+        var rig = new Rig(entry: PcSession) { QuitRootExitsAfter = null, QuitExitCode = null };
+        rig.Port.QuitGame(new QuitGame(7, AppId, Uuid));
+        await rig.AdvanceUntil(() => rig.QuitProcesses.Count == 1);
+        var info = Assert.Single(rig.QuitStarts);
+        var quit = rig.Client(rig.QuitProcesses[0].Id, info.FileName, $"\"{info.FileName}\" {string.Join(' ', info.ArgumentList)}", window: false);
+
+        await rig.StartAttached(8);
+
+        Assert.False(quit.HasExited);
+        Assert.Equal(0, Assert.Single(rig.QuitProcesses).KillCalls);
+        Assert.Single(rig.Starts);
+        Assert.Empty(rig.PostedCloses);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightForeignClientClosed");
+
+        rig.QuitProcesses[0].Exit();
+        await rig.AdvanceUntil(() => rig.Posted.OfType<GameQuitEnded>().Any());
+    }
+
     // The old entry with `host` and `app` keeps its `quit` (AD-10); only the report of its window is new (DW-307).
     [Theory]
     [InlineData(true)]

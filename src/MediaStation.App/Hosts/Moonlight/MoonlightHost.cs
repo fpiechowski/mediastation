@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -29,7 +30,9 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// own live window and, without a session, adopts a live client left by a previous MediaStation instance (ticket 10.7, AD-10): the process whose image
 /// is the resolved client and whose command line is <c>stream &lt;host&gt; &lt;app&gt;</c> of the entry, with a visible <c>SDL_app</c> window of its own
 /// in its tree; it is reported as <see cref="AppWindowAttached"/> and logged with <c>adopted: true</c>, and the Orchestrator decides the state and the
-/// audio rule. A client without that window (the session ended on the host side) or with another command line is left alone (silence). A <see cref="StartApp"/>
+/// audio rule. The probe leaves a client without that window (the session ended on the host side) and a client with another command line; the next
+/// <see cref="StartApp"/> of any entry closes them with no <c>quit</c> before it starts, so only one client runs (ticket 3.12, AD-30). The game session
+/// adopts the client of a <c>stream &lt;uuid&gt; &lt;game&gt;</c> line of a game that the probe names. A <see cref="StartApp"/>
 /// does the same search before it starts a process, so an OK that comes before the probe does not start a second <c>stream</c>. The exit of MediaStation
 /// never stops the client (AD-17: no job object, no stop on exit). The host reports facts and never raises a window itself
 /// (AD-14, AD-15). Work runs on background tasks, so the port methods do not block the Orchestrator loop, and no exception crosses the port (AD-4).
@@ -170,6 +173,15 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         /// <summary>The entry is the game session (AD-30): the stop has no <c>quit</c>, the host observes the stream window.</summary>
         public bool IsSession;
 
+        /// <summary>The game of an adopted session (AD-30); <c>null</c> for a session that this instance started.</summary>
+        public AttachedGame? Game;
+
+        /// <summary>The title of the game of the session, to compare the target of a next start; it is in no log (AD-29).</summary>
+        public string? Title;
+
+        /// <summary>The last stop of the session had <see cref="StopApp.Disconnect"/>: the close goes as for the game session.</summary>
+        public volatile bool Disconnect;
+
         /// <summary>Which window the last close of the session targeted: <c>qt</c> (the Qt main window) or <c>session</c> (the attached window); <c>null</c> before a close.</summary>
         public volatile string? CloseTargetKind;
     }
@@ -196,7 +208,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// </summary>
     protected override long CloseTarget(Session session)
     {
-        if ((session.AppMode || session.IsSession) && session.Process is { } process)
+        if ((session.AppMode || session.IsSession || session.Disconnect) && session.Process is { } process)
         {
             try
             {
@@ -204,7 +216,8 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 var windows = _windows.EnumerateTopLevel().ToList();
 
                 // The session closes its stream window while it has one (AD-30); without it the Qt window, which may show an error, gets the close.
-                if (session.IsSession && StreamWindowOf(windows, tree) is { } stream)
+                // A stream client that another client replaces is closed the same way.
+                if (!session.AppMode && StreamWindowOf(windows, tree) is { } stream)
                 {
                     session.CloseTargetKind = "session";
                     return stream.Hwnd;
@@ -469,10 +482,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 
     protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(Session session, StopApp command, Func<TimeSpan> left)
     {
-        if (session.AppMode || session.IsSession)
+        session.Disconnect = command.Disconnect;
+        if (session.AppMode || session.IsSession || command.Disconnect)
         {
-            // No `quit` (AD-10, AD-30): in app mode MediaStation does not know the host, and the session of a game only disconnects. The game on the host
-            // stays. `WM_CLOSE`, then a kill. A root that is already dead was closed by nobody (DW-389).
+            // No `quit` (AD-10, AD-30): in app mode MediaStation does not know the host, the session of a game only disconnects, and so does a client that
+            // another one replaces. The game on the host stays. `WM_CLOSE`, then a kill. A root that is already dead was closed by nobody (DW-389).
             var closed = session.Process is { HasExited: true }
                 ? new StopOutcome(true, "none")
                 : await CloseAndKillAsync(session, left).ConfigureAwait(false);
@@ -508,8 +522,64 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             return;
         }
 
-        TryAdopt(app, exe, "probe", reported: null);
+        if (app.IsSession)
+        {
+            AdoptGame(app, exe, command.Games);
+            return;
+        }
+
+        TryAdopt(app, exe, _processes(), _processParents(), "probe", reported: null);
     }
+
+    /// <summary>
+    /// The client of the game session of a previous MediaStation instance (AD-30): a <c>stream &lt;uuid&gt; &lt;game&gt;</c> line of a game of
+    /// <paramref name="games"/>, the whole title, with a stream window. A line that a stream entry of the registry has is the client of that entry.
+    /// </summary>
+    private void AdoptGame(MoonlightApp app, string exe, IReadOnlyList<ProbeGame> games)
+    {
+        if (games.Count == 0)
+        {
+            return;
+        }
+
+        var parents = _processParents();
+        var entries = _apps.Values.Where(entry => entry is { IsSession: false, Host: not null, App: not null }).ToList();
+        var found = new Dictionary<int, ProbeGame>();
+        foreach (var process in MoonlightCli.ClientsOf(_processes(), exe))
+        {
+            if (!entries.Any(entry => MoonlightCli.IsStreamOf(process.CommandLine, entry.Host!, entry.App!))
+                && games.FirstOrDefault(game => MoonlightCli.IsStreamOf(process.CommandLine, game.Uuid, game.Title)) is { } game)
+            {
+                found[process.Pid] = game;
+            }
+        }
+
+        foreach (var pid in ProcessRoots.Topmost(found.Keys.ToHashSet(), parents))
+        {
+            var game = found[pid];
+            Func<Session> create = () => new Session
+            {
+                Exe = exe,
+                Host = game.Uuid,
+                IsSession = true,
+                Game = new AttachedGame(game.HostId, game.GameId),
+                Title = game.Title,
+            };
+            if (TryAdopt(app.Id, [pid], parents, "probe", create, reported: null))
+            {
+                return;
+            }
+        }
+    }
+
+    protected override AttachedGame? GameOf(Session session) => session.Game;
+
+    /// <summary>An adopted session of the game is the client of the next start only when it streams the target of the entry (AD-30).</summary>
+    protected override bool MayReport(StartApp command, Session session) =>
+        !_apps.TryGetValue(command.AppId, out var app)
+        || !app.IsSession
+        || (string.Equals(session.Host, app.Host, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(session.Title, app.App, StringComparison.OrdinalIgnoreCase));
 
     protected override async Task StartCoreAsync(StartApp command, long received)
     {
@@ -524,15 +594,36 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             var configured = _configuredExe();
             if (MoonlightCli.ResolveExecutable(configured, _programFiles, _fileExists) is not { } exe)
             {
+                // The folder of the program can hold the name of the Windows account, so the log has only where the path comes from.
                 FailWith(command, "clientNotFound", new Dictionary<string, object?>
                 {
-                    ["path"] = configured ?? MoonlightCli.DefaultExecutable(_programFiles),
+                    ["programSource"] = configured is null ? "default" : "given",
                 });
                 return;
             }
 
+            // One read of the processes serves the close of a client of no entry and the adoption; without it the start goes on (AD-30).
+            IReadOnlyList<ProcessCommandLine>? processes = null;
+            IReadOnlyList<KeyValuePair<int, int>> parents = [];
+            try
+            {
+                processes = _processes();
+                parents = _processParents();
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                processes = null;
+                LogSearchFailed(app.Id, ex);
+            }
+
+            if (processes is not null && await CloseForeignClientsAsync(app, exe, processes, parents, received).ConfigureAwait(false) is { } survivor)
+            {
+                FailWith(command, "previousStillRuns", new Dictionary<string, object?> { ["pid"] = survivor });
+                return;
+            }
+
             // A client that still streams this entry (left by a previous MediaStation instance) is reported, not started a second time.
-            if (TryReportExisting(command, reported => TryAdopt(app, exe, "start", reported)))
+            if (TryReportExisting(command, reported => processes is not null && TryAdopt(app, exe, processes, parents, "start", reported)))
             {
                 return;
             }
@@ -564,7 +655,8 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
-                startError = ex.Message;
+                // The text of the exception can hold the path of the program.
+                startError = ex.GetType().Name;
             }
             finally
             {
@@ -590,9 +682,8 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
             _log.Info(Src, "appLaunch", new Dictionary<string, object?>
             {
                 ["appId"] = app.Id,
-                ["commandLine"] = $"\"{exe}\" {string.Join(' ', logged)}".TrimEnd(),
+                ["commandLine"] = $"{Path.GetFileName(exe)} {string.Join(' ', logged)}".TrimEnd(),
                 ["args"] = logged,
-                ["workingDirectory"] = info.WorkingDirectory,
                 ["removedEnvironment"] = launch.EnvironmentToRemove,
                 ["pid"] = started.Id,
             });
@@ -617,13 +708,126 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
     /// candidate in pid order that qualifies wins. Returns <c>false</c> when nothing was adopted, also when an app that got a session meanwhile
     /// keeps it (the first registration wins). Slow (WMI): off the Orchestrator loop.
     /// </summary>
-    private bool TryAdopt(MoonlightApp app, string exe, string trigger, global::System.Action? reported)
+    private bool TryAdopt(
+        MoonlightApp app,
+        string exe,
+        IReadOnlyList<ProcessCommandLine> processes,
+        IReadOnlyList<KeyValuePair<int, int>> parents,
+        string trigger,
+        global::System.Action? reported) =>
+        TryAdopt(
+            app.Id,
+            AdoptionRootsOf(app, exe, processes, parents),
+            parents,
+            trigger,
+            () => new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode, IsSession = app.IsSession, Title = app.App },
+            reported);
+
+    private static IReadOnlyList<int> AdoptionRootsOf(
+        MoonlightApp app,
+        string exe,
+        IReadOnlyList<ProcessCommandLine> processes,
+        IReadOnlyList<KeyValuePair<int, int>> parents) =>
+        app.IsAppMode
+            ? MoonlightCli.AppModeAdoptionRoots(processes, parents, exe)
+            : MoonlightCli.AdoptionRoots(processes, parents, exe, app.Host!, app.App!);
+
+    /// <summary>
+    /// Closes every client that no entry has, before a start of <paramref name="app"/> (AD-30): a process of the client file that is no session of this
+    /// host, that this start does not adopt and that is no <c>quit</c>, <c>list</c> or <c>pair</c>. <c>WM_CLOSE</c>, then a kill, within the time left
+    /// for the window; never <c>quit</c>. Returns the pid of the first one that still runs after that, else <c>null</c>. A search that throws is logged
+    /// and closes nothing.
+    /// </summary>
+    private async Task<int?> CloseForeignClientsAsync(
+        MoonlightApp app,
+        string exe,
+        IReadOnlyList<ProcessCommandLine> processes,
+        IReadOnlyList<KeyValuePair<int, int>> parents,
+        long received)
     {
-        var parents = _processParents();
-        var roots = app.IsAppMode
-            ? MoonlightCli.AppModeAdoptionRoots(_processes(), parents, exe)
-            : MoonlightCli.AdoptionRoots(_processes(), parents, exe, app.Host!, app.App!);
-        return TryAdopt(app.Id, roots, parents, trigger, () => new Session { Exe = exe, Host = app.Host, AppMode = app.IsAppMode, IsSession = app.IsSession }, reported);
+        List<(int Pid, string Line)> foreign;
+        List<WindowInfo> windows = [];
+        try
+        {
+            var clients = MoonlightCli.ClientsOf(processes, exe).ToDictionary(process => process.Pid, process => process.CommandLine);
+            if (clients.Count == 0)
+            {
+                return null;
+            }
+
+            // The windows are read only when there is something to decide: a client that this start can adopt, or one to close. The session of the entry
+            // is read before the processes of the sessions, so a probe that adopts between the two reads is in one of them.
+            IReadOnlyList<int> candidates = CurrentSession(app.Id) is null ? AdoptionRootsOf(app, exe, processes, parents) : [];
+            var kept = SessionProcessIds();
+            if (candidates.Count > 0)
+            {
+                windows = _windows.EnumerateTopLevel().ToList();
+                foreach (var pid in candidates)
+                {
+                    if (PickWindow(app.Id, windows, WindowTreePicker.Descendants(pid, parents)) is not null)
+                    {
+                        kept.Add(pid);
+                        break;
+                    }
+                }
+            }
+
+            var own = kept.SelectMany(pid => WindowTreePicker.Descendants(pid, parents)).ToHashSet();
+            foreign = [.. ProcessRoots.Topmost(clients.Keys.ToHashSet(), parents).Where(pid => !own.Contains(pid)).Select(pid => (pid, clients[pid]))];
+            if (foreign.Count > 0 && candidates.Count == 0)
+            {
+                windows = _windows.EnumerateTopLevel().ToList();
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogSearchFailed(app.Id, ex);
+            return null;
+        }
+
+        foreach (var (pid, line) in foreign)
+        {
+            // A probe can adopt a client after the reads above, also during the close of the one before. That client is a session now: the Orchestrator
+            // decides about it, and a kill here would report its end as the end of that session.
+            using var process = SessionProcessIds().Contains(pid) ? null : OpenCandidate(pid);
+            if (process is null)
+            {
+                continue;
+            }
+
+            var tree = WindowTreePicker.Descendants(pid, parents);
+            var stream = StreamWindowOf(windows, tree);
+            var withoutWindow = MoonlightCli.IsStreamLine(line)
+                ? stream is null
+                : app.IsAppMode && MoonlightCli.IsAppModeCommandLine(line) && MoonlightCli.PickAppWindow(windows, tree) is null;
+            TimeSpan Left() => _windowTimeout - _time.GetElapsedTime(received);
+            var graceful = await ProcessTreeStop.CloseThenKillAsync(
+                process,
+                (stream ?? MoonlightCli.FindQtMainWindow(windows, tree))?.Hwnd ?? 0,
+                _postClose,
+                _time,
+                _log,
+                Src,
+                HostStopBudget.Limit(HostTimes.GracefulClose, HostTimes.GracefulClose + HostTimes.KillExit, Left()),
+                () => HostStopBudget.Limit(HostTimes.KillExit, HostTimes.KillExit, Left())).ConfigureAwait(false);
+
+            // As after the close of a previous session: the rest of the start blocks in the wait for the window, so it leaves the timer thread.
+            await Task.Yield();
+            if (!process.HasExited)
+            {
+                return pid;
+            }
+
+            _log.Info(Src, "moonlightForeignClientClosed", new Dictionary<string, object?>
+            {
+                ["appId"] = app.Id,
+                ["pid"] = pid,
+                ["reason"] = withoutWindow ? "noStreamWindow" : "unknownLine",
+                ["graceful"] = graceful,
+            });
+        }
+
+        return null;
     }
 
     protected override void OnAdoptionSkipped(string appId, int pid, string reason, string trigger)
@@ -941,7 +1145,6 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 ["cmdId"] = command.CmdId,
                 ["host"] = session.Host,
                 ["args"] = launch.Args,
-                ["workingDirectory"] = info.WorkingDirectory,
                 ["removedEnvironment"] = launch.EnvironmentToRemove,
                 ["pid"] = started.Id,
             });

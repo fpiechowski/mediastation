@@ -18,6 +18,36 @@ public class MoonlightCliTests
             MoonlightCli.BuildArguments("desktop", "Desktop"));
     }
 
+    [Theory]
+    [InlineData("\"C:\\M\\Moonlight.exe\" stream alder Desktop", true)]
+    [InlineData("Moonlight.exe STREAM beta TEST-GAME-1 --display-mode borderless", true)]
+    [InlineData("Moonlight.exe", false)]
+    [InlineData("Moonlight.exe quit alder", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void A_stream_line_is_a_stream_of_any_computer_and_game(string? commandLine, bool expected)
+    {
+        Assert.Equal(expected, MoonlightCli.IsStreamLine(commandLine));
+    }
+
+    [Fact]
+    public void A_client_is_a_process_of_the_client_file_that_is_no_helper()
+    {
+        const string exe = @"C:\M\Moonlight.exe";
+        ProcessCommandLine[] processes =
+        [
+            new(1, exe, $"\"{exe}\""),
+            new(2, @"c:\m\MOONLIGHT.exe", "Moonlight.exe stream alder Desktop"),
+            new(3, exe, "Moonlight.exe quit alder"),
+            new(4, exe, "Moonlight.exe list alder --csv"),
+            new(5, exe, "Moonlight.exe pair alder"),
+            new(6, exe, ""),
+            new(7, @"C:\N\Moonlight.exe", "Moonlight.exe"),
+        ];
+
+        Assert.Equal([1, 2], MoonlightCli.ClientsOf(processes, exe).Select(process => process.Pid));
+    }
+
     [Fact]
     public void Default_executable_is_the_moonlight_game_streaming_folder_under_program_files()
     {

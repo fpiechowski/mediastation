@@ -339,6 +339,15 @@ public class CoreMessageContractTests
         Assert.Equal(stop, back);
     }
 
+    // Ticket 3.12: the close of the client of before, with no `quit`.
+    [Fact]
+    public void A_disconnect_of_a_stop_app_command_round_trips()
+    {
+        var back = ContractJson.DeserializeEnvelope<Command>(ContractJson.SerializeEnvelope<Command>(new StopApp(6, "moonlight-app", Disconnect: true)));
+
+        Assert.True(Assert.IsType<StopApp>(back).Disconnect);
+    }
+
     [Fact]
     public void Probe_existing_command_envelope_serializes_with_cmd_id_first_and_round_trips()
     {
@@ -453,11 +462,34 @@ public class CoreMessageContractTests
         var json = ContractJson.SerializeEnvelope(attached);
 
         Assert.Equal(
-            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true,"elevated":null,"otherHwnds":null}}""",
+            """{"v":1,"type":"appWindowAttached","payload":{"appId":"netflix","hwnd":6699,"rootPid":4321,"adopted":true,"elevated":null,"otherHwnds":null,"game":null}}""",
             json);
         var back = ContractJson.DeserializeEnvelope<Event>(json);
         Assert.IsType<AppWindowAttached>(back);
         Assert.Equal(attached, back);
+    }
+
+    // Ticket 3.12: the adopted client of the session names its game.
+    [Fact]
+    public void The_game_of_an_adopted_window_fact_round_trips()
+    {
+        Event attached = new AppWindowAttached("moonlight-session", 5, 6, Adopted: true, Game: new AttachedGame("host-1", 2));
+
+        var back = ContractJson.DeserializeEnvelope<Event>(ContractJson.SerializeEnvelope(attached));
+
+        Assert.Equal(new AttachedGame("host-1", 2), Assert.IsType<AppWindowAttached>(back).Game);
+    }
+
+    // Ticket 3.12: the titles of the games go to the host in the process only, so the JSON of the command has none.
+    [Fact]
+    public void The_games_of_a_probe_are_not_in_its_json()
+    {
+        Command probe = new ProbeExisting(3, "moonlight-session") { Games = [new ProbeGame("host-1", 1, "uuid-1", "TEST-GAME-1")] };
+
+        var json = ContractJson.SerializeEnvelope(probe);
+
+        Assert.Equal("""{"v":1,"type":"probeExisting","payload":{"cmdId":3,"appId":"moonlight-session"}}""", json);
+        Assert.DoesNotContain("TEST-", probe.ToString(), StringComparison.Ordinal);
     }
 
     // Ticket 2.8: a website tile with more windows gives their handles.

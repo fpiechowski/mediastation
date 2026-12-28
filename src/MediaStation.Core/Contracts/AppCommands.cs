@@ -51,8 +51,13 @@ public sealed record StartApp(long CmdId, string AppId) : Command(CmdId);
 /// <summary>
 /// Komenda zamknięcia aplikacji do hosta jej <see cref="AppType"/> (AD-4, AD-11). Niesie wyłącznie
 /// <see cref="AppId"/>, bo host zna swoje aplikacje i wie, jak zakończyć proces.
+/// <see cref="Disconnect"/> is true when another Moonlight client takes the place of this one (AD-30): the Moonlight host then only closes the client and
+/// sends no <c>quit</c>, also for an entry with <c>host</c> and <c>app</c>. The other hosts do not read it. JSON writes it only when it is true.
 /// </summary>
-public sealed record StopApp(long CmdId, string AppId) : Command(CmdId);
+public sealed record StopApp(
+    long CmdId,
+    string AppId,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Disconnect = false) : Command(CmdId);
 
 /// <summary>
 /// End the game that runs on a computer (AD-30): the host of the session entry <see cref="AppId"/> runs <c>quit</c> with <see cref="Host"/>, the argument of
@@ -73,8 +78,27 @@ public sealed record QuitWindowShown(long Hwnd) : Event;
 /// <see cref="AppWindowAttached"/>, albo milczy. Cisza jest poprawną odpowiedzią — brak żywej aplikacji
 /// nie jest porażką komendy, więc sonda nie ma korelacji <see cref="CommandCompleted"/>/<see cref="CommandFailed"/>.
 /// Niesie wyłącznie <see cref="AppId"/>, bo host zna swoje aplikacje.
+/// The one exception is the probe of the game session (AD-30): the host knows no catalog, so <see cref="Games"/> holds the games that it can adopt.
+/// They stay in the process: they hold titles, and no contract carries them.
 /// </summary>
-public sealed record ProbeExisting(long CmdId, string AppId) : Command(CmdId);
+public sealed record ProbeExisting(long CmdId, string AppId) : Command(CmdId)
+{
+    [JsonIgnore]
+    public IReadOnlyList<ProbeGame> Games { get; init; } = [];
+
+    public bool Equals(ProbeExisting? other) => other is not null && CmdId == other.CmdId && AppId == other.AppId && Games.SequenceEqual(other.Games);
+
+    public override int GetHashCode() => HashCode.Combine(CmdId, AppId, Games.Count);
+
+    public override string ToString() => $"ProbeExisting {{ CmdId = {CmdId}, AppId = {AppId}, Games = {Games.Count} }}";
+}
+
+/// <summary>One game of the catalog for the adoption of a client of before a restart (AD-30): the uuid of the computer and the title of the game.</summary>
+public sealed record ProbeGame(string HostId, int GameId, string Uuid, string Title)
+{
+    // A title is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"ProbeGame {{ HostId = {HostId}, GameId = {GameId} }}";
+}
 
 /// <summary>
 /// Komenda odświeżenia sesji CDP przeglądarki aplikacji (AD-4, AD-10): host web odtwarza połączenie

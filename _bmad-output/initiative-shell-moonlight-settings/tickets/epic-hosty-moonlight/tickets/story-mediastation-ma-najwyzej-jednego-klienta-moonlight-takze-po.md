@@ -14,7 +14,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 tracker_id: "MED-223"
 remote: "nimbalyst://MED-223"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # MediaStation ma najwyżej jednego klienta Moonlight, także po restarcie
