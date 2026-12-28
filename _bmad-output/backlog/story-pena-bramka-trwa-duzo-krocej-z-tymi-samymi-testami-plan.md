@@ -10,9 +10,9 @@ route_source: pinned
 risk: medium
 review: thorough
 review_source: pinned
-lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment, adversarial]
 review_loop_iteration: 0
-followup_review_recommended: true
+followup_review_recommended: false
 context:
   - _bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami.md
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
@@ -34,6 +34,10 @@ deferred:
       DW-NEW-backlog-67-3: Self-test run-gates.ps1 wypisuje SELFTEST PASS, gdy błąd przerywa pętlę przypadków.
     evidence: |-
       Zdarzenie w biegu starego kodu REQ-10 (backlog-67-dev-test-19.log): 3 linie przypadków zamiast 10 i PASS z kodem 0. Klasa xUnit self-testu liczy linie, więc bramka to łapie.
+  - summary: >-
+      DW-NEW-backlog-67-4: Przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7.
+    evidence: |-
+      Niezależny review backlog-67 (V2). Klasy xUnit uruchamiają self-test bramki tylko przez pwsh; w 5.1 dowodzi go ręczny -SelfTest (backlog-67-dev-test-2..5.log, obie edycje zielone).
 ---
 
 <intent-contract>
@@ -115,7 +119,7 @@ Strażnicy tekstu, które muszą zostać zielone bez edycji:
 - [x] `tools/check-netflix-dpad/steps-14-watch-keys.ps1` -- w :370 użyć `New-HoldClock`; wartości 1200 i 4000 ms zostają -- żywy krok działa jak dziś
 - [x] `tools/check-watch-keys-prompt.ps1` -- zegar symulowany: `Start-Sleep` dodaje swój czas, a każdy odczyt `ElapsedMilliseconds` dodaje 1 ms -- ok. 100 s mniej w każdym z 4 biegów
 - [x] `web/vitest.edge.config.ts` -- zamiast `fileParallelism: false` dać `maxWorkers: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))`; poprawić komentarz -- REQ-01, REQ-04
-- [x] `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md` -- wpisać do `## Implementation Notes` zmierzone czasy obok oczekiwanych, wynik porównania nazw i dowód „czerwony na starym kodzie” dla obu przypadków REQ-10 -- REQ-09
+- [x] `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md` -- wpisać do `## Implementation Notes` zmierzone czasy obok oczekiwanych, wynik porównania nazw i dowód „czerwony na starym kodzie” dla obu przypadków REQ-10 (`step-timeout-orphan`: nie pokazany, patrz `## Implementation Notes`) -- REQ-09
 
 **Acceptance Criteria:**
 - REQ-01: WHEN pełna bramka biegnie na ALDER bez innej bramki, `run-gates.ps1` shall skończyć najwyżej po 20 min od startu do linii `GATE` (dowodzi bramka scalenia).
@@ -223,6 +227,52 @@ Siedem brakujących nazw `dotnet` (`RunGatesScriptTests` 4, `CiWorkflowTests` 2,
 - `[low]` `[reject]` `idle-facts-stream-session` widzi w puli więcej powłok — opisane w DW-512; znikający pid daje `NotFound`, który kod obsługuje.
 - `[low]` `[reject]` `dotnet-test` jest wolniejszy (222 s zamiast 185 s) — to nowe wymagane testy; pula oszczędza dużo więcej.
 - `[false]` `[reject]` `run-pure-checks.ps1` nie był żądany — `## Verification` wymaga biegów kroków czystych checków bez pełnej bramki.
+
+## Independent review
+
+Sesja `bmad-review` na ALDER (B760 Pro RS/D4), 2026-12-28 (auto). Część 1: diff `197dde1e..7a32bd47`, soczewki adversarial (16 ustaleń), verification-gap (7) i edge-case-hunter (10), razem 33. Część 2: `7a32bd47..fd70bee1` w `tools`, `tests` i `web`, bez nowego biegu soczewek. Commit `fdd94f4b` zmienia tylko dokumenty. Review nie uruchomił testów i nie zmienił kodu. Werdykt: żadna dalsza poprawka nie jest konieczna.
+
+**Patch (P1-P11, w kodzie i sprawdzone).** Opis poprawek jest w `## Implementation Notes`.
+
+| # | Ustalenia | Problem |
+| --- | --- | --- |
+| P1 | A1 | W 5.1 późny odczyt uchwytu gubił kod wyjścia. |
+| P2 | A2 | Wyjątek puli kończył bramkę bez raportu. |
+| P3 | A4, E1, E2 | Bez Job Object i bez listy procesów dziecko żyło dalej; zawieszone WMI blokowało pulę. |
+| P4 | A16 | `finally` puli nie zamykał Job Object i pomijał potomków. |
+| P5 | A3 | Pliki wyjścia były usuwane także po błędzie odczytu lub zapisu logu. |
+| P6 | A12, E3 | `pure-report-order` czekał 60 s na 13 powłok. |
+| P7 | A11, V7, E4, E5, E6 | Limity 15 s w nowych testach puli były za krótkie pod obciążeniem. |
+| P8 | V1, A15 | `run-pure-checks.ps1` nie miał testu. |
+| P9 | V3 | Droga bez Job Object nie miała testu. |
+| P10 | V4, E10 | Linia `ended` nie miała wyniku, a test nie sprawdzał jej momentu. |
+| P11 | V5 | `no-host` nie sprawdzał kolejności linii. |
+
+Poprawka ujemnego czasu biegu (`fd70bee1`) jest prawidłowa.
+
+**Zamknięte przez ticket 5.2.** D1 (A13, V6, E7): `check-checks-module` ma teraz limit 20 min, a w puli trwa w 5.1 190-209 s.
+
+**Defer.**
+- D2 (A8, E8): limit 6 s w `process-runner-call-limit` self-testu `live-run`; DW-552.
+- D3 (A9, A10): progi 9 s i 1250 ms w czystych checkach; DW-NEW-backlog-67-2.
+- D4 (V2): przypadki limitu całej bramki biegną automatycznie tylko w pwsh 7; DW-NEW-backlog-67-4.
+- Z części 2: self-test bramki wypisuje `SELFTEST PASS`, gdy wyjątek przerywa pętlę przypadków. Wada jest starsza niż ticket; DW-NEW-backlog-67-3.
+
+**Reject.**
+- A5: brak Job Object jest cichy. Plan zostawia wtedy listę procesów, a P3 i P9 zamykają skutek.
+- A6: bieg, który sam skończył się tuż po limicie, może dać `PASS`. Limit chroni przed zawieszeniem i nie mierzy czasu.
+- A7: runner i krok `selftests` miały ten sam limit 30 min. Było tak przed ticketem, a po 5.2 krok ma 125 min.
+- A14: `run-pure-checks.ps1` nie bierze mutexu. To decyzja planu: mutex trzyma wywołujący.
+- E9: obie edycje mogą trafić na ten sam zwolniony port. Ten wyścig istniał już z każdym procesem maszyny, a grupa kosztowałaby ok. 95 s bramki.
+
+**Dowody.**
+- Nazwy przypadków, porównanie z backlog-66: `selftest`, `check`, `vitest`, `vitest-edge` i cztery skrypty spoza inwentarza mają 0 brakujących. Brakuje 7 nazw `dotnet` i 1 nazwy `node`. Nie ma ich też w scalonym `master` (`cfabc55f`), a gałąź nie zmienia tych plików. Ten ticket nie usuwa żadnego przypadku.
+- Ręczne biegi `-SelfTest` (logi 2-5) mają po 30 linii `PASS selftest` na 30 przypadków części, więc wada DW-NEW-backlog-67-3 ich nie dotyczy.
+- REQ-10 na starym kodzie: `step-output-held` jest czerwony w obu edycjach. `step-timeout-orphan` nie jest pokazany jako czerwony; logi 19 i 21 pokazują tylko wyjątek odczytu w harnessie.
+
+**Decyzja (Ticket Lead, 2026-12-28 (auto)).** Trzy zielone biegi self-testów i czystych checków są na `2fc0e1eb`. Po poprawce czasu `fd70bee1` każdy z tych kroków ma jeden zielony bieg z `MS_GATE_PARALLEL=2`, a klasa `ProcessPoolScriptTests` ma 32/32. Pełny `dotnet test` i `run-gates.ps1 -SelfTest` nie biegły po tej poprawce. Lead przyjmuje ten stan: poprawka zmienia tylko pomiar czasu i czekanie na koniec procesu, a całość uruchamia bramka scalenia.
+
+Żywe punkty: `not-applicable`, powód `live checks off`.
 
 ## Design Notes
 
@@ -392,7 +442,7 @@ Status: built
 - `web/vitest.edge.config.ts`, `web/page/edge/edge-workers.test.ts` — workery L3.
 - `tests/MediaStation.Core.Tests/ProcessPoolScriptTests.cs`, `RunGatesSelfTestTests.cs` — testy.
 
-**Review.** Review w przebiegu: 29 ustaleń, 15 patch, 2 defer, 12 reject (`## Review Triage Log`). Niezależny review, część 1: P1-P11 zastosowane (`## Implementation Notes`). `followup_review_recommended: true`: poprawki o średniej wadze dotykają zatrzymania procesów i raportu przy błędzie, a ich część 2 jest osobnym review.
+**Review.** Review w przebiegu: 29 ustaleń, 15 patch, 2 defer, 12 reject (`## Review Triage Log`). Niezależny review, część 1: P1-P11 zastosowane (`## Implementation Notes`). Część 2 sprawdziła te poprawki i nie wymaga dalszych (`## Independent review`), więc `followup_review_recommended: false`.
 
 **Ryzyka pozostałe.** Czas całej bramki i runner CI nie są zmierzone. `step-timeout-orphan` nie jest pokazany jako czerwony na starym kodzie. Progi zegarowe pod obciążeniem puli (DW-552, DW-NEW-backlog-67-2).
 

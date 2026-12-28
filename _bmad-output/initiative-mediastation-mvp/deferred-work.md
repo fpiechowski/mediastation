@@ -6956,7 +6956,7 @@ status: open
 
 ### DW-NEW-backlog-67-2: progi zegarowe `ring-back` i `fetch-interceptor` biegną pod obciążeniem puli (unverified)
 origin: niezależny przegląd backlog-67 (A9, A10), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
-location: `tools/check-dpad-title-steps.ps1` (`ring-back`, `$elapsed -lt $RingGapMs`), `tools/check-checks-module.ps1` (przypadki `fetch-interceptor-live-*`)
+location: `tools/check-dpad-title-steps.ps1` (`ring-back`, `$elapsed -lt $RingGapMs`), `tools/check-checks-module.ps1` (przypadki `fetch-interceptor-refuses-blank-and-a-service-page` i `fetch-interceptor-refuses-no-page`)
 source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
 severity: medium (unverified)
 evidence: od backlog-67 czyste checki biegną w bramce równolegle. Progi 1250 ms i 9 s nie mają zmierzonego zapasu pod tym obciążeniem. Trzy biegi czystych checków w puli były zielone.
@@ -6971,5 +6971,15 @@ source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-sam
 severity: low
 evidence: błąd kończący instrukcję w pętli (`IOException` z odczytu pliku) przerywa pętlę; skrypt wypisuje `SELFTEST PASS (10 cases)` po 3 przypadkach i kończy się kodem 0. Ta sama budowa pętli jest na `master` sprzed ticketu. Klasy xUnit `RunGatesSelfTestPart*Tests` liczą linie `PASS selftest`, więc `dotnet-test` to łapie; ręczny `-SelfTest` nie.
 reason: wada sprzed ticketu, poza jego celem. Naprawa: liczyć wykonane przypadki i dać `SELFTEST FAIL`, gdy liczba różni się od liczby przypadków.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-67-4: przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7
+origin: niezależny przegląd backlog-67 (V2), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`Run` uruchamia tylko `pwsh`), `tools/run-gates.ps1` (przypadki `step-timeout`, `step-timeout-orphan`, `step-output-held`, `pure-timeout`)
+source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
+severity: low
+evidence: self-test bramki biegnie w `dotnet-test` tylko w pwsh 7. W 5.1 `ProcessPoolScriptTests` sprawdza osobno pulę, odczyt i ocenę kroku, ale nie cały ciąg: limit, następne kroki, `GATE FAIL`. Ręczny `-SelfTest` w 5.1 był zielony (60 przypadków).
+reason: regresja tylko w 5.1 nie da czerwieni w bramce. Naprawa: uruchomić te cztery przypadki także z dzieckiem 5.1, tak jak robi to przypadek `no-host`.
 owner: backlog
 status: open
