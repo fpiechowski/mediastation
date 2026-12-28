@@ -3,14 +3,14 @@ title: 'Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak s
 type: feature
 ticket: '6'
 created: '2026-12-28'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '640d03dc4be25067dc2eeaa2266498fdedf226e4'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -108,24 +108,24 @@ Nazwy z 3.8 są na gałęzi `ticket/3.8-sekcja-moonlight-pokazuje-program-komput
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `git` (gałąź biletu) -- scal `master`, gdy ma już 3.8; inaczej scal gałąź 3.8. Sprawdź, że jest `ShellOpenFailure` i `moonlightRows.ts` -- pasek używa drogi z 3.8.
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs` -- dodaj dwie czyste funkcje: „Przed startem” i wynik końca, dokładnie według dwóch tabel AD-30 -- tabele AD-30 mają jedno miejsce.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightSessionRulesTests.cs` -- jeden przypadek na wiersz obu tabel, razem z `noneOwn`, inną grą i brakiem odpowiedzi -- dowód tabel.
-- [ ] `src/MediaStation.Core/Config/AppsConfig.cs`, `BuiltInConfig.cs`, `AppRegistry.cs` -- dodaj wpis sesji z wolnym id i znakiem `[JsonIgnore]`; `IsAppMode` ma dla niego `false` także bez celu -- schemat `apps.json` się nie zmienia.
-- [ ] `src/MediaStation.Core/Contracts/` (`GameMessages.cs` nowy, `ShellMoonlight.cs`, `ShellSnapshot.cs`, `MoonlightMessages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs`) -- dodaj `launchGame`, `gameResult`, zdarzenie `StreamWindowLost`, znak pytania przed startem i pola z Design Notes -- kontrakt ma jedno źródło.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- nowy plik `partial`: prośba o start, wyzwalacze końca, ocena, `gameEnded`, `lastOutcome`, własna gra, `origin`, ślad w logu -- cała sesja stoi w jednym miejscu.
-- [ ] `src/MediaStation.Core/Orchestrator/` (`Orchestrator.cs`, `.Launch`, `.Stop`, `.Attach`, `.Failures`, `.Timers`, `.Home`, `.Startup`, `.Settings`, `.Moonlight`) -- podłącz sesję; wyłącz ją z `Tiles()`, ustawień, pól tekstu, `LaunchApp`, `CloseApp`, `RestartApp`, startowej sondy i wyboru wpisu całej aplikacji; ukrycie komputera zamyka najpierw klienta -- sesja nie jest kafelkiem.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- pytanie przed startem ma na HTTP i HTTPS razem 1,8 s; po tym czasie zostaje wartość z HTTP -- wolny HTTPS nie robi z włączonego komputera wyłączonego.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs`, `MoonlightCli.cs` -- sesja: zamknięcie bez `quit`, kod wyjścia w `ProcessExited`, obserwator okna z terminem 3 s, log bez tytułu i bez `moonlightLogHints` -- AD-30 i prywatność.
-- [ ] `src/MediaStation.App/` (`Shell/ShellMessageGate.cs`, `ShellOutbox.cs`, `ShellBridge.cs`, `Orchestrator/OrchestratorLoop.cs`, `CompositionRoot.cs`) -- przepuść `launchGame`; wyślij `gameResult` raz, po `moonlight`; przed `ready` odrzuć go z wpisem `warn` -- wzór `settingResult`.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E03-REQ-23.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorGameSessionTests.cs` -- nowy plik: wszystkie wiersze macierzy dla Core, INV-4, INV-5 i test „koniec sesji z `unknown` nigdy nie wysyła `quit`” -- ryzyko `high`.
-- [ ] `tests/MediaStation.Core.Tests/` (`MoonlightHostTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs`, `ShellSnapshotContractTests.cs`, `CommandRouterTests.cs`, `ShellOutboxTests.cs`, `ShellMessageGateTests.cs`, `OrchestratorLoopTests.cs`, `CompositionRootStartupOrderTests.cs`, testy katalogu) -- sprawdź host, log, jawne `null`, kolejkę i termin 1,8 s; host ma też test, że dawny wpis dalej wysyła `quit` -- granice zostają bez zmian.
-- [ ] `web/shell/src/bridge.ts`, `sessionBar.ts` (nowy), `computerNav.ts`, `focus.ts`, `App.tsx` -- przyjmij nowe pola, policz pasek czystą funkcją, dodaj wiersz paska do nawigacji, wyślij `launchGame`, obsłuż `gameResult` i `focusRequest` z `gameId` -- zachowanie paska.
-- [ ] `web/shell/src/SessionBar.tsx` (nowy), `ComputerScreen.tsx`, `tileView.ts`, `SettingsScreen.tsx`, `tokens.css` -- pokaż pasek, chip „Uruchamiam…”, linię kafelka w tle i tekst dialogu ukrycia komputera; menu kafelka nie otwiera się na komputerze -- UX.
-- [ ] `web/shell/src/*.test.ts(x)` -- testy priorytetu paska, fokusu, blokady 500 ms, `gameResult` i drugiego zdania -- szybki dowód reguł Shell.
-- [ ] `web/page/edge/shell-session-bar.edge.test.ts` (nowy), `shell-computers.edge.test.ts` -- L3 w `pl` i `en` przy skali 1, 1,5 i 3: wszystkie treści paska, długa nazwa, `nazwa → null → nazwa`, kafelek w tle -- E03-REQ-23.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.6, <data> (auto)]` przy zbudowanych punktach AD-25, AD-26, AD-29 i AD-30; nie zmieniaj reguł -- polecenie z Notes biletu.
+- [x] `git` (gałąź biletu) -- scal `master`, gdy ma już 3.8; inaczej scal gałąź 3.8. Sprawdź, że jest `ShellOpenFailure` i `moonlightRows.ts` -- pasek używa drogi z 3.8.
+- [x] `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs` -- dodaj dwie czyste funkcje: „Przed startem” i wynik końca, dokładnie według dwóch tabel AD-30 -- tabele AD-30 mają jedno miejsce.
+- [x] `tests/MediaStation.Core.Tests/MoonlightSessionRulesTests.cs` -- jeden przypadek na wiersz obu tabel, razem z `noneOwn`, inną grą i brakiem odpowiedzi -- dowód tabel.
+- [x] `src/MediaStation.Core/Config/AppsConfig.cs`, `BuiltInConfig.cs`, `AppRegistry.cs` -- dodaj wpis sesji z wolnym id i znakiem `[JsonIgnore]`; `IsAppMode` ma dla niego `false` także bez celu -- schemat `apps.json` się nie zmienia.
+- [x] `src/MediaStation.Core/Contracts/` (`GameMessages.cs` nowy, `ShellMoonlight.cs`, `ShellSnapshot.cs`, `MoonlightMessages.cs`, `MessageTypes.cs`, `Envelope.cs`, `ContractJson.cs`) -- dodaj `launchGame`, `gameResult`, zdarzenie `StreamWindowLost`, znak pytania przed startem i pola z Design Notes -- kontrakt ma jedno źródło.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- nowy plik `partial`: prośba o start, wyzwalacze końca, ocena, `gameEnded`, `lastOutcome`, własna gra, `origin`, ślad w logu -- cała sesja stoi w jednym miejscu.
+- [x] `src/MediaStation.Core/Orchestrator/` (`Orchestrator.cs`, `.Launch`, `.Stop`, `.Attach`, `.Failures`, `.Timers`, `.Home`, `.Startup`, `.Settings`, `.Moonlight`) -- podłącz sesję; wyłącz ją z `Tiles()`, ustawień, pól tekstu, `LaunchApp`, `CloseApp`, `RestartApp`, startowej sondy i wyboru wpisu całej aplikacji; ukrycie komputera zamyka najpierw klienta -- sesja nie jest kafelkiem.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- pytanie przed startem ma na HTTP i HTTPS razem 1,8 s; po tym czasie zostaje wartość z HTTP -- wolny HTTPS nie robi z włączonego komputera wyłączonego.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs`, `MoonlightCli.cs` -- sesja: zamknięcie bez `quit`, kod wyjścia w `ProcessExited`, obserwator okna z terminem 3 s, log bez tytułu i bez `moonlightLogHints` -- AD-30 i prywatność.
+- [x] `src/MediaStation.App/` (`Shell/ShellMessageGate.cs`, `ShellOutbox.cs`, `ShellBridge.cs`, `Orchestrator/OrchestratorLoop.cs`, `CompositionRoot.cs`) -- przepuść `launchGame`; wyślij `gameResult` raz, po `moonlight`; przed `ready` odrzuć go z wpisem `warn` -- wzór `settingResult`.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E03-REQ-23.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorGameSessionTests.cs` -- nowy plik: wszystkie wiersze macierzy dla Core, INV-4, INV-5 i test „koniec sesji z `unknown` nigdy nie wysyła `quit`” -- ryzyko `high`.
+- [x] `tests/MediaStation.Core.Tests/` (`MoonlightHostTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs`, `ShellSnapshotContractTests.cs`, `CommandRouterTests.cs`, `ShellOutboxTests.cs`, `ShellMessageGateTests.cs`, `OrchestratorLoopTests.cs`, `CompositionRootStartupOrderTests.cs`, testy katalogu) -- sprawdź host, log, jawne `null`, kolejkę i termin 1,8 s; host ma też test, że dawny wpis dalej wysyła `quit` -- granice zostają bez zmian.
+- [x] `web/shell/src/bridge.ts`, `sessionBar.ts` (nowy), `computerNav.ts`, `focus.ts`, `App.tsx` -- przyjmij nowe pola, policz pasek czystą funkcją, dodaj wiersz paska do nawigacji, wyślij `launchGame`, obsłuż `gameResult` i `focusRequest` z `gameId` -- zachowanie paska.
+- [x] `web/shell/src/SessionBar.tsx` (nowy), `ComputerScreen.tsx`, `tileView.ts`, `SettingsScreen.tsx`, `tokens.css` -- pokaż pasek, chip „Uruchamiam…”, linię kafelka w tle i tekst dialogu ukrycia komputera; menu kafelka nie otwiera się na komputerze -- UX.
+- [x] `web/shell/src/*.test.ts(x)` -- testy priorytetu paska, fokusu, blokady 500 ms, `gameResult` i drugiego zdania -- szybki dowód reguł Shell.
+- [x] `web/page/edge/shell-session-bar.edge.test.ts` (nowy), `shell-computers.edge.test.ts` -- L3 w `pl` i `en` przy skali 1, 1,5 i 3: wszystkie treści paska, długa nazwa, `nazwa → null → nazwa`, kafelek w tle -- E03-REQ-23.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.6, <data> (auto)]` przy zbudowanych punktach AD-25, AD-26, AD-29 i AD-30; nie zmieniaj reguł -- polecenie z Notes biletu.
 
 **Acceptance Criteria:**
 
@@ -181,9 +181,85 @@ Nazwy z 3.8 są na gałęzi `ticket/3.8-sekcja-moonlight-pokazuje-program-komput
 
 ## Implementation Notes
 
+Etap dev na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28.
+
+- Zadanie 1: `master` nie miał 3.8, więc dev scalił gałąź 3.8 (`fe34571c`). Scalenie to commit `640d03dc`. Jeden konflikt, w `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`: testy z przeglądu 2.12 zostały, a komentarz liczy już pięć testów (z 3.8).
+- `baseline_revision` to commit scalenia `640d03dc`, a nie `2567fdae`: scalenie jest warunkiem startu i nie ma kodu 3.6 (auto).
+- Kontrakt: nowe pola (`startingGame`, `session`, `lastOutcome`, `running`, `computer.session`, `focusRequest.gameId`) są opcjonalne z domyślnym `null` i idą w JSON jako jawne `null` (auto).
+- Wynik końca `null` znaczy koniec oczekiwany. Komputer, który zniknął z listy, liczy się jak brak odpowiedzi (auto).
+- Po wyniku z żywym klientem Core sam wysyła `StopApp` sesji; `lost` daje `Failed` po jego końcu. Nieudany start w czasie `Starting` też wysyła `focusRequest` (auto).
+- Termin `Starting` z żywym procesem zamyka klienta i daje `startFailed`. Nowe `launchGame` w czasie oceny końca zamyka klienta (auto).
+- Własna gra przy `unknown` nie ma nazwy, gdy lista jej nie ma; pasek pokazuje wtedy „W grze”. `requestId` z Shella to `g<n>` (auto).
+- Linia o nieudanym zamknięciu (`appCloseFailed`) nazywa tytuł ostatniej sesji, a bez niego „Moonlight” (auto).
+- Testy: `CommandRouterTests` i `MoonlightPrivacyTests` bez zmian. `CommandRouter` nie ma nowej komendy, a tytuł w logu i w `ToString()` sprawdza `OrchestratorGameSessionTests`. Test „koniec sesji z `unknown` nie wysyła `quit`” stoi w hoście (`MoonlightHostTests`), bo Core nie ma komendy `quit` (auto).
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 59 findings — high 0, medium 18, low 34, false 7, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` BH1: drugie OK przed odpowiedzią gubiło odpowiedź na pierwsze — `focus.ts` trzyma `requestId` pierwszego pytania; test w `computerNav.test.ts`.
+  - `[low]` `[reject]` BH2: ukryty komputer może jeszcze uruchomić czekającą grę — trzeba wejść w ustawienia w ciągu około 2 s; poprawka wymaga nowej straży.
+  - `[low]` `[reject]` BH3: Back nie anuluje czekającego startu — plan i AD-30 anulują tylko przez Home i powrót z uśpienia; użytkownik sam poprosił o start.
+  - `[low]` `[reject]` BH4: konflikt jest cichy — intencja sama wyklucza okno wyboru (3.7: „Bilet 3.6 daje tylko `gameResult` z `conflict`”).
+  - `[medium]` `[patch]` BH5: w czasie sprawdzania końca pasek oferował sesję — `SessionMessage()` i `BackgroundSessionOf()` wymagają `_end is null`.
+  - `[low]` `[patch]` BH6: gałąź `_end != null` startu gubiła własną grę — dodane `RememberOwnGame` przed `CloseSession`. Część o Finish/`lost` jest fałszywa: plan pamięta grę tylko wtedy, gdy MediaStation sama zamyka klienta.
+  - `[low]` `[patch]` BH7: tytuł gry mógł wejść w `MoonlightApp.ToString()` — nadpisany `ToString()` (tylko `Id` i `IsSession`).
+  - `[low]` `[patch]` BH8: brak testów nowych ścieżek — dodane testy (wiersze VG).
+  - `[low]` `[reject]` BH9: wiersz `ByChoice` nie ma wywołującego — tabela reguł jest pełna, a użyje go 3.7.
+  - `[low]` `[reject]` BH10: tekst okna ukrycia po `gameEnded` mówi o grze — rzadki przypadek; poprawka wymaga nowego tekstu i gałęzi.
+  - `[low]` `[patch]` BH11: komentarz XML `LogUpdate` stał nad `LogGameSession` — `LogGameSession` przeniesiona.
+  - `[false]` `[reject]` BH12: „[do zbudowania]” obok „[zbudowane]” w architekturze — to konwencja dokumentu (np. AD-29 ma oba znaczniki).
+  - `[low]` `[patch]` BH13: brak pustych linii między testami — dodane w czterech plikach.
+  - `[medium]` `[patch]` E1: koniec nad `Stopping` z czekającym drugim startem mógł dać dwóch klientów — ścieżka `Closing` w `OnStartAnswer` czyści `_end`.
+  - `[medium]` `[patch]` E2: okno Qt na pierwszym planie w czasie oceny zostawiało klienta — Finish przy `Foreground` pokazuje Shell i zamyka sesję.
+  - `[medium]` `[patch]` E3: `focusRequest` po Back użytkownika w czasie `Starting` — liczy się `_startViewChanges` z chwili prośby o start.
+  - `[medium]` `[patch]` E4: to samo co BH5 — ta sama poprawka.
+  - `[medium]` `[patch]` E5: to samo co BH1 — ta sama poprawka.
+  - `[low]` `[reject]` E6: to samo co BH2.
+  - `[medium]` `[patch]` E7: Finish zamyka tylko `Background` — grupa z E2; poprawione.
+  - `[medium]` `[patch]` E8: powrót do gry odmawiany w czasie końca — grupa z BH5; pasek nie oferuje sesji w czasie oceny.
+  - `[medium]` `[patch]` E9: komunikat po podwójnym OK nie przychodził — grupa z BH1.
+  - `[medium]` `[patch]` VG1: brak testu życia `lastOutcome` — test dodany.
+  - `[medium]` `[patch]` VG2: brak testu `gameEnded` — test dodany.
+  - `[medium]` `[patch]` VG3: brak testu Home z gry z wyciszeniem — test dodany.
+  - `[medium]` `[patch]` VG4: brak testu startu w czasie końca i `Stopping` — testy dodane.
+  - `[medium]` `[patch]` VG5: brak testu wyjścia klienta w czasie pytania — test dodany.
+  - `[medium]` `[patch]` VG6: brak testu użytkownika, który poszedł dalej — Theory dodana.
+  - `[low]` `[patch]` VG7: brak testu pokazania i drugiego ukrycia — test dodany.
+  - `[medium]` `[patch]` VG8: brak testów reguł własnej gry — testy dodane.
+  - `[low]` `[patch]` VG9: brak testu, że start nie sonduje wpisu sesji — test dodany.
+  - `[low]` `[patch]` VG10: brak testu logu `moonlightSession` — `OrchestratorLoopTests` rozszerzony.
+  - `[low]` `[patch]` VG11: brak testu `gameResult` w `ShellBridge` — test dodany.
+  - `[low]` `[patch]` VG12: brak testu powrotu okna w 3 s — test dodany.
+  - `[low]` `[patch]` VG13: brak testu diagnostyki po przekroczeniu czasu — test dodany.
+  - `[low]` `[patch]` VG14: brak testu kodu wyjścia — test dodany.
+  - `[medium]` `[patch]` VG15: brak testu przekazania `gameResult` w `App.tsx` — test w `App.test.tsx`.
+  - `[low]` `[patch]` VG16: brak testu Home z okna otwartego z paska — test w `computerNav.test.ts`.
+  - `[low]` `[patch]` VG17: brak testu linii o braku Moonlight po starcie gry — test w `App.test.tsx`.
+  - `[low]` `[patch]` VG18: brak testu przesunięcia siatki z fokusem na pasku — test w `ComputerScreen.test.tsx`.
+  - `[low]` `[patch]` VG19: brak testu tytułu w linii `appCloseFailed` po końcu sesji — test w `computerNav.test.ts`.
+  - `[low]` `[patch]` VG20: brak testu tekstu okna ukrycia komputera — test w `SettingsScreen.test.tsx`.
+  - `[low]` `[patch]` VG (inne): komentarz XML `LogUpdate` — to samo co BH11.
+  - `[low]` `[patch]` I1: życie `lastOutcome` bez testu — test z VG1.
+  - `[low]` `[patch]` I2: ponowienie po `failed` bez testu — test `A_start_removes_the_last_result_and_a_refused_request_keeps_it`.
+  - `[low]` `[patch]` I3: wyciszenie i fokus po Home bez testu — test z VG3.
+  - `[low]` `[patch]` I4: powrót okna bez testu — test z VG12.
+  - `[low]` `[patch]` I5: brak testu, że gra na pierwszym planie nie jest odpytywana — test dodany.
+  - `[low]` `[patch]` I6: termin zamykania i `Failed` bez testu — test dodany (ponowienie zamyka znowu).
+  - `[low]` `[patch]` I7: prywatność logu bez testu na poziomie pętli — testy z VG10 i VG13.
+  - `[low]` `[patch]` I8: linia UX-49 przy pasku i okno ukrycia bez testu — testy z VG16, VG17 i VG20.
+  - `[low]` `[reject]` I9: OKR i INV mają tylko zastępcze dowody — sprawdzenia na żywo są wyłączone; test INV-5 dodany.
+  - `[false]` `[reject]` I10: po `lost` pasek ma etykietę „Wróć do gry” — tak mówi tabela UX w planie.
+  - `[false]` `[reject]` I11: `startFailed` nie czeka na odpowiedź komputera — tak mówi plan (Design Notes, „Koniec”); odpowiedź daje później tylko `otherGameTitle`.
+  - `[false]` `[reject]` I12: brak `focusRequest`, gdy użytkownik poszedł dalej — tak mówi plan (Design Notes, „Koniec”); test z VG6.
+  - `[false]` `[reject]` I13: kafelek z sesją w tle bez tytułu pokazuje „W tle · wyciszony” — `tileView.ts` ma ten tekst właśnie dla braku tytułu i dla `gameEnded`.
+  - `[false]` `[reject]` I14: pierwszeństwo paska w Shellu — wynika z intencji.
+  - `[low]` `[patch]` I15: nazwy testowe poza wzorem `TEST-GAME-<n>` — zmienione w teście Edge.
+  - `[false]` `[reject]` I16: znaczniki w architekturze — wymaga ich zadanie 18 planu.
+- Kolejność: testy w tle czekały na mutex bramki w czasie, gdy trwały poprawki; uruchomienia widzą więc drzewo po poprawkach.
 
 ## Design Notes
 
