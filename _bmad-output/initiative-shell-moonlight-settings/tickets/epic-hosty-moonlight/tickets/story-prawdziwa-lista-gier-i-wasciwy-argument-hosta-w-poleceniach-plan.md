@@ -3,7 +3,7 @@ title: 'Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta'
 type: feature
 ticket: '11'
 created: '2026-12-28'
-status: in-progress
+status: in-review
 baseline_revision: '2b14c43d56e8f1521146db5c5a5f00e3951d28c5'
 route: full
 route_source: pinned
@@ -104,24 +104,24 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs` (nowy) -- czysty parser: bajty i `Encoding` dają gry z polami `Id`, `Title`, `Hidden`, `BoxartUrl`, liczbę pominiętych wierszy albo kod błędu. Do tego strona kodowa ANSI systemu i porównanie z M3 -- wiersze L1–L7, M3, M4.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- dodaj argumenty i start `list <host> --csv` obok `quit` -- ten sam kontrakt startu.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightListProcess.cs` (nowy) -- uruchom proces bez okna, zbierz bajty `stdout`, opróżnij `stderr` bez zapisu, zwróć kod wyjścia. Przy anulowaniu i po wyjątku zabij drzewo -- wiersze L8, L9.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightListReader.cs` (nowy) -- `IMoonlightGamesReader`: skuteczna ścieżka programu, uruchomienie przez delegat, parser, funkcja okładki z pliku lokalnego. Nieudany odczyt rzuca wyjątek z kodem z L6 i L9 -- jedyne miejsce, które łączy proces, CSV i pliki.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` -- sygnatura PNG albo JPEG i limit 10 MB przed zapisem -- C3, C4.
-- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- podaj czytnikowi uuid z `hostId`; połącz listę ze znanymi grami (M1–M5); gra bez nowej okładki zachowuje znaną (C2, C3), więc zbiór `lost` znika; dodaj `moonlightCoversMissing` i kod błędu w `moonlightGamesReadFailed` -- DW-637, DW-638.
-- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` -- popraw komentarz portu: czytnik istnieje, a kolejność i ukrycie ustala katalog.
-- [ ] `src/MediaStation.App/CompositionRoot.cs` -- podaj czytnik z `moonlightExe` w miejsce `games: null` -- start produkcji.
-- [ ] `tests/fixtures/moonlight/sunshine/list.csv`, `tests/fixtures/moonlight/vibepollo/list.csv`, `tests/fixtures/moonlight/vibepollo/list-denied.csv` (nowe) i `tests/fixtures/moonlight/README.md` -- wynik `list --csv` klienta 6.2.0 dla obu hostów, tekst UTF-8, sztuczne dane; Vibepollo ma tytuł z niewidocznym znakiem na początku. Test zamienia tekst na bajty strony 1250 z `\r\n` i wstawia ścieżkę folderu testu -- E03-REQ-21.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightListCsvTests.cs` (nowy) -- L1–L7, M3 i M4 z jawną stroną 1250.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightListReaderTests.cs` (nowy) -- prawdziwy czytnik i katalog ze sztucznym uruchomieniem: L1, L4–L9, C1–C5, F1, F2, D1 na obu zestawach; prywatność logu dla kodu błędu, złego wiersza i `stderr`.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightListProcessTests.cs` (nowy) -- prawdziwy proces `cmd.exe` bez okna: bajty powyżej 127 bez zmian, kod różny od 0, duży `stderr` nie blokuje, anulowanie zabija proces.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs` i `MoonlightPrivacyTests.cs` -- okładki testów jako PNG; wiersze M1–M5, C3 i C4.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightCliTests.cs` -- argumenty `list`; jeden test „ten sam argument”: magazyn z uuid wielkimi literami, a czytnik gier, `stream`, `quit` i `ProbeGame` dostają ten sam tekst, i adopcja rozpoznaje linię `stream` z nim. Gdy lepiej pasuje klasa testów Orchestratora, dodaj go tam.
-- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- nowy tekst konstruktora z czytnikiem.
-- [ ] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` i `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- linki nowych plików; App.Tests potrzebuje tylko tych, których używa `MoonlightCatalog`.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz w AD-29 `[zbudowane, ticket 3.11, <data> (auto)]` przy wierszu „gry” w „Źródła”, przy „Pamięć” (czytnik okładek), „Tolerancja CSV” i „Argument hosta”. Nie zmieniaj reguł.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-637 i DW-638 z polem `resolution`.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs` (nowy) -- czysty parser: bajty i `Encoding` dają gry z polami `Id`, `Title`, `Hidden`, `BoxartUrl`, liczbę pominiętych wierszy albo kod błędu. Do tego strona kodowa ANSI systemu i porównanie z M3 -- wiersze L1–L7, M3, M4.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` -- dodaj argumenty i start `list <host> --csv` obok `quit` -- ten sam kontrakt startu.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightListProcess.cs` (nowy) -- uruchom proces bez okna, zbierz bajty `stdout`, opróżnij `stderr` bez zapisu, zwróć kod wyjścia. Przy anulowaniu i po wyjątku zabij drzewo -- wiersze L8, L9.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightListReader.cs` (nowy) -- `IMoonlightGamesReader`: skuteczna ścieżka programu, uruchomienie przez delegat, parser, funkcja okładki z pliku lokalnego. Nieudany odczyt rzuca wyjątek z kodem z L6 i L9 -- jedyne miejsce, które łączy proces, CSV i pliki.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCovers.cs` -- sygnatura PNG albo JPEG i limit 10 MB przed zapisem -- C3, C4.
+- [x] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- podaj czytnikowi uuid z `hostId`; połącz listę ze znanymi grami (M1–M5); gra bez nowej okładki zachowuje znaną (C2, C3), więc zbiór `lost` znika; dodaj `moonlightCoversMissing` i kod błędu w `moonlightGamesReadFailed` -- DW-637, DW-638.
+- [x] `src/MediaStation.App/Hosts/Catalog/IMoonlightGamesReader.cs` -- popraw komentarz portu: czytnik istnieje, a kolejność i ukrycie ustala katalog.
+- [x] `src/MediaStation.App/CompositionRoot.cs` -- podaj czytnik z `moonlightExe` w miejsce `games: null` -- start produkcji.
+- [x] `tests/fixtures/moonlight/sunshine/list.csv`, `tests/fixtures/moonlight/vibepollo/list.csv`, `tests/fixtures/moonlight/vibepollo/list-denied.csv` (nowe) i `tests/fixtures/moonlight/README.md` -- wynik `list --csv` klienta 6.2.0 dla obu hostów, tekst UTF-8, sztuczne dane; Vibepollo ma tytuł z niewidocznym znakiem na początku. Test zamienia tekst na bajty strony 1250 z `\r\n` i wstawia ścieżkę folderu testu -- E03-REQ-21.
+- [x] `tests/MediaStation.Core.Tests/MoonlightListCsvTests.cs` (nowy) -- L1–L7, M3 i M4 z jawną stroną 1250.
+- [x] `tests/MediaStation.Core.Tests/MoonlightListReaderTests.cs` (nowy) -- prawdziwy czytnik i katalog ze sztucznym uruchomieniem: L1, L4–L9, C1–C5, F1, F2, D1 na obu zestawach; prywatność logu dla kodu błędu, złego wiersza i `stderr`.
+- [x] `tests/MediaStation.Core.Tests/MoonlightListProcessTests.cs` (nowy) -- prawdziwy proces `cmd.exe` bez okna: bajty powyżej 127 bez zmian, kod różny od 0, duży `stderr` nie blokuje, anulowanie zabija proces.
+- [x] `tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs` i `MoonlightPrivacyTests.cs` -- okładki testów jako PNG; wiersze M1–M5, C3 i C4.
+- [x] `tests/MediaStation.Core.Tests/MoonlightCliTests.cs` -- argumenty `list`; jeden test „ten sam argument”: magazyn z uuid wielkimi literami, a czytnik gier, `stream`, `quit` i `ProbeGame` dostają ten sam tekst, i adopcja rozpoznaje linię `stream` z nim. Gdy lepiej pasuje klasa testów Orchestratora, dodaj go tam.
+- [x] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- nowy tekst konstruktora z czytnikiem.
+- [x] `tests/MediaStation.Core.Tests/MediaStation.Core.Tests.csproj` i `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- linki nowych plików; App.Tests potrzebuje tylko tych, których używa `MoonlightCatalog`.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz w AD-29 `[zbudowane, ticket 3.11, <data> (auto)]` przy wierszu „gry” w „Źródła”, przy „Pamięć” (czytnik okładek), „Tolerancja CSV” i „Argument hosta”. Nie zmieniaj reguł.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-637 i DW-638 z polem `resolution`.
 
 **Acceptance Criteria:**
 - E03-REQ-20: WHEN ekran komputera prosi o gry, the system shall uruchomić dokładnie jeden proces `list <uuid> --csv` ze skutecznej ścieżki Moonlight.
@@ -136,6 +136,22 @@ deferred: []
 - OKR-2: WHEN użytkownik UM760 otwiera ekran komputera, the system shall pokazać gry z okładkami i uruchomić wybraną grę (punkt żywy, niżej).
 
 ## Implementation Notes
+
+Etap dev biegł na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28. Commit implementacji: `b1dea6fb`.
+
+Pliki:
+
+- Nowe w `src/MediaStation.App/Hosts/Catalog/`: `MoonlightListCsv.cs`, `MoonlightListProcess.cs`, `MoonlightListReader.cs`.
+- Zmienione: `IMoonlightGamesReader.cs`, `MoonlightCovers.cs`, `MoonlightCatalog.cs`, `MoonlightCli.cs`, `CompositionRoot.cs`.
+- Testy: trzy nowe klasy `MoonlightList*Tests`, cztery zmienione klasy, dwa csproj, trzy fixture'y `list*.csv`.
+
+Decyzje `(auto)`, 2026-12-28:
+
+- Błąd odczytu niesie wyjątek `MoonlightListException(reason, exitCode)` w pliku portu. Katalog pisze jego kod do `moonlightGamesReadFailed`.
+- `moonlightListRowsSkipped` ma `appId` komputera (`HostIdOf(uuid)`).
+- Testy argumentów `list` są w `MoonlightCliTests`, a test „ten sam argument” jest w `MoonlightListReaderTests`, bo tam jest prawdziwy czytnik.
+- `MediaStation.App.Tests` ma link tylko do `MoonlightListCsv.cs`.
+- Test anulowania w `MoonlightListProcessTests` sprawdza zabicie drzewa przez blokadę pliku, który trzyma proces potomny.
 
 ## Plan Change Log
 
@@ -171,6 +187,14 @@ Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie Power
 **Commands:**
 - `dotnet test --filter "Category!=Desktop"` -- expected: kod 0; zielone `MoonlightListCsvTests`, `MoonlightListReaderTests`, `MoonlightListProcessTests`, `MoonlightCatalogGamesTests`, `MoonlightCatalogTests`, `MoonlightPrivacyTests`, `MoonlightCliTests`, `MoonlightHostTests`, `MoonlightStoreCatalogTests`, `MoonlightHttpsCatalogTests`, `OrchestratorComputerScreenTests`, `CompositionRootStartupOrderTests`, `DesktopTraitGuardTests` i `CiWorkflowTests`.
 - `git diff --name-only 3c4789d6704aa9db47a147a1e267368273832da9 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- expected: pusty wynik. Gdy gałąź ma już nowszy `master`, użyj `git merge-base master HEAD` w miejsce tej bazy.
+
+**Przebiegi (etap dev, ALDER, 2026-12-28):**
+
+- `git merge-base --is-ancestor 3c4789d6 HEAD` -- kod 0, commit `2b14c43d`.
+- `dotnet build MediaStation.slnx -p:SkipWebBuild=true` -- kod 0, drzewo robocze przed commitem `b1dea6fb`.
+- `dotnet test --filter "Category!=Desktop"` -- kod 0, commit `b1dea6fb`: 9282 testy, 0 czerwonych, 0 pominiętych. Log: `%TEMP%\mediastation-briefs\3.11-dev-test-1.log`.
+- `git diff --name-only 3c4789d6704aa9db47a147a1e267368273832da9 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, commit `b1dea6fb`, pusty wynik.
+- Audyt macierzy: każdy wiersz L1–L9, C1–C5, M1–M5, F1, F2 i D1 ma test w `MoonlightListCsvTests`, `MoonlightListReaderTests`, `MoonlightListProcessTests` albo `MoonlightCatalogGamesTests`, i te testy są w zielonym przebiegu.
 
 **Średni rozmiar prawdziwych okładek:** ALDER nie ma danych z UM760, a agent nie uruchamia Moonlight. Rozmiar zmierzy odbiór na UM760 (`averageBytes` we wpisie `moonlightCoversSaved`).
 

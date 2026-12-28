@@ -6849,7 +6849,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
 owner: 3.11
-status: open
+status: done 2026-12-28
+resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`.
 
 ### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6858,7 +6859,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
-status: open
+status: done 2026-12-28
+resolution: Ticket 3.11: `MoonlightCovers.Save` zapisuje tylko PNG albo JPEG do 10 MB, a odrzucona treść nie zastępuje znanej okładki. Czytnik nie czyta pliku większego niż limit. Płynność siatki z prawdziwymi okładkami sprawdza odbiór epiki na UM760 (punkt żywy w planie 3.11); gdy siatka się zacina, wtedy dojdzie leniwe ładowanie obrazków.
 
 ### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
 origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
