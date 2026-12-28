@@ -3,7 +3,7 @@ title: 'MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna i
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '2241659a7fbd6efad7aa775e9ae59c472de22b20'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -277,7 +277,7 @@ Bieg na ALDER. Etap planu nie uruchamiał testów, więc nie ma logów testów a
 - `dotnet test --filter "Category!=Desktop"` -- expected: kod 0; raz, cały log do `%TEMP%\mediastation-briefs\6.2-dev-test-<k>.log`.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-install.ps1 -SelfTest` i to samo w `pwsh` -- expected: `SELFTEST PASS`.
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/check-checks-module.ps1 -NoDesktop` i to samo w `pwsh` -- expected: kod 0 i ostatnia linia `All module cases passed.`
-- `Remove-Item Env:NO_COLOR -ErrorAction SilentlyContinue; pwsh -NoProfile -File tools/run-gates.ps1` w tle, limit co najmniej 90 min -- expected: ostatnia linia `GATE PASS`. Przedtem w `web/`: `npm ci` i `npm run contracts`.
+- `tools/run-gates.ps1` -- nie biegnie w etapie dev (decyzja użytkownika 2026-12-28, `83e6fce9`). Biegnie przy merge (Epic lead) i w CI. Żaden `verify` ticketu jej nie wymaga.
 - `git grep -n "ScheduledTask" -- tools/install.ps1` -- expected: brak komend modułu `ScheduledTasks`.
 - `git grep -n "Kill(" -- src/MediaStation.App/Setup` -- expected: tylko miejsca opisane w przeglądzie ścieżek zabicia.
 
@@ -306,12 +306,108 @@ Logi są w `%TEMP%\mediastation-briefs`.
 - `85ae2030` (scalony `master` `09880b1a`, bez konfliktów), pod mutexem (log `6.2-dev-verify-2.log`):
   - `dotnet build`: kod 0 (17 s), 0 błędów, 17 ostrzeżeń w plikach, których bilet nie tworzy ani nie zmienia (w tym NU1903).
   - `dotnet test --filter "Category!=Desktop"`: kod 0 (173 s), 8373 testy, 0 czerwonych (log `6.2-dev-test-2.log`).
+- `6889bd58` (zmienia tylko plan, więc kod jest ten sam co w `85ae2030`): kontrole zmienionych ścieżek (`git diff --name-only master...HEAD`, bez zmian z `master`).
+  - `src/`, `tests/`: `dotnet test` z `85ae2030` (8373 testy, 0 czerwonych). Typy kontraktu hosta i `web/` są bez zmian, więc testów `web/` nie ma.
+  - `tools/check-install.ps1`: `-SelfTest` z `395426ad`; plik jest od tego commita bez zmian.
+  - `tools/install.ps1`: `InstallScriptTests` w `dotnet test`. `verify` ticketu pokrywa `A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off`.
+  - `tools/coverage-map.json`: `pwsh -NoProfile -NonInteractive -File tools/test-coverage-map.ps1` kod 1 (4 s, log `6.2-dev-coverage-map-1.log`): `MAP covered=33 live-only=263 gap=0`, 64 problemy. Wszystkie 64 to `no inventory for runner`: bieg bez `-InventoryDir`, a inwentarz powstaje tylko w biegu bramki. Innych problemów mapa nie ma. Cztery testy `InstallScriptTests` z nowych wpisów są w `MediaStation.App.Tests` i przeszły w `dotnet test`. Regułę inwentarza udowodni bramka merge.
+  - `docs/release.md`, `deferred-work.md`, plan: tekst, bez testów.
+  - Pełna bramka: nie biegła (decyzja wyżej). Udowodni ją bramka merge.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap: tylko plan (`Halt after planning.`). Maszyna: ALDER. Baza: `290291584784c7f42aa43ed697e862e3f1431bf9`. Kod aplikacji bez zmian.
-- Plan spełnia standard READY FOR DEVELOPMENT: zadania mają pliki i kolejność, każde wymaganie ma wiersz macierzy albo kryterium.
-- Testów, checków i aplikacji ten etap nie uruchamiał. Próby na ALDER: prywatny plik rejestru w `%TEMP%` (usunięty) i definicja zadania tylko w pamięci, bez rejestracji.
+- Etap: dev (implementacja, weryfikacja, przegląd). Maszyna: ALDER. Baza etapu: `2241659a`. Scalony `master`: `09880b1a`.
+
+### Co powstało
+
+`MediaStation.exe` ma tryby bez okna `--register`, `--shutdown` i `--launch` (AD-32). `tools/install.ps1` rozpakowuje paczkę i woła `--register`. Ponowna instalacja nie włącza startu z Windows (DW-597, zamknięty). Supervisor i aplikacja kończą się na `Local\MediaStation.Shutdown`. Po gotowości aplikacja poprawia wpis „Aplikacje” i skrót.
+
+### Zmienione pliki
+
+- `src/MediaStation.Core/Cli/ExitCode.cs`: kody 20 `NewerInstalled`, 21 `ShutdownFailed`, 22 `RegisterFailed`.
+- `src/MediaStation.Core/Cli/CliArgs.cs`: składnia trzech nowych trybów.
+- `src/MediaStation.Core/Cli/StartDecision.cs`: decyzja startu dla nowych trybów.
+- `src/MediaStation.Core/Install/InstallDefaults.cs`: domyślne nazwy, ścieżki i nazwa eventu.
+- `src/MediaStation.Core/Install/InstallFileText.cs`: treść `install.json`.
+- `src/MediaStation.Core/Install/NewerInstalled.cs`: porównanie wersji dla `--check`.
+- `src/MediaStation.Core/Install/OwnProcesses.cs`: reguła własnego procesu instalacji.
+- `src/MediaStation.Core/Supervise/SupervisorRun.cs`: koniec bez wznowienia po evencie.
+- `src/MediaStation.App/Setup/SetupMode.cs`: wybór trybu.
+- `src/MediaStation.App/Setup/RegisterMode.cs`: kroki rejestracji, zadanie na końcu.
+- `src/MediaStation.App/Setup/ShutdownMode.cs`: event, 15 s, dwa kroki zabicia.
+- `src/MediaStation.App/Setup/InstallProcesses.cs`: lista procesów i zabicie ze strażnikiem tożsamości.
+- `src/MediaStation.App/Setup/ShutdownListener.cs`: czekanie aplikacji na event.
+- `src/MediaStation.App/Setup/LaunchMode.cs`: uruchomienie przez zadanie.
+- `src/MediaStation.App/Setup/InstallEntry.cs`: wpis „Aplikacje”.
+- `src/MediaStation.App/Setup/InstallEntryRefresh.cs`: poprawka wpisu i skrótu po gotowości.
+- `src/MediaStation.App/Setup/StartMenuShortcut.cs`: skrót w menu Start.
+- `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs`: nowa rejestracja i odczyt zadania.
+- `src/MediaStation.App/Platform/System/ScheduledTaskAction.cs`: wspólny dostęp do usługi Harmonogramu.
+- `src/MediaStation.App/Platform/System/NativeMethods.txt`: nowe wywołania Windows.
+- `src/MediaStation.App/CompositionRoot.cs`: tryby, słuchacz eventu i poprawka po gotowości.
+- `src/MediaStation.App/Config/ReadinessGate.cs`: trzeci, opcjonalny krok po gotowości.
+- `src/MediaStation.App/Supervise/SuperviseMode.cs`: supervisor czeka na event.
+- `tools/install.ps1`: woła `--register`.
+- `tools/check-install.ps1`: kroki dla nowej rejestracji, bez biegu bez `-DataRoot`.
+- `tools/coverage-map.json`: `InstallScriptTests` są w `MediaStation.App.Tests`.
+- `docs/release.md`: tryby, kody, event i naprawa instalacji.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-597 zamknięty, nowy DW-NEW-6.2-1.
+- `tests/MediaStation.App.Tests/`: testy trybów, wpisu, słuchacza i skryptu oraz zaślepki i foldery testu; test zabicia supervisora biegnie sam.
+- `tests/MediaStation.Core.Tests/`: testy parsera, reguł instalacji, supervisora i testy źródeł.
+
+### Przegląd
+
+38 wyników: high 0, medium 8, low 26, false 3, maybe-false 1.
+
+Poprawki (wpisy bez powtórzeń): medium 3, low 9.
+
+- medium: test, że zabicie nie bierze drzewa procesów; test wykrycia supervisora na prawdziwym procesie; szew i testy `SetupMode` (katalog instalacji, błędny `install.json`).
+- low: opisy w `docs/release.md` (naprawa z własnym katalogiem danych, kody 21 i 22, wpis bez `UninstallString`, event); komunikat błędu `install.ps1` z katalogiem logów; komentarz o sesji w `InstallProcesses`; test kodu 2; test kroku `entry`; DW-597 zamknięty.
+
+Odłożone: DW-NEW-6.2-1 (medium): event zamknięcia jest jeden na sesję Windows.
+
+Odrzucone, z powodem (pełny zapis w `## Review Triage Log`):
+
+- Całe wyłączone zadanie zostaje włączone: E06-REQ-04 chroni `Enabled` wyzwalacza, a plan naprawia zadanie.
+- Nieudany krok zadania zostawia nowe pliki: kolejność daje AD-32.
+- Starsza paczka i nazwa zadania z `\`: kod 2 z komunikatem jest zamierzony.
+- Nieczytelny proces daje 0 (dwa wyniki): macierz każe go zostawić.
+- Nieudany `--launch` nic nie pokazuje: AD-32 każe działać bez okna.
+- Zamknięcie w czasie rollbacku: stan zostaje, są tylko dodatkowe wpisy w logu.
+- Nazwa zadania ze znakami zakazanymi: tak było w dawnym skrypcie, log nazywa krok.
+- Junction, subst, ścieżka 8.3 (maybe-false): niesprawdzone; instalator ma stały katalog.
+- `--shutdown` zabija równoległy tryb: instalator woła tryby po kolei.
+- Zostaje `install.json.tmp`: nie szkodzi.
+- Testy `install.ps1` bez prawdziwego exe: App Control na ALDER je blokuje.
+- Koniec supervisora i aplikacji testowany w częściach: bilet prosi o testy L1.
+- Czerwonego biegu DW-597 nie ma w repozytorium: log i zapis są w planie.
+- Poprawka wpisu przy każdej gotowości: pisze tylko przy różnicy.
+- `check-install.ps1` nie instaluje bez `-DataRoot`: celowa decyzja planu.
+
+### Niezależny przegląd
+
+Zalecany: tak (`followup_review_recommended: true`). Poprawione: medium 3, low 9, high 0. Niesprawdzone zachowania:
+
+- jak prawdziwy Harmonogram zapisuje definicję zadania z `--register`;
+- jak prawdziwa aplikacja z Edge i Moonlight kończy się na `--shutdown`.
+
+Żaden test ich nie uruchamia. Nowy szew `SetupMode` i nowe testy nie miały drugiego przeglądu.
+
+### Weryfikacja
+
+- `dotnet build` i `dotnet test --filter "Category!=Desktop"` na `85ae2030`: kod 0, 8373 testy, 0 czerwonych; 17 ostrzeżeń w plikach spoza biletu (plan oczekiwał zera).
+- `check-install.ps1 -SelfTest` i `check-checks-module.ps1 -NoDesktop` (5.1 i pwsh 7): kod 0.
+- `run-gates.ps1 -SelfTest` (5.1 i pwsh 7) na `6cdda433`: kod 0.
+- Mapa pokrycia poza bramką: kod 1, tylko brak inwentarza (szczegóły w `## Verification`).
+- Pełna bramka: nie biegła (decyzja użytkownika 2026-12-28); biegnie przy merge.
+- Live: `not-applicable`, powód `live checks off`.
+
+### Ryzyka
+
+- Kroki live i akceptacja epika na UM760 są jeszcze przed nami.
+- Domyślny katalog danych z Windows w `SetupMode` sprawdza tylko żywy check.
+- `--shutdown` jednej instalacji zamyka też aplikację innej w tej sesji (DW-NEW-6.2-1).
+- Regułę inwentarza mapy pokrycia i pozostałe kroki bramki udowodni dopiero bramka merge.
 - `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
