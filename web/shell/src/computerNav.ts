@@ -158,9 +158,11 @@ function keepBar(nav: ComputerNav, bar: SessionBar | null, now: number): Compute
 }
 
 /** A dialog closes when the grid turns into a message, and the question of the end also when the bar cannot end its game any more. */
-function keepDialog(nav: ComputerNav, bar: SessionBar | null, now: number): ComputerNav {
+function keepDialog(nav: ComputerNav, previous: ComputerBody, bar: SessionBar | null, now: number): ComputerNav {
   const { dialog } = nav;
-  if (dialog === null || (nav.body === 'grid' && (dialog.kind === 'otherGame' || bar?.endGameId === dialog.gameId))) return nav;
+  // The bar stands above a message too, so a dialog that opened there stays.
+  const gridGone = previous === 'grid' && nav.body !== 'grid';
+  if (dialog === null || (!gridGone && (dialog.kind === 'otherGame' || bar?.endGameId === dialog.gameId))) return nav;
   return { ...nav, dialog: null, blockedUntil: now + BLOCK_MS };
 }
 
@@ -172,7 +174,7 @@ export function updateComputer(
   outdated = false,
   bar: SessionBar | null = null,
 ): ComputerNav {
-  return keepDialog(followComputer(nav, computer, now, outdated, bar), bar, now);
+  return keepDialog(followComputer(nav, computer, now, outdated, bar), nav.body, bar, now);
 }
 
 /** The focus of the screen after a new `moonlight` message. */

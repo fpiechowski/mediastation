@@ -200,7 +200,7 @@ export function applyGameResult(state: FocusState, result: GameResult, now: numb
   if (result.errorCode === 'appCloseFailed') return { ...state, computer: { ...done, closeFailed: clientFailed } };
   if (result.errorCode === 'endFailed') return { ...state, computer: { ...done, closeFailed: { kind: 'game' } } };
   // The dialog opens without an OK of the user, so OK and click wait 500 ms.
-  if (result.conflict && nav.requestedGame !== null && done.body === 'grid') {
+  if (result.conflict && nav.requestedGame !== null) {
     const dialog: ComputerNav['dialog'] = { kind: 'otherGame', running: result.conflict, gameId: nav.requestedGame, focus: 'back' };
     return { ...state, computer: { ...done, dialog, blockedUntil: now + BLOCK_MS } };
   }
@@ -221,7 +221,7 @@ function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly A
 
 /**
  * The new state of the screen; a cover that the user moved to is the last chosen game of the computer. An OK that opens the Moonlight window,
- * starts a game or ends it remembers the last failure, so only a newer one shows its line. A request of a game gets its `requestId` here.
+ * starts a game, ends it or disconnects it remembers the last failure, so only a newer one shows its line. A request of a game gets its `requestId` here.
  */
 function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent | undefined): ActionResult {
   let lastRequest = state.lastRequest;
@@ -239,6 +239,7 @@ function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent
       sent = { ...intent, requestId: `g${++lastRequest}` };
       // As for a launch: a second press gets "busy", so the failure that counts is the one of the first request.
       if (nav.disconnecting === null) nav = { ...nav, disconnecting: sent.requestId };
+      nav = { ...nav, failedAfter: failureSeq(state.moonlight) };
       break;
     case 'openMoonlight':
       sent = intent;

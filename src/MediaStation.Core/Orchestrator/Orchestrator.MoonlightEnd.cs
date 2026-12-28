@@ -26,12 +26,16 @@ public sealed partial class Orchestrator
     // A "Disconnect" that waits for the end of its client.
     private (string RequestId, string HostId)? _disconnect;
 
-    // The game that the last conflict answer named: its dialog asks the user to confirm the end of this game.
+    // The game that the last conflict answer named: its dialog asks the user to confirm the end of this game. The next request takes it.
     private (string HostId, int GameId)? _namedConflict;
 
-    // The computer runs another game than the one its dialog named, so that dialog must ask again.
-    private bool OtherThanTheNamedGame(string hostId, int? gameId) =>
-        _namedConflict is { } named && named.HostId == hostId && named.GameId != gameId;
+    // The game whose end the user confirmed with this launch, or null. A confirmation counts for one request only.
+    private int? TakeConfirmedEnd(LaunchGame launch)
+    {
+        var named = _namedConflict;
+        _namedConflict = null;
+        return launch.ReplaceRunning && named is { } conflict && conflict.HostId == launch.HostId ? conflict.GameId : null;
+    }
 
     // The end of a game runs on the computer of the session target, so the end of its client is expected.
     private bool EndingHere => _ending is { } ending && _target?.HostId == ending.HostId;

@@ -550,6 +550,23 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
       expect(changed.computer).toMatchObject({ dialog: null, blockedUntil: 1000 + BLOCK_MS });
     });
 
+    it('the question that opened above a message stays with the next message', () => {
+      const program = { state: 'outdated' } as ShellMoonlight['program'];
+      const state = key(press(enter({ running }, { session: asleep, program }), 'right', 'right'), 'ok').state;
+
+      expect(state.computer).toMatchObject({ body: 'outdated', dialog: { kind: 'endGame', gameId: 2 } });
+      expect(next(state, { running }, { session: asleep, program }).computer!.dialog).toEqual(state.computer!.dialog);
+      expect(next(state, {}, { session: session({ gameEnded: true }), program }).computer!.dialog).toBeNull();
+    });
+
+    it('"Disconnect" forgets an earlier failure of Moonlight, so the line of its own failure shows', () => {
+      const openFailure = { seq: 4, reason: 'startFailed' } as unknown as ShellMoonlight['openFailure'];
+      const state = press(enter({ running }, { session: asleep, openFailure }), 'right');
+      const shown = { ...state, computer: { ...state.computer!, failedAfter: 3 } };
+
+      expect(key(shown, 'ok').state.computer!.failedAfter).toBe(4);
+    });
+
     it('a new message with the same game keeps the question', () => {
       expect(next(asked(), { running }, { session: asleep }).computer!.dialog).toEqual(asked().computer!.dialog);
     });
@@ -593,6 +610,14 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
       expect(next(asked(), { state: 'off', games: [] }).computer!.dialog).toBeNull();
       // The game of the other computer can go while the question stands: the answer of Core decides then.
       expect(next(asked()).computer!.dialog).not.toBeNull();
+    });
+
+    it('opens above a message too, and stays there', () => {
+      const program = { state: 'outdated' } as ShellMoonlight['program'];
+      const refused = applyGameResult(key(enter({ running }, { program }), 'ok').state, { ...conflict, conflict: { gameId: 3, title: null } }, 0);
+
+      expect(refused.computer).toMatchObject({ body: 'outdated', dialog: { kind: 'otherGame', gameId: 2 } });
+      expect(next(refused, { running }, { program }).computer!.dialog).toEqual(refused.computer!.dialog);
     });
 
     it('after "Try again" of a failed start, "Cancel" keeps the bar with the name of the other game', () => {

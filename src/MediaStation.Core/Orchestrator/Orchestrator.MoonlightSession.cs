@@ -83,6 +83,10 @@ public sealed partial class Orchestrator
 
     private static MoonlightGame? GameOf(Computer? computer, int gameId) => computer?.Known.Games.FirstOrDefault(game => game.Id == gameId);
 
+    // A game that `stream` can start: it is in the list and has a title.
+    private static MoonlightGame? StartableGame(Computer computer, int gameId) =>
+        GameOf(computer, gameId) is { } game && !string.IsNullOrWhiteSpace(game.Title) ? game : null;
+
     // The name of a game, or null when the list does not have it or has a name with no visible character.
     private static string? NameOf(Computer? computer, int gameId) =>
         GameOf(computer, gameId) is { } game && MoonlightGameList.CleanTitle(game.Title) is { Length: > 0 } title ? title : null;
@@ -163,7 +167,7 @@ public sealed partial class Orchestrator
         var cmdId = NextCmdId();
         var timerId = ++_timerId;
         computer.AskCmdId = cmdId;
-        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges, launch.ReplaceRunning);
+        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges, launch.ReplaceRunning, TakeConfirmedEnd(launch));
         step.Commands.Add(new AskMoonlightComputers(cmdId, [launch.HostId], BeforeStart: true));
         step.Commands.Add(new ScheduleTimer(NextCmdId(), timerId, MoonlightSessionPolicy.TimerOwner, _time.GetUtcNow() + MoonlightSessionPolicy.StartAnswerTimeout));
         step.Changed = true;
@@ -216,9 +220,13 @@ public sealed partial class Orchestrator
             case BeforeStart.ComputerUnpaired:
                 FailRequest(step, GameErrorCode.ComputerUnpaired);
                 return;
+            case BeforeStart.Replace when StartableGame(computer, request.GameId) is null:
+                // The new game cannot start, so the running one does not end for it.
+                FailRequest(step, GameErrorCode.UnknownGame);
+                return;
             case BeforeStart.Conflict:
-            case BeforeStart.Replace when OtherThanTheNamedGame(request.HostId, game.GameId):
-                // The user can confirm only the end of the game that the dialog names (E03-REQ-16).
+            case BeforeStart.Replace when request.ConfirmedEnd != game.GameId:
+                // The user can confirm only the end of the game that the dialog names (E03-REQ-16). With no such confirmation the dialog asks.
                 _namedConflict = (request.HostId, game.GameId!.Value);
                 _request = null;
                 step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, NameOf(computer, game.GameId!.Value))));
@@ -281,7 +289,7 @@ public sealed partial class Orchestrator
         }
 
         var computer = ComputerOf(request.HostId);
-        if (computer is null || GameOf(computer, request.GameId) is not { } game || string.IsNullOrWhiteSpace(game.Title))
+        if (computer is null || StartableGame(computer, request.GameId) is not { } game)
         {
             FailRequest(step, GameErrorCode.UnknownGame);
             return;
@@ -777,10 +785,13 @@ public sealed partial class Orchestrator
 
     private sealed record LastOutcomeMemory(string HostId, int GameId, SessionOutcome Outcome);
 
-    private sealed class GameRequest(string requestId, string hostId, int gameId, long transition, long askCmdId, long timerId, long viewChanges, bool replaceRunning)
+    private sealed class GameRequest(string requestId, string hostId, int gameId, long transition, long askCmdId, long timerId, long viewChanges, bool replaceRunning, int? confirmedEnd)
     {
         /// <summary>The user chose to end another running game before the start.</summary>
         public bool ReplaceRunning { get; } = replaceRunning;
+
+        /// <summary>The running game that the dialog named and the user confirmed to end, or <c>null</c>.</summary>
+        public int? ConfirmedEnd { get; } = confirmedEnd;
 
         /// <summary>The request waits for the end of the running game.</summary>
         public bool Replacing { get; set; }

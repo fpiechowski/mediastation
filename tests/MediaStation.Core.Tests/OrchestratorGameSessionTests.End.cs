@@ -248,6 +248,21 @@ public partial class OrchestratorGameSessionTests
     }
 
     [Fact]
+    public void A_successful_end_after_the_client_ended_forgets_the_game_on_a_computer_that_cannot_say()
+    {
+        Ready();
+        Running(1);
+        Home();
+        var quit = Assert.Single(End(1).Commands.OfType<QuitGame>());
+        Exit();
+
+        var reply = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, 0))), RunningGame.Unknown);
+
+        Assert.True(Assert.Single(reply.GameResults).Ok);
+        Assert.Null(Shown(A).Running);
+    }
+
+    [Fact]
     public void A_read_that_started_before_the_end_of_quit_does_not_count()
     {
         Ready();
@@ -375,7 +390,7 @@ public partial class OrchestratorGameSessionTests
         Running(1);
         Home();
 
-        var quit = Assert.Single(Reply(Ask(Replace(2)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
+        var quit = Assert.Single(Reply(Ask(ConfirmedReplace(2, 1)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
 
         Assert.Equal(new EndingGame(A, 1), _moonlight!.EndingGame);
         Assert.Equal(new StartingGame(A, 2), _moonlight.StartingGame);
@@ -409,7 +424,7 @@ public partial class OrchestratorGameSessionTests
         Home();
         Open(B);
 
-        var replace = Step(new LaunchGame("r-b", B, 3, ReplaceRunning: true));
+        var replace = ConfirmedReplace(3, 4, B);
         var bQuit = Assert.Single(Reply(Ask(replace), RunningGame.Of(4)).Commands.OfType<QuitGame>());
         Assert.Equal("00000000-0000-4000-8000-000000000002", bQuit.Host);
 
@@ -427,7 +442,7 @@ public partial class OrchestratorGameSessionTests
         Ready();
         Running(1);
         Home();
-        var quit = Assert.Single(Reply(Ask(Replace(2)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
+        var quit = Assert.Single(Reply(Ask(ConfirmedReplace(2, 1)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
 
         var reply = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, exitCode))), new RunningGame(kind, kind == RunningGameKind.Game ? 1 : null));
 
@@ -482,16 +497,56 @@ public partial class OrchestratorGameSessionTests
         Assert.Single(Reply(Ask(Replace(1)), RunningGame.Of(9)).Commands.OfType<QuitGame>());
     }
 
-    [Fact]
-    public void A_conflict_of_one_computer_does_not_hold_the_replace_on_another()
+    // No dialog named the running game of this computer: the answer is the conflict that opens the dialog, and only its confirmation ends the game.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Replace_with_no_conflict_of_this_computer_asks_first(bool conflictOfAnother)
+    {
+        Ready();
+        if (conflictOfAnother)
+        {
+            Reply(Ask(Launch(1)), RunningGame.Of(4));
+        }
+
+        Open(B);
+        var unnamed = Reply(Ask(Replace(3, B)), RunningGame.Of(4));
+
+        Assert.Equal(new GameConflict(4, null), Assert.Single(unnamed.GameResults).Conflict);
+        Assert.Empty(_sent.OfType<QuitGame>());
+        Assert.Single(Reply(Ask(Replace(3, B)), RunningGame.Of(4)).Commands.OfType<QuitGame>());
+    }
+
+    [Theory]
+    [InlineData("launch")]
+    [InlineData("replace")]
+    public void A_confirmation_counts_for_the_next_request_only(string next)
     {
         Ready();
         Reply(Ask(Launch(1)), RunningGame.Of(2));
-        Open(B);
 
-        var replace = Step(new LaunchGame("r-b", B, 3, ReplaceRunning: true));
+        // Home cancels this request before its answer.
+        _ = next == "launch" ? Launch(1) : Replace(1);
+        Home();
+        var later = Reply(Ask(Replace(1)), RunningGame.Of(2));
 
-        Assert.Single(Reply(Ask(replace), RunningGame.Of(4)).Commands.OfType<QuitGame>());
+        Assert.Equal(new GameConflict(2, "TEST-GAME-2"), Assert.Single(later.GameResults).Conflict);
+        Assert.Empty(_sent.OfType<QuitGame>());
+    }
+
+    // `stream` needs the title, so a game without one never starts: the running game must not end for it.
+    [Fact]
+    public void Replace_with_a_game_that_cannot_start_ends_nothing()
+    {
+        Ready();
+        Assert.Single(Step(new LaunchGame("r-host", "host-00000000-0000-4000-8000-000000000009", 1)).Commands.OfType<ReadMoonlightStore>());
+        Stored(new MoonlightComputer(A, "TEST-PC-1", true, [new MoonlightGame(5, " "), Game(2)]), new MoonlightComputer(B, "TEST-PC-2", true, [Game(3)]));
+
+        var reply = Reply(Ask(ConfirmedReplace(5, 2)), RunningGame.Of(2));
+
+        Assert.Equal(GameErrorCode.UnknownGame, Assert.Single(reply.GameResults).ErrorCode);
+        Assert.Empty(_sent.OfType<QuitGame>());
+        Assert.Null(_moonlight!.StartingGame);
     }
 
     // ----- Busy while a start or the end of a session is open -----
@@ -588,7 +643,7 @@ public partial class OrchestratorGameSessionTests
         Ready();
         Running(1);
         Home();
-        var quit = Assert.Single(Reply(Ask(Replace(2)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
+        var quit = Assert.Single(Reply(Ask(ConfirmedReplace(2, 1)), RunningGame.Of(1)).Commands.OfType<QuitGame>());
 
         var home = Home();
 
@@ -699,5 +754,12 @@ public partial class OrchestratorGameSessionTests
 
     private OrchestratorResult End(int gameId) => Step(new EndGame($"e-{++_requests}", A, gameId));
 
-    private OrchestratorResult Replace(int gameId) => Step(new LaunchGame($"r-{++_requests}", A, gameId, ReplaceRunning: true));
+    private OrchestratorResult Replace(int gameId, string hostId = A) => Step(new LaunchGame($"r-{++_requests}", hostId, gameId, ReplaceRunning: true));
+
+    // The dialog names the running game, and the user confirms its end.
+    private OrchestratorResult ConfirmedReplace(int gameId, int running, string hostId = A)
+    {
+        Assert.Equal(running, Assert.Single(Reply(Ask(Launch(gameId, hostId)), RunningGame.Of(running)).GameResults).Conflict!.GameId);
+        return Replace(gameId, hostId);
+    }
 }
