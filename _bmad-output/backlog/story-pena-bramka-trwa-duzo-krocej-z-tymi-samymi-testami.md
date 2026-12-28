@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-240"
 remote: "nimbalyst://MED-240"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Pełna bramka trwa dużo krócej, z tymi samymi testami
