@@ -3,7 +3,7 @@ title: 'Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknię
 type: feature
 ticket: '65'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '4274c860e52b8937d31e17bf2a26782c6ac21343'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: ['{project-root}/AGENTS.md', '{project-root}/_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md']
 warnings: []
 deferred:
@@ -133,7 +133,7 @@ Tylko do odczytu:
 - [x] `tools/drift-probe-capture.mjs` (`devicesFacts`) -- uznaj wiersz za bieżący także wtedy, gdy cała wartość `data-uia` pasuje do `device-list+<model>+current-device-badge+ANNOUNCE`; `<model>` to co najmniej jeden dowolny znak, także spacja -- `uiaWords` dzieli wartość na spacjach, więc dziś jej nie widzi (REQ-11). Config i `occupiesScreen` bez zmian (REQ-12).
 - [x] `tools/drift-probe-capture.test.mjs` -- dodaj testy wierszy macierzy o biegu, urządzeniach i prywatności; zmień istniejące testy według „Zmienione testy” -- pełne pokrycie tabeli AD-23.
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dopisz po jednej linii `Update 2026-12-<dd> (auto), backlog-65, ran on <maszyna>: …` do DW-567 i DW-544, z dowodem (nazwy testów) i odnośnikiem do backlog-65; `status: open` zostaje -- REQ-15. Treść: Notes ticketu, podział DW.
-- [ ] Ten plan -- zapisz w Implementation Notes czerwień nowych testów na starej logice, próbę mutacji i polecenia z kodami wyjścia -- dowód zastępuje żywy bieg.
+- [x] Ten plan -- zapisz w Implementation Notes czerwień nowych testów na starej logice, próbę mutacji i polecenia z kodami wyjścia -- dowód zastępuje żywy bieg.
 
 **Acceptance Criteria:**
 - REQ-01: WHEN nowe testy biegną na kodzie z bazy, każdy test nowego zachowania shall dać czerwoną asercję, a nie błąd importu ani `TypeError`.
@@ -169,7 +169,7 @@ Niespodzianki:
 ## Review Triage Log
 
 ### 2026-12-27 — Review pass
-- verdicts: 29 findings — high 0, medium 4, low 20, false 3, maybe-false 2
+- verdicts: 29 findings — high 0, medium 4, low 19, false 4, maybe-false 2
 - findings:
   - `[low]` `[reject]` Blind 1: po padniętych odczytach werdykt pochodzi z ostatniego dobrego odczytu — tak każe plan („po terminie oceniaj ostatni odczyt”); traci się tylko diagnoza, a naprawa to nowa gałąź.
   - `[low]` `[patch]` Blind 2: linia `Update` w DW-544 nie mówi, że po kliknięciu `/browse` bez dwóch równych odczytów to twardy `other-page` — dopisane jedno zdanie do tej linii.
@@ -304,8 +304,75 @@ Uruchamiaj z korzenia worktree, każde polecenie raz po ostatniej zmianie kodu. 
 - `tools/live-run.ps1 -Trigger probe` na koncie: brama przechodzi, `run.jsonl` ma `gate` z `clicks` 1. Status: `not-applicable`, powód `live checks off`.
 - `tools/live-run.ps1 -Trigger measure -AllowLocked` na koncie: brama przechodzi, blok `measure` ma `currentRows` 1. Status: `not-applicable`, powód `live checks off`. O powtórce decyduje użytkownik.
 
+### Zapis weryfikacji (Dev, ran on ALDER, `B760 Pro RS/D4`, 2026-12-27 i 2026-12-28)
+
+Wszystkie biegi testów trzymały mutex `Local\MediaStation.Gate`. Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-65-dev-test-<k>.log`.
+
+**Ostatni bieg po ostatniej zmianie kodu** (commit `deda93ad`; kod nie zmienił się po `ea54ef2c`):
+
+| Polecenie | Kod | Wynik | `<k>` |
+| --- | --- | --- | --- |
+| `node --test tools/cdp.test.mjs` | 0 | 109 z 109, 0 `skip` | 7 |
+| `node --test tools/drift-probe-assess.test.mjs tools/drift-probe-capture.test.mjs tools/drift-probe-screens.test.mjs tools/drift-probe-summary.test.mjs` | 0 | 175 z 175, 0 `skip` | 7 |
+| `powershell … tools/live-run.ps1 -SelfTest` | 1 | 1 z 290 czerwony: `l5-dotnet-real-command-runs-under-mtp` (`no build`, DW-550: świeży worktree) | 7 |
+| `dotnet build MediaStation.slnx` | 0 | 0 błędów, 11 ostrzeżeń | 8 |
+| `powershell … tools/live-run.ps1 -SelfTest` (powtórka na tym samym kodzie) | 0 | `SELFTEST PASS: 290 cases` | 8 |
+| `npm run contracts`, `npm run build:shell`, `npm run typecheck` (w `web/`) | 0 | | 7 |
+| `npm run test:edge` (w `web/`) | 0 | 17 plików, 179 z 179; przypadek bramy zielony w skalach 1 i 1,5 | 7 |
+| `git diff --stat 07049828fafff130207806b004e79d20d09a3801` | 0 | 9 plików: lista z Code Map | 7 |
+
+Pełna bramka: `gate not run: lead queues it`.
+
+**Czerwone biegi po drodze:**
+
+- `k=1` (commit `a55697b3`): przypadek L3 `clickFirstProfile clicks the first profile tile of the gate once, at the scales 1 and 1.5` — `point 5` (przyczyna w Implementation Notes).
+- `k=7`: `l5-dotnet-real-command-runs-under-mtp` (DW-550), zielony w `k=8`.
+- `k=2` (testy klienta i biegu), `k=4` (diagnostyka L3), `k=5` (testy klienta i dwie mutacje), `k=6` (L3) są pomocnicze.
+
+**Czerwień nowych testów na `tools/cdp.mjs` i `tools/drift-probe-capture.mjs` z bazy `07049828`** (`k=3`, w kopii w folderze tymczasowym; same asercje, bez `TypeError` i błędu importu):
+
+- `cdp.test.mjs`, 14 czerwonych ze 109: `PROFILE_GATE (AD-19)`; `REQ-14` (ramki); `it clicks in fixture too`; `REQ-04, REQ-05`; `REQ-05, point 4`; `REQ-04, point 5`; `REQ-06` (błąd myszy); `REQ-04` (limit odczytu); `REQ-06` (limit myszy); `REQ-16`; `REQ-14` (tryby); `a page that leaves the list during the method`; `REQ-14` (`send` odrzuca `Input.*`); `AD-19` (test źródeł).
+- `drift-probe-capture.test.mjs`, 18 czerwonych z 64: zmienione `R6-K8 (DW-528)` i `R6-K11`; `gate REQ-01, REQ-02, REQ-09`; `gate REQ-01`; `gate REQ-03, REQ-09`; `gate REQ-04, REQ-05`; `gate REQ-06, REQ-16`; `gate REQ-06`; `gate REQ-07`; dwa `gate REQ-08`; trzy `gate REQ-17`; `gate REQ-03` (strona członka); `gate REQ-02, REQ-11`; `gate REQ-11`; `gate REQ-13`.
+- `gate REQ-12` to strażnik: zielony także na starym kodzie.
+- Przypadku L3 nie uruchomiono na starym kodzie. Przed wywołaniem ma asercję `typeof`.
+
+**Mutacje** (`k=3`, a dwie pierwsze niżej po wzmocnieniu testów `k=5`):
+
+- Punkty 1, 2, 3 (aktywny kafelek; najbardziej lewy), 4 (jeden czworokąt; rozmiar; ruch), 5, licznik i czekanie 8 s: za każdym razem czerwony test tego punktu.
+- Punkt 4 „ten sam kafelek” i limit czasu odczytu: w `k=3` pierwsza mutacja była zielona, a druga zawiesiła test. Testy wzmocnione (`a108bf9e`), w `k=5` obie czerwone.
+- Testy z przeglądu: brak `assertInside` po błędzie metody i strona członka uznana za bramę — czerwone.
+
+Audyt macierzy I/O: każdy wiersz ma test, który przeszedł w `k=7` („`/ProfilesGate` odesłane na `/browse`” pokrywa `R6-K8`).
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu (`bmad-build-auto`, `full. Halt after planning.`), 2026-12-27, ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`, gałąź `ticket/backlog-65-sonda-dryfu-i-pomiar-ekranow-przechodza-brame`, baza `07049828fafff130207806b004e79d20d09a3801`. Kod nie jest zmieniony. Nie było żadnego biegu testów, więc nie ma logu testów ani czerwonych testów. Bramka: `gate not run: lead queues it`.
+Etap dev (`bmad-build-auto`, `full`), 2026-12-27 i 2026-12-28, ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`, gałąź `ticket/backlog-65-sonda-dryfu-i-pomiar-ekranow-przechodza-brame`, baza `07049828fafff130207806b004e79d20d09a3801`.
+
+**Zmiana:** klient `Cdp` ma metodę `clickFirstProfile()` z zamkniętą tabelą AD-19. Sonda dryfu i pomiar wołają ją raz, w kroku `browse`, i dają wyniki z tabeli AD-23. `devicesFacts` rozpoznaje znacznik bieżącego urządzenia. `ACCOUNT_READ_COMMANDS` i `send` bez zmian.
+
+**Pliki:**
+
+- `tools/cdp.mjs`, `tools/cdp.d.mts` — `PROFILE_GATE`, `clickFirstProfile()`, prywatne `#post`.
+- `tools/drift-probe-capture.mjs`, `.d.mts` — przejście bramy, pole `gate`, `LIMITS_MS.gate`, `shownPath`, znacznik urządzenia.
+- `tools/cdp.test.mjs`, `tools/drift-probe-capture.test.mjs` — testy L4.
+- `web/page/edge/cdp-profile-click.edge.test.ts` — przypadek L3 w skalach 1 i 1,5.
+- `deferred-work.md` — linie `Update` w DW-567 i DW-544, nowe `DW-NEW-backlog-65-1` i `-2`.
+
+**Przegląd (thorough, 29 uwag):**
+
+- Poprawione: 3 wpisy `medium` (naruszenie w czasie metody; ruch tylko w jedną stronę; limit czasu odczytu) i 6 `low` (linia DW-544; komentarz o kopii znaczników; nieużywane parametry; komentarz `captureOrder`; strona członka; asercja `typeof` w L3).
+- Odłożone: tekst AD-19 i AD-23 (`low`, Winston); strona limitu z przekierowaniem po kliknięciu (DW-NEW-backlog-65-1); szkielet `/browse` bez kart (DW-NEW-backlog-65-2).
+- Odrzucone `low`: stary odczyt po padniętych odczytach (plan każe oceniać ostatni); nazwa bez cyfry w ścieżce (reguła z REQ-13 i AD-23); L3 nie przewija bramy (bezpieczna odmowa); brama zmienia się w 8 s (kolejność z AD-23); `/es-419/login` (starszy wzorzec); drugi `load` (niepokazany, metoda sprawdza cel dwa razy); brak testu end-to-end (żywy bieg zakazany); brak testu `probe.ps1` (plik poza listą); import z `?` (licznik to stan modułu).
+- Odrzucone `false`: tekst naruszenia nie wychodzi z narzędzia; nowe maskowanie wymaga REQ-13; strona błędu Edge po kliknięciu to `left-paths` z planu; bez odczytu nie ma czego zapisać.
+
+**Zalecenie kolejnego przeglądu:** `true` (poprawione 3 `medium`, 6 `low`). Niesprawdzone ryzyko: żaden test nie uruchamia biegu przechwytywania z bramą w prawdziwym Edge (L3 sprawdza samą metodę w trybie `fixture`), więc odczyt `/browse` po kliknięciu w `account-read` znamy tylko z fałszywego serwera CDP.
+
+**Weryfikacja:** zielona; tabela w `## Verification`. Jeden czerwony przypadek samotestu z przyczyną spoza kodu (DW-550), zielony po `dotnet build`. `gate not run: lead queues it`. Pozycje Live: `not-applicable`, `live checks off`.
+
+**Ryzyka:**
+
+- Układ prawdziwej bramy, skutek kliknięcia, adresy pośrednie i postać znacznika urządzenia są niesprawdzone na koncie. Każda pomyłka kończy się `error` bez drugiego kliknięcia.
+- Billboard na `/browse` może nie dać dwóch równych odczytów w 30 s (`other-page`).
+- `DOM.getNodeForLocation` na przewiniętej bramie nie jest sprawdzone; skutkiem byłaby odmowa `moved`.
