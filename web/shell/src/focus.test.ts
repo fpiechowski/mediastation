@@ -35,6 +35,8 @@ const tile = (
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], rev = 1): ShellSnapshot => ({
@@ -333,11 +335,11 @@ describe('focusRequest i powrót na ostatni kafelek (AD-16)', () => {
 describe('AppMenu', () => {
   const act = (state: FocusState, list: AppTile[], kind: Action['kind'], phase: Action['phase'] = 'press') =>
     applyAction(state, list, action(kind, phase));
-  const open = (_list: AppTile[], id: string): FocusState => ({ ...focused(id), menu: { appId: id, item: 0 } });
+  const open = (_list: AppTile[], id: string): FocusState => ({ ...focused(id), menu: { appId: id, item: 'restart' } });
 
   it.each(['background', 'failed'] as const)('długie OK na %s otwiera menu na pozycji 0', (state) => {
     const result = act(focused('a'), [tile('a', state)], 'ok', 'long');
-    expect(result.state.menu).toEqual({ appId: 'a', item: 0 });
+    expect(result.state.menu).toEqual({ appId: 'a', item: 'restart' });
     expect(result.intent).toBeUndefined();
   });
 
@@ -348,7 +350,7 @@ describe('AppMenu', () => {
 
   it('OK na failed otwiera menu bez Intentu', () => {
     const result = act(focused('a'), [tile('a', 'failed')], 'ok');
-    expect(result.state.menu).toEqual({ appId: 'a', item: 0 });
+    expect(result.state.menu).toEqual({ appId: 'a', item: 'restart' });
     expect(result.intent).toBeUndefined();
   });
 
@@ -364,14 +366,14 @@ describe('AppMenu', () => {
     const list = [tile('a', 'failed')];
     let state = open(list, 'a');
     state = act(state, list, 'up').state;
-    expect(state.menu?.item).toBe(0);
+    expect(state.menu?.item).toBe('restart');
     state = act(state, list, 'down').state;
-    expect(state.menu?.item).toBe(1);
+    expect(state.menu?.item).toBe('close');
     state = act(state, list, 'down', 'repeat').state;
-    expect(state.menu?.item).toBe(1);
+    expect(state.menu?.item).toBe('close');
     expect(act(state, list, 'left')).toEqual({ state });
     expect(act(state, list, 'right')).toEqual({ state });
-    expect(act(state, list, 'up').state.menu?.item).toBe(0);
+    expect(act(state, list, 'up').state.menu?.item).toBe('restart');
   });
 
   it('OK na pozycji 0 i 1 wysyła restartApp / closeApp i zamyka menu', () => {
@@ -379,7 +381,7 @@ describe('AppMenu', () => {
     const restart = act(open(list, 'a'), list, 'ok');
     expect(restart.intent).toEqual({ type: 'restartApp', appId: 'a' });
     expect(restart.state.menu).toBeNull();
-    const close = act({ ...open(list, 'a'), menu: { appId: 'a', item: 1 } }, list, 'ok');
+    const close = act({ ...open(list, 'a'), menu: { appId: 'a', item: 'close' } }, list, 'ok');
     expect(close.intent).toEqual({ type: 'closeApp', appId: 'a' });
     expect(close.state.menu).toBeNull();
   });
@@ -424,7 +426,7 @@ describe('AppMenu', () => {
     const list = [tile('a', 'failed'), tile('b')];
     const state = open(list, 'a');
     const same = applySnapshot(state, snapshot(list, { target: 'default', seq: 1 }));
-    expect(same.menu).toEqual({ appId: 'a', item: 0 });
+    expect(same.menu).toEqual({ appId: 'a', item: 'restart' });
     const next = applySnapshot(state, snapshot(list, { target: 'b', seq: 2 }));
     expect(next).toMatchObject({ menu: null, focusedAppId: 'b', appliedSeq: 2 });
   });
@@ -570,9 +572,9 @@ describe('a left click (E01-REQ-14)', () => {
   it('on an item of the menu runs that item, and an element under the menu gets nothing', () => {
     const failed = mixed.map((app) => (app.appId === 'netflix' ? { ...app, state: 'failed' as const } : app));
     const menu = click(start(), { kind: 'tile', appId: 'netflix' }, false, failed).state;
-    expect(menu.menu).toEqual({ appId: 'netflix', item: 0 });
-    expect(click(menu, { kind: 'menuItem', item: 1 }, false, failed).intent).toEqual(
-      applyAction({ ...menu, menu: { appId: 'netflix', item: 1 } }, failed, action('ok')).intent,
+    expect(menu.menu).toEqual({ appId: 'netflix', item: 'restart' });
+    expect(click(menu, { kind: 'menuItem', item: 'close' }, false, failed).intent).toEqual(
+      applyAction({ ...menu, menu: { appId: 'netflix', item: 'close' } }, failed, action('ok')).intent,
     );
     for (const target of [{ kind: 'tile', appId: 'plex' }, { kind: 'settingsButton' }, { kind: 'tab', category: 'game' }] as const) {
       expect(click(menu, target, false, failed)).toEqual({ state: menu });
@@ -580,10 +582,10 @@ describe('a left click (E01-REQ-14)', () => {
   });
 
   const withFailed = mixed.map((app) => (app.appId === 'netflix' ? { ...app, state: 'failed' as const } : app));
-  const openedMenu = (item: number): FocusState => ({ ...start(), menu: { appId: 'netflix', item } });
+  const openedMenu = (item: 'restart' | 'close'): FocusState => ({ ...start(), menu: { appId: 'netflix', item } });
 
   it('beside the open menu closes it as Back does and sends nothing (E02-REQ-23)', () => {
-    for (const item of [0, 1]) {
+    for (const item of ['restart', 'close'] as const) {
       const menu = openedMenu(item);
       const closed = click(menu, { kind: 'menuBackdrop' }, false, withFailed);
       expect(closed).toEqual({ state: { ...menu, menu: null } });
@@ -592,8 +594,8 @@ describe('a left click (E01-REQ-14)', () => {
   });
 
   it('beside the menu does nothing with the on-screen keyboard, in the settings and after the menu closed (E02-REQ-23)', () => {
-    const menu = openedMenu(0);
-    for (const target of [{ kind: 'menuBackdrop' }, { kind: 'menuItem', item: 1 }] as const) {
+    const menu = openedMenu('restart');
+    for (const target of [{ kind: 'menuBackdrop' }, { kind: 'menuItem', item: 'close' }] as const) {
       expect(click(menu, target, true, withFailed)).toEqual({ state: menu });
     }
     const settings = click(start(), { kind: 'settingsButton' }).state;

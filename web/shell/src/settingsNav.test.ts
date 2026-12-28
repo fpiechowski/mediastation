@@ -24,12 +24,15 @@ import {
   shownCategory,
   shownLanguage,
   pageRows,
+  gameKind,
+  moonlightArrived,
   NEW_WEBSITE_FORM,
   type PageRow,
   letterStarts,
   programsArrived,
 } from './settingsNav';
 import type { ShellProgram } from '../../contracts/generated/shell-programs';
+import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import { textAtEnd } from './textField';
 
 const row = (appId: string, category: SettingsTile['category'], hidden = false): SettingsTile => ({
@@ -55,6 +58,8 @@ const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): Shel
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 const stopped = [app('netflix', 'notRunning'), app('plex', 'notRunning')];
 const background = [app('netflix', 'background'), app('plex', 'notRunning')];
@@ -1097,10 +1102,10 @@ describe('the program list (E02-REQ-15, E02-REQ-16, E02-REQ-12)', () => {
   const onKey = (nav: SettingsNav, name: string): SettingsNav => ({ ...nav, picker: { ...nav.picker!, key: `key-${name}` } });
   const focusedName = (nav: SettingsNav): string | null => installed.find((candidate) => candidate.programKey === nav.picker?.key)?.name ?? null;
 
-  it('the subpage of a new tile starts on "Windows app", and Up and Down stop at its two rows', () => {
+  it('the subpage of a new tile starts on "Windows app", and Up and Down stop at its three rows', () => {
     expect(addKind().kindRow).toBe('program');
     expect(go(addKind(), 'down').kindRow).toBe('website');
-    expect(go(addKind(), 'down', 'down').kindRow).toBe('website');
+    expect(go(addKind(), 'down', 'down', 'down').kindRow).toBe('moonlightGame');
     expect(go(addKind(), 'down', 'up', 'up').kindRow).toBe('program');
   });
 
@@ -1248,5 +1253,123 @@ describe('the page of a computer of Moonlight (AD-29)', () => {
     expect(go('down').pageRow).toBe('order');
     expect(go('down', 'down').pageRow).toBe('order');
     expect(go('down', 'up').pageRow).toBe('switch');
+  });
+});
+
+describe('"Game from Moonlight" (E03-REQ-17)', () => {
+  const games = (pinned: string | null = null) => [
+    { gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: pinned },
+    { gameId: 2, title: 'TEST-GAME-2', cover: null, pinnedAppId: null },
+  ];
+  const computers = (list = games()): ShellMoonlight => ({
+    rev: 1,
+    moonlightAppId: null,
+    linkAppId: null,
+    refreshing: false,
+    program: { state: 'found', version: '6.2.0' },
+    openFailure: null,
+    computers: [
+      { hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: list },
+      { hostId: 'host-2', name: 'TEST-PC-2', state: 'off', listState: 'none', games: [] },
+    ],
+  });
+  const step = (nav: SettingsNav, kind: Action['kind'], moonlight: ShellMoonlight | null = computers(), settings = values, now = 0) =>
+    applySettingsAction(nav, action(kind), settings, stopped, moonlight, now);
+  const go = (nav: SettingsNav, ...kinds: Action['kind'][]) => kinds.reduce((state, kind) => step(state, kind).nav, nav);
+  // "Add a tile", then down twice to "Game from Moonlight".
+  const kinds = (): SettingsNav => go(walk(list(), 'ok'), 'ok', 'down', 'down');
+
+  it('is inactive with its reason without Moonlight or without computers, and takes neither OK nor a click', () => {
+    const none = { ...computers(), computers: [] };
+    const missing: ShellMoonlight = { ...computers(), program: { state: 'missing', version: null } };
+    expect(gameKind(computers())).toEqual({ active: true, reason: null });
+    expect(gameKind(missing)).toEqual({ active: false, reason: 'moonlight.missing' });
+    expect(gameKind(none)).toEqual({ active: false, reason: 'settings.moonlight.noComputers' });
+    expect(gameKind(null)).toEqual({ active: false, reason: null });
+    for (const moonlight of [none, missing]) {
+      expect(step(kinds(), 'ok', moonlight)).toEqual({ nav: kinds() });
+      const nav = go(walk(list(), 'ok'), 'ok');
+      expect(applySettingsClick(nav, { kind: 'moonlightGameKind' }, values, stopped, moonlight)).toEqual({ nav });
+    }
+  });
+
+  it('leads through the computer to its games, and Back goes back the same way', () => {
+    const chosen = go(kinds(), 'ok');
+    expect(chosen).toMatchObject({ view: 'gameComputers', gameHost: null });
+    const open = go(chosen, 'ok');
+    expect(open).toMatchObject({ view: 'games', gamePick: { hostId: 'host-1', gameId: null, changeId: null } });
+    expect(go(open, 'back')).toMatchObject({ view: 'gameComputers', gamePick: null, gameHost: 'host-1' });
+    expect(go(open, 'back', 'back')).toMatchObject({ view: 'addKind', kindRow: 'moonlightGame' });
+  });
+
+  it('OK on a game sends pinGame once, and the new tile opens its page with the line "saved"', () => {
+    const open = go(kinds(), 'ok', 'ok', 'down');
+    const sent = step(open, 'ok');
+    expect(changeOf(sent)).toEqual({ kind: 'pinGame', hostId: 'host-1', gameId: 2 });
+    expect(step(sent.nav, 'ok')).toEqual({ nav: sent.nav });
+    const added: ShellSettings = { ...values, tiles: [...values.tiles, { ...row('game-0000000a', 'game'), kind: 'pinnedGame' }] };
+    const done = applySettingResult(sent.nav, { changeId: 's1', ok: true, errorCode: null, args: { appId: 'game-0000000a' } }, added);
+    expect(done).toMatchObject({ view: 'tile', section: 'tiles', row: 'game-0000000a', pageRow: 'switch', gamePick: null, notice: { kind: 'saved' } });
+    const failed = applySettingResult(sent.nav, { changeId: 's1', ok: false, errorCode: 'preferencesWriteFailed', args: null }, values);
+    expect(failed).toMatchObject({ view: 'games', gamePick: { changeId: null }, notice: { kind: 'saveFailed' } });
+  });
+
+  it('OK on a game with a tile opens the page of that tile and writes nothing', () => {
+    const tiles: ShellSettings = { ...values, tiles: [...values.tiles, { ...row('game-0000000a', 'game', true), kind: 'pinnedGame' }] };
+    const moonlight = computers(games('game-0000000a'));
+    const open = applySettingsAction(go(kinds(), 'ok', 'ok'), action('ok'), tiles, stopped, moonlight);
+    expect(open).toEqual({ nav: expect.objectContaining({ view: 'tile', row: 'game-0000000a', pageRow: 'switch' }) });
+  });
+
+  it('a game that leaves the list under the focus gives it to the one at its place, and OK waits', () => {
+    const open = go(kinds(), 'ok', 'ok', 'down');
+    const fewer = computers([games()[0]!]);
+    const next = moonlightArrived(open, computers(), fewer, 1000);
+    expect(next).toMatchObject({ gamePick: { gameId: 1 }, blockedUntil: 1000 + 500 });
+    expect(step(next, 'ok', fewer, values, 1400)).toEqual({ nav: next });
+    expect(step(next, 'ok', fewer, values, 1500).intent).toBeDefined();
+    const gone = { ...computers(), computers: computers().computers.slice(1) };
+    expect(moonlightArrived(open, computers(), gone, 0)).toMatchObject({ view: 'gameComputers', gamePick: null });
+    expect(moonlightArrived(open, computers(), { ...computers(), computers: [] }, 0)).toMatchObject({ view: 'addKind', kindRow: 'moonlightGame' });
+  });
+
+  it('a click on a computer opens the games of that computer', () => {
+    const clicked = applySettingsClick(go(kinds(), 'ok'), { kind: 'gameComputerRow', hostId: 'host-2' }, values, stopped, computers());
+    expect(clicked.nav).toMatchObject({ view: 'games', gameHost: 'host-2', gamePick: { hostId: 'host-2' } });
+  });
+
+  it('a click on a game takes that game for the OK', () => {
+    const open = go(kinds(), 'ok', 'ok');
+    const clicked = applySettingsClick(open, { kind: 'gameRow', gameId: 2 }, values, stopped, computers());
+    expect(changeOf(clicked)).toEqual({ kind: 'pinGame', hostId: 'host-1', gameId: 2 });
+  });
+
+  it('an outdated Moonlight shows no games, so OK pins none and Back still works', () => {
+    const outdated: ShellMoonlight = { ...computers(), program: { state: 'outdated', version: '5.0.0' } };
+    const open = go(kinds(), 'ok', 'ok');
+    expect(step(open, 'ok', outdated)).toEqual({ nav: open });
+    expect(step(open, 'down', outdated)).toEqual({ nav: open });
+    expect(step(open, 'back', outdated).nav.view).toBe('gameComputers');
+  });
+
+  it('the focus stays on its game and computer when the lists get another first before any arrow', () => {
+    const open = go(kinds(), 'ok', 'ok');
+    const reordered = computers([games()[1]!, games()[0]!]);
+    expect(moonlightArrived(open, computers(), reordered, 0).gamePick).toMatchObject({ gameId: 1 });
+    const chosen = go(kinds(), 'ok');
+    const swapped = { ...computers(), computers: [...computers().computers].reverse() };
+    expect(moonlightArrived(chosen, computers(), swapped, 0).gameHost).toBe('host-1');
+  });
+
+  it('the page of a pinned game has "Unpin" last, which asks nothing and replaces a waiting hide', () => {
+    const tile: SettingsTile = { ...row('game-0000000a', 'game'), kind: 'pinnedGame' };
+    expect(pageRows(tile)).toEqual(['switch', 'name', 'order', 'unpin']);
+    const tiles: ShellSettings = { ...values, tiles: [tile] };
+    const page: SettingsNav = { ...openSettings(initialSettingsNav), view: 'tile', row: tile.appId, pageRow: 'switch' };
+    const hidden = applySettingsAction(page, action('ok'), tiles, stopped);
+    const unpin = applySettingsClick(hidden.nav, { kind: 'unpin' }, tiles, stopped);
+    expect(changeOf(unpin)).toEqual({ kind: 'unpinGame', appId: 'game-0000000a' });
+    expect(Object.values(unpin.nav.pending).map(({ change }) => change.kind)).toEqual(['unpinGame']);
+    expect(applySettingsAction(unpin.nav, action('ok'), tiles, stopped)).toEqual({ nav: unpin.nav });
   });
 });

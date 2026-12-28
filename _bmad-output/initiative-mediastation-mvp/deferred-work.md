@@ -6680,7 +6680,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Bez zapisanej kolejności zakładki komputery stoją po wszystkich wpisach rejestru. Kafelek dodany później do Game staje więc przed nimi, a nie na końcu zakładki. Przypięte gry z 3.9 mają tę samą regułę „na końcu zakładki”. Naprawa: dodanie kafelka zapisuje kolejność zakładki z nowym kafelkiem na końcu, jak robi to `OnSetTileCategory`.
 owner: 3.9
-status: open
+status: done 2026-12-28
+resolution: ticket 3.9: `OwnWebsitePreference.Order` niesie kafelki zakładki, a `SettingsReducer` zapisuje nową stronę na końcu kolejności zakładki, tak jak przypiętą grę; testy `PinnedGamesPreferencesTests.A_new_website_stands_after_a_pinned_game_of_its_tab` i `OrchestratorAddWebsiteTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-620: błędna para strona–okno nowego okna strony nie jest poprawiana
 origin: przegląd 2.8, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7231,5 +7232,45 @@ source_spec: `DW-566`
 severity: low
 evidence: `npm-test-edge` 207 z 208, `errors` zawiera `fail https://www.netflix.com/favicon.ico: Invalid InterceptionId.`; `coverage-map` czerwony tylko przez ten test. Ticket 3.11 nie zmienia `web/` ani `tools/`. Maszyna była obciążona równoległymi sesjami. Bramkę puszczono drugi raz.
 reason: fixture CDP zapisuje jako błąd odpowiedź na żądanie, które strona już porzuciła przy przeładowaniu. Naprawa: harness pomija `Invalid InterceptionId` dla porzuconego żądania.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-1: kafelki aplikacji MVP mają polskie teksty także przy języku `en`
+origin: etap dev biletu 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/tileView.ts` (`tileStatus`), `web/shell/src/focus.ts` (`MENU_ITEMS`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: Chipy i linie stanów („Uruchamiam…”, „Wstrzymane”, „Nie odpowiada”, „Coś się zacięło. Wciśnij OK”, „Jeszcze nie w tej wersji”) oraz pozycje „Uruchom ponownie” i „Zamknij” są w kodzie Shella po polsku. Kafelki przypiętych gier z 3.9 mają teksty ze słowników, więc w `en` ekran miesza dwa języki.
+reason: Stan sprzed biletu; 3.9 nie zmienia zachowania ani tekstów kafelków MVP. Naprawa: przenieść te teksty do słowników `pl` i `en` i przejść na `text(language, …)`.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-2: kafelek przypiętej gry w tle nie pokazuje, że gra się kończy
+origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`PinnedState`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: Wiersz `Background` stoi przed wierszem końca gry. Po potwierdzonym „Zakończ grę” kafelek gry w tle ma dalej chip „Wyciszony” i całe menu, aż `quit` i następny odczyt się skończą. Następne OK dostaje `busy` i nic nie pokazuje.
+reason: Kolejność stanów jest w tabeli planu 3.9, a kafelek komputera działa tak samo. Naprawa: w `PinnedState` sprawdzać trwający koniec tej gry przed `Background` i zdecydować, co pokazuje wtedy kafelek komputera.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-3: gra odpięta w trakcie startu działa bez kafelka, gdy jej komputer jest ukryty
+origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`OnUnpinGame`, `DisconnectUnpinned`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
+severity: medium
+evidence: `OnUnpinGame` nie anuluje prośby o start, a `DisconnectUnpinned` działa tylko dla sesji w `Background`. Gra startuje dalej. Po Home wyciszony klient nie ma kafelka gry ani komputera, więc z ekranu głównego nie da się do niego wrócić ani go rozłączyć.
+reason: Matryca 3.9 każe „zero `StopApp`” przy odpięciu w trakcie startu i nie mówi o ukrytym komputerze. Naprawa: przy ukrytym komputerze anulować czekający start jak `HideAfterSession`, a w `Starting` rozłączyć klienta po wejściu w `Background`.
+owner: backlog
+status: open
+
+### DW-NEW-3.9-4: test okładek z 3.11 czyta log, zanim adapter go zapisze
+origin: etap dev biletu 3.9 (scalenie `master`), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`), `tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs` (`Read`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
+severity: low
+evidence: `dotnet test --filter "Category!=Desktop"` na `97908a40`: 1 czerwony z 9354, `A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(content: "page")`, `Assert.Single() Failure: The collection did not contain any matching items`, a w logu testu jest tylko `moonlightCoversSaved`. Kod i test są takie same jak na `master` (`git diff master HEAD` puste).
+reason: `ReadGamesAsync` wysyła `MoonlightGamesRead` przed wpisami `moonlightCoversSaved` i `moonlightCoversMissing`. `Read` w teście czeka tylko na odpowiedź, więc pod obciążeniem asercja biegnie przed wpisem. Naprawa: zapisać oba wpisy przed odpowiedzią albo kazać testowi poczekać na wpis.
 owner: backlog
 status: open

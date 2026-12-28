@@ -1,7 +1,18 @@
 import type { CSSProperties } from 'react';
 import type { ClockFormat } from '../../contracts/generated/shell-settings';
 import type { ShellComputer, ShellGame, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
-import { BODY_BUTTONS, COLUMNS, DIALOG_OPTIONS, type ComputerBody, type ComputerButton, type ComputerNav, type GameDialog, type GameDialogOption } from './computerNav';
+import {
+  BODY_BUTTONS,
+  COLUMNS,
+  coverMenu,
+  DIALOG_OPTIONS,
+  type ComputerBody,
+  type ComputerButton,
+  type ComputerNav,
+  type GameDialog,
+  type GameDialogOption,
+} from './computerNav';
+import { AppMenu, menuEntries } from './AppMenu';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
@@ -28,7 +39,7 @@ export function computerLine(computer: ShellComputer, body: ComputerBody, langua
 }
 
 /** The heading and the text of each message; `failed` has no text. */
-const MESSAGES = {
+export const MESSAGES = {
   off: ['computer.off.title', 'computer.off.body'],
   unpaired: ['tile.line.unpaired', 'computer.unpaired.body'],
   loading: ['computer.loading.title', 'computer.loading.body'],
@@ -52,7 +63,7 @@ const DIALOG_LABELS: Record<GameDialog['kind'], Partial<Record<GameDialogOption,
 };
 
 /** The question before the end of a game (AD-30). The title of the other game is the sentence of the bar, or "In game" without a name. */
-function GameQuestion({
+export function GameQuestion({
   language,
   dialog,
   focused,
@@ -125,8 +136,9 @@ export function ComputerScreen({
   const offset = nav.bar !== null ? 0 : gridOffset(Math.floor(nav.gameIndex / COLUMNS));
   const bar = sessionBar(moonlight, computer.hostId);
   const starting = moonlight?.startingGame?.hostId === computer.hostId ? moonlight.startingGame.gameId : null;
-  // Under a dialog only its option has the focus.
-  const noFocus = shellOsk || nav.dialog !== null;
+  // Under a dialog or a menu only its option has the focus.
+  const noFocus = shellOsk || nav.dialog !== null || nav.menu !== null;
+  const menuGame = nav.menu === null ? undefined : computer.games.find((game) => game.gameId === nav.menu?.gameId);
   const bodyFocus = !noFocus && nav.bar === null;
   const message = nav.body === 'grid' ? null : MESSAGES[nav.body];
   // Why the Moonlight window did not open takes the place of the state of the computer.
@@ -149,6 +161,7 @@ export function ComputerScreen({
       <SessionBar
         language={language}
         bar={bar}
+        hint={nav.body === 'grid' ? text(language, 'computer.hint.pin') : null}
         focused={noFocus ? null : nav.bar}
         onClick={(button) => onClick?.({ kind: 'barButton', button })}
       />
@@ -184,6 +197,22 @@ export function ComputerScreen({
             </ul>
           )}
         </div>
+      )}
+      {nav.menu !== null && menuGame !== undefined && (
+        <AppMenu
+          title={menuGame.title}
+          entries={menuEntries(coverMenu(menuGame), language)}
+          focused={shellOsk ? null : nav.menu.item}
+          className="appmenu--cover"
+          style={
+            {
+              '--cover-column': nav.gameIndex % COLUMNS,
+              '--cover-row': Math.floor(nav.gameIndex / COLUMNS),
+            } as CSSProperties
+          }
+          onItemClick={(item) => onClick?.({ kind: 'menuItem', item })}
+          onBackdropClick={() => onClick?.({ kind: 'menuBackdrop' })}
+        />
       )}
       {nav.dialog !== null && (
         <GameQuestion

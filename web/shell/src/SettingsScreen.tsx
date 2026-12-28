@@ -11,18 +11,23 @@ import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
 import { focusedRow as focusedMoonlightRow, openFailureOf } from './moonlightRows';
+import { MESSAGES } from './ComputerScreen';
+import { bodyOf } from './computerNav';
 import { MoonlightSection } from './MoonlightSection';
 import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT, rowsOffset } from './layout';
 import { RemotePane } from './RemotePane';
 import { Chevron, SettingRow } from './SettingRow';
 import {
   autostartActive,
+  focusedComputer,
   formName,
+  gameKind,
   GENERAL_ROWS,
   KIND_ROWS,
   KNOWN_OPTIONS,
   LANGUAGE_OPTIONS,
   pageRows,
+  pickedGame,
   SECTIONS,
   shownAutostart,
   shownCategory,
@@ -32,6 +37,7 @@ import {
   tileOfProgram,
   tileRows,
   type FormRow,
+  type GamePick,
   type GeneralRow,
   type ProgramPicker,
   type Section,
@@ -52,6 +58,7 @@ const KIND_ICONS: Record<SettingsTileKind, string> = {
   moonlightGame: 'push_pin',
   website: 'language',
   computer: 'computer',
+  pinnedGame: 'push_pin',
 };
 
 export interface SettingsScreenProps {
@@ -86,6 +93,9 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
   const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
   const reset = nav.dialog?.kind === 'resetRemote' ? nav.dialog : null;
   const form = nav.view === 'website' ? nav.form : null;
+  const pick = nav.view === 'games' ? nav.gamePick : null;
+  const games = pick ? pickedGame(pick, moonlight) : null;
+  const addGame = gameKind(moonlight);
   const picker = nav.view === 'programs' ? nav.picker : null;
   // The tab that the dialog marks: of the form, or of the own tile of the page.
   const tabValue = tabChoice?.appId === undefined ? form?.category : page && shownCategory(nav, page);
@@ -123,7 +133,9 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
         <h1 className="settings__title">
           {page
             ? page.title
-            : text(language, titleOf(nav))}
+            : games
+              ? (games.computer?.name ?? text(language, 'settings.add.moonlightGame'))
+              : text(language, titleOf(nav))}
         </h1>
         <div className="header__right">
           <time className="clock">{formatClock(now ?? clock, values?.clock)}</time>
@@ -210,6 +222,16 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
               <Chevron />
             </SettingRow>
           )}
+          {page.kind === 'pinnedGame' && (
+            <SettingRow
+              label={text(language, 'menu.unpin')}
+              value=""
+              focused={focus && nav.pageRow === 'unpin'}
+              onClick={() => onClick?.({ kind: 'unpin' })}
+            >
+              <Chevron />
+            </SettingRow>
+          )}
           {page.own && (
             <SettingRow
               label={text(language, 'settings.tile.remove')}
@@ -225,19 +247,28 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
         </ul>
       ) : nav.view === 'addKind' ? (
         <ul className="pane pane--wide">
-          {KIND_ROWS.map((row) => (
-            <SettingRow
-              key={row}
-              label={text(language, `settings.kind.${row}`)}
-              icon={KIND_ICONS[row]}
-              value=""
-              focused={focus && nav.kindRow === row}
-              onClick={() => onClick?.({ kind: `${row}Kind` })}
-            >
-              <Chevron />
-            </SettingRow>
-          ))}
+          {KIND_ROWS.map((row) => {
+            const game = row === 'moonlightGame';
+            return (
+              <SettingRow
+                key={row}
+                label={text(language, game ? 'settings.add.moonlightGame' : `settings.kind.${row}`)}
+                icon={KIND_ICONS[row]}
+                value=""
+                disabled={game && !addGame.active}
+                reason={game && addGame.reason ? text(language, addGame.reason) : undefined}
+                focused={focus && nav.kindRow === row}
+                onClick={() => onClick?.({ kind: `${row}Kind` })}
+              >
+                {(!game || addGame.active) && <Chevron />}
+              </SettingRow>
+            );
+          })}
         </ul>
+      ) : nav.view === 'gameComputers' ? (
+        <GameComputers nav={nav} moonlight={moonlight} focus={focus} onClick={onClick} />
+      ) : pick ? (
+        <GameList language={language} nav={nav} pick={pick} moonlight={moonlight} tiles={values?.tiles ?? []} focus={focus} onClick={onClick} />
       ) : nav.view === 'addComputer' ? (
         <AddComputer
           language={language}
@@ -393,7 +424,7 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
       {hide && asked && (
         <Dialog
           title={text(language, 'dialog.hide.title')}
-          body={asked.kind === 'computer' ? text(language, 'dialog.hide.computer') : text(language, 'dialog.hide.body', { name: asked.title })}
+          body={asked.kind === 'computer' || asked.kind === 'pinnedGame' ? text(language, 'dialog.hide.computer') : text(language, 'dialog.hide.body', { name: asked.title })}
           options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.hide.${id}`) }))}
           focused={shellOsk ? null : hide.button}
           onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
@@ -440,9 +471,107 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
 /** The title of each view but the page of a tile. */
 function titleOf(nav: SettingsNav) {
   if (nav.view === 'website') return 'settings.website.title';
+  if (nav.view === 'gameComputers') return 'settings.add.moonlightGame';
   if (nav.view === 'programs') return nav.picker?.moonlight ? 'moonlight.program' : 'settings.kind.program';
   if (nav.view === 'addComputer') return 'moonlight.add';
   return nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title';
+}
+
+/** The computers of "Game from Moonlight", by their names in Moonlight. */
+function GameComputers({
+  nav,
+  moonlight,
+  focus,
+  onClick,
+}: {
+  nav: SettingsNav;
+  moonlight: ShellMoonlight | null;
+  focus: boolean;
+  onClick?: (target: ClickTarget) => void;
+}) {
+  const computers = moonlight?.computers ?? [];
+  const current = focusedComputer(nav, moonlight);
+  const at = current ? computers.indexOf(current) : 0;
+  return (
+    <div className="pane pane--wide">
+      <ul className="pane__list" style={{ '--list-offset': `${rowsOffset(at)}px` } as CSSProperties}>
+        {computers.map((computer) => (
+          <SettingRow
+            key={computer.hostId}
+            label={computer.name}
+            icon={KIND_ICONS.computer}
+            value=""
+            focused={focus && computer === current}
+            onClick={() => onClick?.({ kind: 'gameComputerRow', hostId: computer.hostId })}
+          >
+            <Chevron />
+          </SettingRow>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+/** The games of the chosen computer with their covers; while it has none, the message of its screen. */
+function GameList({
+  language,
+  nav,
+  pick,
+  moonlight,
+  tiles,
+  focus,
+  onClick,
+}: {
+  language: Language;
+  nav: SettingsNav;
+  pick: GamePick;
+  moonlight: ShellMoonlight | null;
+  tiles: readonly SettingsTile[];
+  focus: boolean;
+  onClick?: (target: ClickTarget) => void;
+}) {
+  const { computer, game: current } = pickedGame(pick, moonlight);
+  const outdated = moonlight?.program?.state === 'outdated';
+  const body = computer ? bodyOf(computer, null, outdated) : 'loading';
+  // Known games show at once, whatever the state of the computer.
+  if (body === 'outdated' || !computer || current === undefined) {
+    const message = MESSAGES[body === 'grid' ? 'loading' : body];
+    return (
+      <ul className="pane pane--wide">
+        <li className="pane-note" role="status">
+          {text(language, message[0])}
+        </li>
+        {message[1] !== null && <li className="pane-note pane-note--long">{text(language, message[1])}</li>}
+      </ul>
+    );
+  }
+
+  const caption = (appId: string | null) => {
+    if (appId === null) return undefined;
+    const tile = tiles.find((candidate) => candidate.appId === appId);
+    return text(language, tile && shownHidden(nav, tile) ? 'settings.programs.hiddenTile' : 'settings.programs.onHome');
+  };
+
+  return (
+    <div className="pane pane--wide">
+      <ul className="pane__list" style={{ '--list-offset': `${rowsOffset(computer.games.indexOf(current))}px` } as CSSProperties}>
+        {computer.games.map((game) => (
+          <SettingRow
+            key={game.gameId}
+            label={game.title}
+            sub={caption(game.pinnedAppId)}
+            icon={KIND_ICONS.moonlightGame}
+            image={game.cover}
+            value=""
+            focused={focus && game === current}
+            onClick={() => onClick?.({ kind: 'gameRow', gameId: game.gameId })}
+          >
+            <Chevron />
+          </SettingRow>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 /** How to add a computer in the Moonlight window, and the button that opens it (AD-29). */
@@ -560,7 +689,7 @@ function TileList({ language, rows, nav, focusedRow, onClick }: TileListProps) {
               <SettingRow
                 key={tile.appId}
                 label={tile.title}
-                sub={text(language, `settings.kind.${tile.kind}`)}
+                sub={text(language, `settings.kind.${tile.kind === 'pinnedGame' ? 'moonlightGame' : tile.kind}`)}
                 icon={moved ? 'swap_vert' : KIND_ICONS[tile.kind]}
                 value={
                   moved

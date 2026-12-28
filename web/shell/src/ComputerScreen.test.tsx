@@ -19,8 +19,8 @@ const computer = (part: Partial<ShellComputer> = {}): ShellComputer => ({
   state: 'on',
   listState: 'ready',
   games: [
-    { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' } },
-    { gameId: 2, title: '', cover: null },
+    { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' }, pinnedAppId: null },
+    { gameId: 2, title: '', cover: null, pinnedAppId: null },
   ],
   ...part,
 });
@@ -203,8 +203,11 @@ describe('the session bar and the game that starts (AD-30)', () => {
     expect(markup).toContain('<li class="computer__button computer__button--ghost">Open Moonlight</li>');
   });
 
-  it('keeps the empty place of the bar without a session', () => {
-    expect(draw(moonlight())).toContain('<div class="session-slot"></div>');
+  it('keeps the place of the bar without a session, with the hint about pinning above the grid (E03-REQ-17)', () => {
+    expect(draw(moonlight())).toContain(
+      '<div class="session-slot"><p class="session-hint">Przytrzymaj OK na grze, żeby ją przypiąć na zakładce Game.</p></div>',
+    );
+    expect(draw(moonlight({}, { state: 'off', games: [] }))).toContain('<div class="session-slot"></div>');
   });
 
   it('shows "Uruchamiam…" on the cover of the game that starts on this computer', () => {
@@ -215,7 +218,7 @@ describe('the session bar and the game that starts (AD-30)', () => {
   });
 
   it('keeps the bar in view while it has the focus, also when the last game is far down', () => {
-    const games = Array.from({ length: 14 }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
+    const games = Array.from({ length: 14 }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null, pinnedAppId: null }));
     const message = moonlight({}, { games, running: { gameId: 1, title: 'TEST-GAME-1' } });
     const far = { gameId: 13, gameIndex: 12 };
 

@@ -57,6 +57,9 @@ public enum SettingsTileKind
 
     /// <summary>A computer that Moonlight knows (AD-29): it can be hidden and ordered, and it has no name to change.</summary>
     Computer,
+
+    /// <summary>A game pinned to the <c>Game</c> tab (AD-29): it can be hidden, renamed, ordered and unpinned.</summary>
+    PinnedGame,
 }
 
 /// <summary>
@@ -108,7 +111,15 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(SetProgram), "setProgram")]
 [JsonDerivedType(typeof(SetMoonlightProgram), "setMoonlightProgram")]
 [JsonDerivedType(typeof(ResetRemote), "resetRemote")]
+[JsonDerivedType(typeof(PinGame), "pinGame")]
+[JsonDerivedType(typeof(UnpinGame), "unpinGame")]
 public abstract record SettingChange;
+
+/// <summary>Pin a game of a computer to the <c>Game</c> tab (E03-REQ-17). The answer carries the <c>appId</c> of its tile, also of a tile that is there.</summary>
+public sealed record PinGame(string HostId, int GameId) : SettingChange;
+
+/// <summary>Remove the tile of a pinned game (E03-REQ-17). The game is not ended; a session in the background is disconnected.</summary>
+public sealed record UnpinGame(string AppId) : SettingChange;
 
 /// <summary>Make a program of the last <c>programs</c> list the Moonlight program (E03-REQ-10); it takes effect at the next start of the window.</summary>
 public sealed record SetMoonlightProgram(string ProgramKey) : SettingChange;

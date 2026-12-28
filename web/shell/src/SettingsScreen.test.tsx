@@ -206,7 +206,7 @@ describe('the subpage of a new tile and the form of a website (E02-REQ-01, E02-R
   it('offers "Windows app" and "Website" on the subpage of a new tile, with one focus', () => {
     const html = render(nav({ view: 'addKind' }));
     expect(html).toContain('<h1 class="settings__title">Dodaj kafelek</h1>');
-    expect(texts(html, 'setting-row__label')).toEqual(['Program Windows', 'Strona WWW']);
+    expect(texts(html, 'setting-row__label')).toEqual(['Program Windows', 'Strona WWW', 'Gra z Moonlight']);
     expect(html.match(/--focused/g)).toHaveLength(1);
     expect(html).toMatch(/setting-row--focused">.*?Program Windows/);
     expect(render(nav({ view: 'addKind', kindRow: 'website' }))).toMatch(/setting-row--focused">.*?Strona WWW/);
@@ -564,5 +564,62 @@ describe('a computer of Moonlight in the settings (AD-29)', () => {
     const html = render(nav({ view: 'tile', row: 'host-1', dialog: { kind: 'hide', appId: 'host-1', button: 'cancel' } }), { values: withPc });
 
     expect(texts(html, 'dialog__body')).toEqual(['Gra zostanie rozłączona i będzie działać dalej na komputerze.']);
+  });
+});
+
+describe('"Game from Moonlight" and the page of a pinned game (E03-REQ-17)', () => {
+  const games = [
+    { gameId: 1, title: 'TEST-GAME-1', cover: null, pinnedAppId: 'game-0000000a' },
+    { gameId: 2, title: 'TEST-GAME-2', cover: null, pinnedAppId: 'game-0000000b' },
+    { gameId: 3, title: 'TEST-GAME-3', cover: null, pinnedAppId: null },
+  ];
+  const moonlight = {
+    rev: 1,
+    moonlightAppId: null,
+    linkAppId: null,
+    refreshing: false,
+    program: null,
+    openFailure: null,
+    computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on' as const, listState: 'ready' as const, games }],
+  };
+  const pinnedTile = (appId: string, hidden: boolean) =>
+    ({ appId, category: 'game', kind: 'pinnedGame', title: 'TEST-GAME-1', hidden, url: null, own: false, programName: null, elevated: false }) as const;
+  const withPins: ShellSettings = { ...values, tiles: [...values.tiles, pinnedTile('game-0000000a', false), pinnedTile('game-0000000b', true)] };
+  const draw = (state: SettingsNav, message: typeof moonlight | null = moonlight) =>
+    renderToStaticMarkup(
+      <SettingsScreen language="pl" values={withPins} nav={state} moonlight={message} shellOsk={false} now={new Date(2026, 9, 26, 21, 7)} />,
+    );
+
+  it('says on the inactive row why it takes no OK', () => {
+    const html = draw(nav({ view: 'addKind' }), { ...moonlight, computers: [] });
+    expect(html).toContain('Dodaj komputer w sekcji Moonlight.');
+    expect(draw(nav({ view: 'addKind' }))).not.toContain('Dodaj komputer w sekcji Moonlight.');
+  });
+
+  it('lists the computers, and the games with what each already has', () => {
+    expect(texts(draw(nav({ view: 'gameComputers' })), 'setting-row__label')).toEqual(['TEST-PC-1']);
+    const html = draw(nav({ view: 'games', gamePick: { hostId: 'host-1', gameId: null, changeId: null } }));
+    expect(texts(html, 'setting-row__label')).toEqual(['TEST-GAME-1', 'TEST-GAME-2', 'TEST-GAME-3']);
+    expect(texts(html, 'setting-row__sub')).toEqual(['Jest już na ekranie głównym', 'Ma już ukryty kafelek']);
+    expect(html.match(/setting-row--focused/g)).toHaveLength(1);
+  });
+
+  it('shows the message of the computer in place of the games: an outdated Moonlight, or a computer that is off with no known game', () => {
+    const view = nav({ view: 'games', gamePick: { hostId: 'host-1', gameId: null, changeId: null } });
+    const outdated = { ...moonlight, program: { state: 'outdated' as const, version: '5.0.0' } };
+    const off = { ...moonlight, computers: [{ ...moonlight.computers[0]!, state: 'off' as const, listState: 'none' as const, games: [] }] };
+    for (const [message, note] of [[outdated, 'Zaktualizuj Moonlight, żeby zobaczyć gry'], [off, 'Ten komputer nie odpowiada']] as const) {
+      const html = draw(view, message as unknown as typeof moonlight);
+      expect(texts(html, 'setting-row__label')).toEqual([]);
+      expect(html).toContain(note);
+    }
+  });
+
+  it('has "Unpin" on the page of the tile, and its hide dialog says that the game goes on', () => {
+    const page = { view: 'tile', section: 'tiles', row: 'game-0000000a', pageRow: 'switch' } as const;
+    const html = draw(nav(page));
+    expect(texts(html, 'setting-row__label')).toContain('Odepnij');
+    const asked = draw(nav({ ...page, dialog: { kind: 'hide', appId: 'game-0000000a', button: 'cancel' } }));
+    expect(asked).toContain('Gra zostanie rozłączona i będzie działać dalej na komputerze.');
   });
 });

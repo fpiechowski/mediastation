@@ -17,6 +17,8 @@ const app = (appId: string, category: AppSnapshot['category'], state: AppSnapsho
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 const DOT = 'tab-running-dot';
@@ -103,7 +105,7 @@ describe('fokus po starcie (focusRequest default)', () => {
 
 describe('AppMenu', () => {
   const apps = [app('netflix', 'video', 'failed'), app('plex', 'video', 'notRunning')];
-  const html = (item: number) =>
+  const html = (item: 'restart' | 'close') =>
     renderToStaticMarkup(
       <Placeholder
         userName="Ola"
@@ -114,7 +116,7 @@ describe('AppMenu', () => {
     );
 
   it('rysuje scrim, dwie pozycje i dokładnie jeden fokus (pozycja menu, nie kafelek)', () => {
-    const out = html(0);
+    const out = html('restart');
 
     expect(out).toContain('class="scrim"');
     expect(out).toContain('Uruchom ponownie');
@@ -125,7 +127,7 @@ describe('AppMenu', () => {
   });
 
   it('fokus pozycji 1 stoi na „Zamknij”', () => {
-    expect(html(1)).toMatch(/appmenu__item--focus"[^>]*>(?:(?!<li).)*Zamknij/);
+    expect(html('close')).toMatch(/appmenu__item--focus"[^>]*>(?:(?!<li).)*Zamknij/);
   });
 
   it('bez menu nie ma scrimu', () => {
@@ -149,7 +151,7 @@ describe('przesunięcie rzędu w title-safe', () => {
   });
 
   it('otwarte menu trzyma przesunięcie kafelka, z którego wyszło', () => {
-    const open = { ...initialFocusState, focusedAppId: 'c', menu: { appId: 'c', item: 0 } };
+    const open = { ...initialFocusState, focusedAppId: 'c', menu: { appId: 'c', item: 'restart' as const } };
     expect(offsetOf(open)).toBe(offsetOf({ ...initialFocusState, focusedAppId: 'c' }));
   });
 });
@@ -184,7 +186,7 @@ describe('klawiatura nad ekranem głównym (shellOsk)', () => {
 
   it('nie rysuje fokusu pozycji AppMenu', () => {
     const failed = [app('netflix', 'video', 'failed'), app('plex', 'video', 'notRunning')];
-    const focus = { ...initialFocusState, focusedAppId: 'netflix', menu: { appId: 'netflix', item: 1 } };
+    const focus = { ...initialFocusState, focusedAppId: 'netflix', menu: { appId: 'netflix', item: 'close' as const } };
 
     expect(renderToStaticMarkup(<Placeholder userName="Ola" apps={failed} focus={focus} shellOsk />)).not.toContain('appmenu__item--focus');
     expect(renderToStaticMarkup(<Placeholder userName="Ola" apps={failed} focus={focus} shellOsk={false} />)).toContain('appmenu__item--focus');
@@ -241,7 +243,7 @@ describe('tabs and tiles as before the settings (INV-5)', () => {
     ...recorded,
     computersUnreadable: false,
     configRecovery: null,
-    apps: recorded.apps.map((tile) => ({ ...tile, computer: null, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
+    apps: recorded.apps.map((tile) => ({ ...tile, computer: null, otherGameTitle: null, pinnedGame: null, icon: typeof tile.icon === 'string' ? { host: 'icons', file: tile.icon } : tile.icon })),
   };
   const focus = applyFocusRequest(initialFocusState, { ...snapshot, focusRequest: { target: 'default', seq: 1 } });
 
@@ -290,5 +292,41 @@ describe('the list of computers cannot be read (AD-29)', () => {
     expect(html('game', true)).toContain(`</ul>${note}`);
     expect(html('video', true)).not.toContain('tiles-note');
     expect(html('game', false)).not.toContain('tiles-note');
+  });
+});
+
+describe('the dialog and the error line of a pinned tile (E03-REQ-18)', () => {
+  const tile: AppSnapshot = {
+    ...app('game-0000000a', 'game', 'notRunning'),
+    type: 'moonlight',
+    pinnedGame: { hostId: 'host-1', gameId: 1, computer: 'on', running: false, gameEnded: false },
+  };
+  const moonlight = {
+    rev: 1,
+    moonlightAppId: null,
+    linkAppId: null,
+    refreshing: false,
+    program: null,
+    openFailure: null,
+    computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on' as const, listState: 'ready' as const, games: [] }],
+  };
+  const draw = (home: Partial<typeof initialFocusState.home>, zone: typeof initialFocusState.zone = 'tiles') =>
+    renderToStaticMarkup(
+      <Placeholder
+        userName="Ola"
+        apps={[tile]}
+        focus={{ ...initialFocusState, zone, activeTab: 'game', focusedAppId: tile.appId, sessionTitle: 'TEST-GAME-1', moonlight, home: { ...initialFocusState.home, ...home } }}
+        shellOsk={false}
+      />,
+    );
+
+  it('says under the tile what did not close', () => {
+    expect(draw({ error: { appId: tile.appId, hostId: 'host-1', kind: 'client' } })).toContain('Nie udało się zamknąć aplikacji TEST-GAME-1.');
+    expect(draw({ error: { appId: tile.appId, hostId: 'host-1', kind: 'game' } })).toContain('Zakończ ją na komputerze TEST-PC-1.');
+  });
+
+  it.each(['tiles', 'tabs', 'settings'] as const)('has one focus under the dialog, also when the focus stood in %s', (zone) => {
+    const html = draw({ dialog: { kind: 'otherGame', running: { gameId: 2, title: null }, gameId: 1, focus: 'back', appId: tile.appId, hostId: 'host-1' } }, zone);
+    expect(html.match(/--focus(ed)?\b/g)).toHaveLength(1);
   });
 });

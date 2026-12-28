@@ -47,6 +47,8 @@ const app = (appId: string, type: string, title: string, unavailableReason: stri
   contentTitle: null,
   unavailableReason,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 const APPS = [app('plex', 'native', 'Plex', 'programMissing'), app('netflix', 'web', 'Netflix', 'edgeMissing'), app('moonlight', 'moonlight', 'Moonlight', null)];

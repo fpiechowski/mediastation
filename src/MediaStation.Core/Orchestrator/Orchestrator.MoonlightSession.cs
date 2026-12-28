@@ -63,8 +63,11 @@ public sealed partial class Orchestrator
     // The client is being closed after a result that leaves the app in Failed.
     private bool _failAfterClose;
 
-    // A hide of a computer that waits for the end of its client.
-    private (string ChangeId, string HostId)? _hideAfterSession;
+    // A hide of the tile of a computer or of a pinned game that waits for the end of its client.
+    private (string ChangeId, string TileId)? _hideAfterSession;
+
+    // The tile of the pinned game that started the session or returned to it, or null for the screen of a computer.
+    private string? _startTile;
 
     // The number of ViewChanged messages: after it changed, the user is on another screen. A start keeps the number of its request.
     private long _viewChanges;
@@ -94,8 +97,8 @@ public sealed partial class Orchestrator
     private static string? NameOf(Computer? computer, int gameId) =>
         GameOf(computer, gameId) is { } game && MoonlightGameList.CleanTitle(game.Title) is { Length: > 0 } title ? title : null;
 
-    // The home screen gets the computer of the game for the session, which has no tile.
-    private string ReturnIdOf(AppState app) => ReferenceEquals(app, _session) && _target is { } target ? target.HostId : app.AppId;
+    // The session has no tile: the home screen gets the pinned game that started it, else the computer of the game, else (that one hidden) its pinned game.
+    private string ReturnIdOf(AppState app) => ReferenceEquals(app, _session) && _target is { } target ? ReturnTileOf(target) : app.AppId;
 
     // ----- The request of the user -----
 
@@ -107,9 +110,11 @@ public sealed partial class Orchestrator
             return Refused(launch.RequestId, GameErrorCode.UnknownGame);
         }
 
-        // In Foreground a second OK came after the return to the window: a question now would close the picture that the user sees. A computer whose hide
-        // waits for the client gets no new game.
-        if (_request is not null || _ending is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground || _hideAfterSession?.HostId == launch.HostId)
+        // In Foreground a second OK came after the return to the window: a question now would close the picture that the user sees. A computer or a pinned
+        // game whose hide waits for the client gets no new game.
+        var hiding = _hideAfterSession is { } hide
+            && (hide.TileId == launch.HostId || (PinOf(hide.TileId) is { } hidden && launch.GameId is { } asked && Is(hidden, launch.HostId, asked)));
+        if (_request is not null || _ending is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground || hiding)
         {
             return Refused(launch.RequestId, GameErrorCode.Busy);
         }
@@ -134,16 +139,20 @@ public sealed partial class Orchestrator
         var live = HasLiveSession && session.State == AppLifecycleState.Background && _target!.HostId == launch.HostId;
         if (launch.GameId is not { } gameId)
         {
-            return live ? Resume(step, launch.RequestId).ToResult(this) : Refused(launch.RequestId, GameErrorCode.UnknownGame);
+            return live ? Resume(step, launch.RequestId, null).ToResult(this) : Refused(launch.RequestId, GameErrorCode.UnknownGame);
         }
+
+        // Another value than the pin of this game counts as none.
+        var startTile = PinOf(launch.HostId, gameId) is { } pin && pin.Id == launch.AppId ? pin.Id : null;
 
         // The game of the live session that the computer still gives: a return, with no question.
         if (live && _target!.GameId == gameId && !_gameEnded)
         {
-            return Resume(step, launch.RequestId).ToResult(this);
+            return Resume(step, launch.RequestId, startTile).ToResult(this);
         }
 
-        if (GameOf(computer, gameId) is null)
+        // A pinned game that the list does not have any more starts with the title of the pin (E03-REQ-18).
+        if (GameOf(computer, gameId) is null && PinOf(launch.HostId, gameId) is null)
         {
             computer.GamesDue = true;
             return Refused(launch.RequestId, GameErrorCode.UnknownGame);
@@ -170,7 +179,10 @@ public sealed partial class Orchestrator
         var cmdId = NextCmdId();
         var timerId = ++_timerId;
         computer.AskCmdId = cmdId;
-        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges, launch.ReplaceRunning, TakeConfirmedEnd(launch));
+        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges, launch.ReplaceRunning, TakeConfirmedEnd(launch))
+        {
+            StartTile = startTile,
+        };
         step.Commands.Add(new AskMoonlightComputers(cmdId, [launch.HostId], BeforeStart: true));
         step.Commands.Add(new ScheduleTimer(NextCmdId(), timerId, MoonlightSessionPolicy.TimerOwner, _time.GetUtcNow() + MoonlightSessionPolicy.StartAnswerTimeout));
         step.Changed = true;
@@ -181,7 +193,7 @@ public sealed partial class Orchestrator
         OrchestratorResult.None with { GameResults = [new GameResult(requestId, action, false, code, null)] };
 
     // The window of the live session comes back.
-    private SessionStep Resume(SessionStep step, string requestId)
+    private SessionStep Resume(SessionStep step, string requestId, string? startTile)
     {
         var session = _session!;
         if (AnotherAppIsActive(session) || session.Hwnd is not { } hwnd)
@@ -191,6 +203,7 @@ public sealed partial class Orchestrator
         }
 
         _noOrigin = false;
+        _startTile = startTile;
         var resumed = OnResume(session, hwnd);
         step.Commands.AddRange(resumed.Commands);
         step.Results.Add(new GameResult(requestId, GameAction.Launch, true, null, null));
@@ -224,7 +237,7 @@ public sealed partial class Orchestrator
             case BeforeStart.ComputerUnpaired:
                 FailRequest(step, GameErrorCode.ComputerUnpaired);
                 return;
-            case BeforeStart.Replace when StartableGame(computer, request.GameId) is null:
+            case BeforeStart.Replace when StartTitle(computer, request.GameId) is null:
                 // The new game cannot start, so the running one does not end for it.
                 FailRequest(step, GameErrorCode.UnknownGame);
                 return;
@@ -233,7 +246,7 @@ public sealed partial class Orchestrator
                 // The user can confirm only the end of the game that the dialog names (E03-REQ-16). With no such confirmation the dialog asks.
                 _namedConflict = (request.HostId, game.GameId!.Value);
                 _request = null;
-                step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, NameOf(computer, game.GameId!.Value))));
+                step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, GameName(computer, game.GameId!.Value))));
                 step.Changed = true;
                 return;
             case BeforeStart.Replace:
@@ -255,7 +268,7 @@ public sealed partial class Orchestrator
             && game.GameId == request.GameId)
         {
             _request = null;
-            Resume(step, request.RequestId);
+            Resume(step, request.RequestId, request.StartTile);
             return;
         }
 
@@ -303,16 +316,17 @@ public sealed partial class Orchestrator
         }
 
         var computer = ComputerOf(request.HostId);
-        if (computer is null || StartableGame(computer, request.GameId) is not { } game)
+        if (computer is null || StartTitle(computer, request.GameId) is not { } title)
         {
             FailRequest(step, GameErrorCode.UnknownGame);
             return;
         }
 
         var session = _session!;
-        _target = new SessionTarget(request.HostId, request.GameId, NameOf(computer, request.GameId));
-        SetSessionTarget(request.HostId, game.Title);
+        _target = new SessionTarget(request.HostId, request.GameId, GameName(computer, request.GameId));
+        SetSessionTarget(request.HostId, title);
         _noOrigin = false;
+        _startTile = request.StartTile;
 
         computer.OwnGame = null;
         _gameEnded = false;
@@ -346,15 +360,17 @@ public sealed partial class Orchestrator
     // The client of before a restart of MediaStation is the session again (AD-30), with the window hidden as at every adoption. It has no origin.
     private OrchestratorResult OnAdoptSession(AppWindowAttached attached)
     {
-        if (attached.Game is not { } game || ComputerOf(game.HostId) is not { } computer || GameOf(computer, game.GameId) is not { } known)
+        if (attached.Game is not { } game || ComputerOf(game.HostId) is not { } computer
+            || (StartTitle(computer, game.GameId) ?? GameOf(computer, game.GameId)?.Title) is not { } title)
         {
             return OrchestratorResult.None;
         }
 
         var session = _session!;
-        _target = new SessionTarget(game.HostId, game.GameId, NameOf(computer, game.GameId));
-        SetSessionTarget(game.HostId, known.Title);
+        _target = new SessionTarget(game.HostId, game.GameId, GameName(computer, game.GameId));
+        SetSessionTarget(game.HostId, title);
         _noOrigin = true;
+        _startTile = null;
         _windowShown = false;
         _gameEnded = false;
         _end = null;
@@ -363,13 +379,30 @@ public sealed partial class Orchestrator
         return CloseSecondClient(session, adopted with { Commands = [registry, .. adopted.Commands] });
     }
 
-    // The games that the host can adopt: the ones of the computers that are not hidden.
-    private List<ProbeGame> GamesToAdopt() =>
-        [.. _computers
-            .Where(computer => !IsHidden(computer.Known.HostId))
-            .SelectMany(computer => computer.Known.Games
-                .Where(game => !string.IsNullOrWhiteSpace(game.Title))
-                .Select(game => new ProbeGame(computer.Known.HostId, game.Id, computer.Known.HostId[MoonlightComputer.IdPrefix.Length..], game.Title)))];
+    // The games that the host can adopt: the ones of the computers that are not hidden, and the visible pinned games.
+    private List<ProbeGame> GamesToAdopt()
+    {
+        static ProbeGame Probe(string hostId, int gameId, string title) => new(hostId, gameId, hostId[MoonlightComputer.IdPrefix.Length..], title);
+
+        List<ProbeGame> games =
+        [
+            .. _computers
+                .Where(computer => !IsHidden(computer.Known.HostId))
+                .SelectMany(computer => computer.Known.Games
+                    .Where(game => !string.IsNullOrWhiteSpace(game.Title))
+                    .Select(game => Probe(computer.Known.HostId, game.Id, game.Title))),
+        ];
+        foreach (var pin in _preferences.PinnedGames.Where(pin => !IsHidden(pin.Id)))
+        {
+            if (ComputerOf(pin.HostId) is { } computer && !games.Exists(game => game.HostId == pin.HostId && game.GameId == pin.GameId)
+                && StartTitle(computer, pin.GameId) is { } title)
+            {
+                games.Add(Probe(pin.HostId, pin.GameId, title));
+            }
+        }
+
+        return games;
+    }
 
     private void FailRequest(SessionStep step, GameErrorCode code)
     {
@@ -615,10 +648,12 @@ public sealed partial class Orchestrator
         _end = null;
         _lastOutcome = new LastOutcomeMemory(target.HostId, target.GameId, outcome);
 
-        // The user who moved on stays where they are.
+        // The user who moved on stays where they are. A game of a pinned tile returns to that tile.
         if (end.ReturnToOrigin && _transitionId == end.Transition && _viewChanges == end.ViewChanges)
         {
-            _focus = new FocusRequest(target.HostId, ++_focusSeq, _noOrigin ? null : target.GameId);
+            _focus = StartTileOf(target) is { } tile
+                ? new FocusRequest(tile, ++_focusSeq)
+                : new FocusRequest(target.HostId, ++_focusSeq, _noOrigin ? null : target.GameId);
         }
 
         var failed = outcome is SessionOutcome.Lost or SessionOutcome.StartFailed;
@@ -676,27 +711,31 @@ public sealed partial class Orchestrator
         step.Changed = true;
     }
 
-    // ----- Hide of a computer -----
+    // ----- Hide of a computer or a pinned game -----
 
-    // A hide of a computer whose session client can run: the client is closed first, the write follows (AD-30: only a disconnect). A start on this
-    // computer that still waits is cancelled, so no game starts on a computer without a tile.
-    private OrchestratorResult? HideAfterSession(string changeId, string hostId)
+    // A hide of a tile whose session client can run: the client is closed first, the write follows (AD-30: only a disconnect). The tile of a computer stands
+    // for each game of it, the tile of a pinned game for its game. A start of them that still waits is cancelled, so no game starts without its tile.
+    private OrchestratorResult? HideAfterSession(string changeId, string tileId)
     {
         if (_session is not { } session)
         {
             return null;
         }
 
+        var pin = PinOf(tileId);
+        bool Stands(string hostId, int gameId) => pin is null ? hostId == tileId : Is(pin, hostId, gameId);
+        var requested = _request is { } request && Stands(request.HostId, request.GameId);
+
         var step = new SessionStep();
-        if (_target?.HostId != hostId || (!SessionClientAlive && session.State != AppLifecycleState.Starting))
+        if (_target is not { } target || !Stands(target.HostId, target.GameId) || (!SessionClientAlive && session.State != AppLifecycleState.Starting))
         {
-            if (_request?.HostId != hostId)
+            if (!requested)
             {
                 return null;
             }
 
             FailRequest(step, GameErrorCode.Cancelled);
-            step.Commands.Add(WriteTile(changeId, hostId, hidden: true));
+            step.Commands.Add(WriteTile(changeId, tileId, hidden: true));
             return step.ToResult(this);
         }
 
@@ -705,15 +744,22 @@ public sealed partial class Orchestrator
             return Answer(changeId, SettingErrorCode.AppCloseFailed, SessionName());
         }
 
-        if (_request?.HostId == hostId)
+        if (requested)
         {
             FailRequest(step, GameErrorCode.Cancelled);
+        }
+
+        // The hide of the other tile of this client (its computer or its game) waits already: it keeps its place, and this one is written at once.
+        if (_hideAfterSession is { } earlier && earlier.TileId != tileId)
+        {
+            step.Commands.Add(WriteTile(changeId, tileId, hidden: true));
+            return step.ToResult(this);
         }
 
         RememberOwnGame(string.Empty, 0);
         _end = null;
         CloseSession(step);
-        _hideAfterSession = (changeId, hostId);
+        _hideAfterSession = (changeId, tileId);
         return step.ToResult(this);
     }
 
@@ -761,7 +807,7 @@ public sealed partial class Orchestrator
             }
             else
             {
-                step.Commands.Add(WriteTile(hide.ChangeId, hide.HostId, hidden: true));
+                step.Commands.Add(WriteTile(hide.ChangeId, hide.TileId, hidden: true));
             }
         }
 
@@ -810,7 +856,7 @@ public sealed partial class Orchestrator
         last.Outcome == SessionOutcome.StartFailed
         && ComputerOf(last.HostId) is { Checking: false, Answered: true, Game: { Kind: RunningGameKind.Game, GameId: { } running } } computer
         && running != last.GameId
-            ? NameOf(computer, running)
+            ? GameName(computer, running)
             : null;
 
     // The tile of a computer whose session is in the background.
@@ -834,6 +880,9 @@ public sealed partial class Orchestrator
 
         /// <summary>The running game that the dialog named and the user confirmed to end, or <c>null</c>.</summary>
         public int? ConfirmedEnd { get; } = confirmedEnd;
+
+        /// <summary>The tile of the pinned game that asked, or <c>null</c>.</summary>
+        public string? StartTile { get; init; }
 
         /// <summary>The request waits for the end of the running game.</summary>
         public bool Replacing { get; set; }

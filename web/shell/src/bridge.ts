@@ -76,7 +76,7 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 
 // Rekord po kluczach typu z generated: nowy `AppType` bez wpisu tutaj nie przejdzie typechecku.
 const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true, website: true };
-const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true, moonlightMissing: true };
+const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true, moonlightMissing: true, hostMissing: true };
 
 const IMAGE_HOSTS: Record<ImageHost, true> = { icons: true, images: true };
 const COMPUTER_STATES: Record<ComputerState, true> = { checking: true, on: true, off: true, unpaired: true };
@@ -99,6 +99,20 @@ function isComputer(value: unknown): boolean {
   return session == null || (typeof session === 'object' && isOptionalString(session.title) && typeof session.gameEnded === 'boolean');
 }
 
+function isPinnedGame(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const game = value as Record<string, unknown>;
+  return (
+    typeof game.hostId === 'string' &&
+    typeof game.gameId === 'number' &&
+    typeof game.computer === 'string' &&
+    Object.hasOwn(COMPUTER_STATES, game.computer) &&
+    typeof game.running === 'boolean' &&
+    typeof game.gameEnded === 'boolean'
+  );
+}
+
 function isAppSnapshot(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const app = value as Record<string, unknown>;
@@ -113,7 +127,9 @@ function isAppSnapshot(value: unknown): boolean {
     (app.contentTitle === null || typeof app.contentTitle === 'string') &&
     (app.unavailableReason === null ||
       (typeof app.unavailableReason === 'string' && Object.hasOwn(UNAVAILABLE_REASONS, app.unavailableReason))) &&
-    isComputer(app.computer)
+    isComputer(app.computer) &&
+    (app.otherGameTitle === null || typeof app.otherGameTitle === 'string') &&
+    isPinnedGame(app.pinnedGame)
   );
 }
 
@@ -203,7 +219,7 @@ const LANGUAGES: Record<SettingsLanguage, true> = { pl: true, en: true };
 const LANGUAGE_CHOICES: Record<UiLanguage, true> = { auto: true, pl: true, en: true };
 const CLOCK_FORMATS: Record<ClockFormat, true> = { h24: true, h12: true };
 const AUTOSTART_PROBLEMS: Record<AutostartProblem, true> = { taskUnavailable: true, unreadable: true, changeRefused: true };
-const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true, computer: true };
+const TILE_KINDS: Record<SettingsTileKind, true> = { service: true, program: true, moonlightApp: true, moonlightGame: true, website: true, computer: true, pinnedGame: true };
 const ERROR_CODES: Record<SettingErrorCode, true> = {
   preferencesWriteFailed: true,
   appCloseFailed: true,
@@ -372,7 +388,12 @@ const LIST_STATES: Record<ComputerListState, true> = { none: true, reading: true
 function isGame(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false;
   const game = value as Record<string, unknown>;
-  return typeof game.gameId === 'number' && typeof game.title === 'string' && isImageRef(game.cover);
+  return (
+    typeof game.gameId === 'number' &&
+    typeof game.title === 'string' &&
+    isImageRef(game.cover) &&
+    (game.pinnedAppId === null || typeof game.pinnedAppId === 'string')
+  );
 }
 
 function isMoonlightComputer(value: unknown): boolean {
@@ -539,8 +560,14 @@ export function sendFocusIntent(intent: FocusIntent): void {
       break;
     case 'launchGame': {
       // Without `gameId` it is "Back to game" or "Back to picture" of the live session (AD-30).
-      const { requestId, hostId, gameId, replaceRunning } = intent;
-      sendIntent('launchGame', { requestId, hostId, ...(gameId !== null && { gameId }), ...(replaceRunning && { replaceRunning }) });
+      const { requestId, hostId, gameId, appId, replaceRunning } = intent;
+      sendIntent('launchGame', {
+        requestId,
+        hostId,
+        ...(gameId !== null && { gameId }),
+        ...(replaceRunning && { replaceRunning }),
+        ...(appId !== undefined && { appId }),
+      });
       break;
     }
     case 'endGame':

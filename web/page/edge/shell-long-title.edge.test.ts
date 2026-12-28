@@ -59,8 +59,8 @@ const SNAPSHOT = {
   computersUnreadable: false,
   configRecovery: null,
   apps: [
-    { appId: 'titled', category: 'video', state: 'background', title: 'Titled', icon: null, type: 'web', contentTitle: LONG_TITLE, unavailableReason: null, computer: null },
-    { appId: 'untitled', category: 'video', state: 'background', title: 'Untitled', icon: null, type: 'web', contentTitle: null, unavailableReason: null, computer: null },
+    { appId: 'titled', category: 'video', state: 'background', title: 'Titled', icon: null, type: 'web', contentTitle: LONG_TITLE, unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame: null },
+    { appId: 'untitled', category: 'video', state: 'background', title: 'Untitled', icon: null, type: 'web', contentTitle: null, unavailableReason: null, computer: null, otherGameTitle: null, pinnedGame: null },
   ],
 };
 

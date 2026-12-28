@@ -1,7 +1,8 @@
 // The computer screen (AD-29) with no DOM and no React: what it shows, where the focus stands and when OK waits. The games, the state and the
 // session bar (`sessionBarRules.ts`, AD-30) come only from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
 import type { Action } from '../../contracts/generated/action';
-import type { ShellComputer } from '../../contracts/generated/shell-moonlight';
+import type { SettingChange } from '../../contracts/generated/change-setting';
+import type { ShellComputer, ShellGame } from '../../contracts/generated/shell-moonlight';
 import type { OpenedWindow } from './moonlightRows';
 import type { BarButton, SessionBar } from './sessionBarRules';
 
@@ -26,6 +27,14 @@ export const BODY_BUTTONS: Record<ComputerBody, readonly ComputerButton[]> = {
 };
 
 export type GameDialogOption = 'cancel' | 'confirm' | 'back' | 'replace';
+
+/** An item of a menu over a tile or a cover: of an app of the MVP, of a pinned game, or of a cover (`pinned-tile` and `appmenu` of DESIGN.md). */
+export type MenuItem = 'restart' | 'close' | 'disconnect' | 'endGame' | 'unpin' | 'start' | 'pin';
+
+/** The menu of a cover: the game starts, or it goes to or leaves the Game tab. */
+export function coverMenu(game: ShellGame): readonly MenuItem[] {
+  return game.pinnedAppId === null ? ['start', 'pin'] : ['start', 'unpin'];
+}
 
 /** The question of the screen before the end of a game (AD-30). `focus` is the focused option. */
 export type GameDialog =
@@ -66,6 +75,8 @@ export interface ComputerNav {
   disconnecting: string | null;
   /** The open dialog, or `null`. While it is open, it takes every Action and click. */
   dialog: GameDialog | null;
+  /** The open menu of a cover (long OK), or `null`. While it is open, it takes every Action and click. */
+  menu: { gameId: number; item: MenuItem } | null;
   /** What did not close, for the line under the name: the client of a game, or the game on the computer; `null` without such a failure. */
   closeFailed: { kind: 'client'; title: string | null } | { kind: 'game' } | null;
 }
@@ -74,8 +85,10 @@ export type ComputerIntent =
   | { type: 'refreshHosts'; hostId: string }
   | { type: 'openMoonlight' }
   | { type: 'openLink' }
-  /** `gameId` `null` is the return to the window of the live session. `focus.ts` adds the `requestId`. */
-  | { type: 'launchGame'; hostId: string; gameId: number | null; replaceRunning?: true }
+  /** `gameId` `null` is the return to the window of the live session; `appId` is the tile of a pinned game that starts it. `focus.ts` adds the `requestId`. */
+  | { type: 'launchGame'; hostId: string; gameId: number | null; appId?: string; replaceRunning?: true }
+  /** Pinning and unpinning from the menu of a cover; `focus.ts` adds the `changeId`. */
+  | { type: 'changeSetting'; change: SettingChange }
   | { type: 'endGame'; hostId: string; gameId: number }
   | { type: 'disconnectGame'; hostId: string };
 
@@ -89,7 +102,9 @@ export type ComputerTarget =
   | { kind: 'game'; gameId: number }
   | { kind: 'computerButton'; button: ComputerButton }
   | { kind: 'barButton'; button: BarButton }
-  | { kind: 'gameDialog'; option: GameDialogOption };
+  | { kind: 'gameDialog'; option: GameDialogOption }
+  | { kind: 'menuItem'; item: MenuItem }
+  | { kind: 'menuBackdrop' };
 
 /**
  * What the screen shows for `computer`; `previous` is what it shows now, or `null` when it opens. An open grid does not turn into a message of
@@ -142,6 +157,7 @@ export function openComputer(computer: ShellComputer, lastGame: number | undefin
     requestedGame: null,
     disconnecting: null,
     dialog: null,
+    menu: null,
     closeFailed: null,
   };
   return body === 'grid' ? atGame(nav, computer, lastGame ?? null) : nav;
@@ -174,7 +190,18 @@ export function updateComputer(
   outdated = false,
   bar: SessionBar | null = null,
 ): ComputerNav {
-  return keepDialog(followComputer(nav, computer, now, outdated, bar), nav.body, bar, now);
+  return keepMenu(keepDialog(followComputer(nav, computer, now, outdated, bar), nav.body, bar, now), computer, now);
+}
+
+/** The menu of a cover closes when its game or the grid is gone; an item that left it gives the focus to the first one, and OK waits. */
+function keepMenu(nav: ComputerNav, computer: ShellComputer, now: number): ComputerNav {
+  const { menu } = nav;
+  if (menu === null) return nav;
+  const game = computer.games.find((candidate) => candidate.gameId === menu.gameId);
+  const blockedUntil = now + BLOCK_MS;
+  if (nav.body !== 'grid' || game === undefined) return { ...nav, menu: null, blockedUntil };
+  const items = coverMenu(game);
+  return items.includes(menu.item) ? nav : { ...nav, menu: { ...menu, item: items[0]! }, blockedUntil };
 }
 
 /** The focus of the screen after a new `moonlight` message. */
@@ -203,7 +230,8 @@ function followComputer(nav: ComputerNav, computer: ShellComputer, now: number, 
 export function showState(nav: ComputerNav, computer: ShellComputer, now: number, outdated = false): ComputerNav {
   const body = bodyOf(computer, null, outdated);
   if (body === nav.body || body === 'grid') return nav;
-  return { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, bar: null, dialog: null, blockedUntil: now + BLOCK_MS };
+  const blockedUntil = now + BLOCK_MS;
+  return { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, bar: null, dialog: null, menu: null, blockedUntil };
 }
 
 /** The place after one step of an arrow. The arrows stop at the edges; Down from a full row to a shorter one goes to the last cover. */
@@ -260,6 +288,30 @@ function dialogStep(nav: ComputerNav, dialog: GameDialog, action: Action, now: n
   return next === undefined ? { nav } : { nav: { ...nav, dialog: { ...dialog, focus: next } } };
 }
 
+/** OK on an item of the menu of a cover; the menu closes. */
+function chooseCover(nav: ComputerNav, computer: ShellComputer, gameId: number, item: MenuItem): ComputerStep {
+  const closed: ComputerNav = { ...nav, menu: null };
+  const game = computer.games.find((candidate) => candidate.gameId === gameId);
+  if (game === undefined || !coverMenu(game).includes(item)) return { nav: closed };
+  if (item === 'start') return launch(closed, gameId);
+  const change: SettingChange =
+    item === 'pin' ? { kind: 'pinGame', hostId: nav.hostId, gameId } : { kind: 'unpinGame', appId: game.pinnedAppId! };
+  return { nav: closed, intent: { type: 'changeSetting', change } };
+}
+
+/** An Action under the open menu of a cover: Up and Down between its items, Back closes it. */
+function menuStep(nav: ComputerNav, computer: ShellComputer, menu: NonNullable<ComputerNav['menu']>, action: Action, now: number): ComputerStep {
+  if (action.kind === 'ok') {
+    return action.phase !== 'press' || now < nav.blockedUntil ? { nav } : chooseCover(nav, computer, menu.gameId, menu.item);
+  }
+  if (action.kind === 'back') return action.phase === 'press' ? { nav: { ...nav, menu: null } } : { nav };
+  const game = computer.games.find((candidate) => candidate.gameId === menu.gameId);
+  if (game === undefined || (action.kind !== 'up' && action.kind !== 'down')) return { nav };
+  const items = coverMenu(game);
+  const next = items[items.indexOf(menu.item) + (action.kind === 'up' ? -1 : 1)];
+  return next === undefined ? { nav } : { nav: { ...nav, menu: { ...menu, item: next } } };
+}
+
 function pressBar(nav: ComputerNav, bar: SessionBar, button: BarButton): ComputerStep {
   switch (button) {
     case 'openMoonlight':
@@ -283,8 +335,8 @@ function barStep(nav: ComputerNav, buttons: readonly BarButton[], kind: Action['
 }
 
 /**
- * An Action on the open screen; Home and the Back without a dialog are not here (`focus.ts`). OK on a cover starts the game, long OK does
- * nothing. Up from the first row and from the buttons of a message goes to the session bar. Every Action of the user ends the wait for the start
+ * An Action on the open screen; Home and the Back without a dialog or menu are not here (`focus.ts`). OK on a cover starts the game, long OK
+ * opens its menu. Up from the first row and from the buttons of a message goes to the session bar. Every Action of the user ends the wait for the start
  * focus.
  */
 export function computerAction(
@@ -296,7 +348,11 @@ export function computerAction(
 ): ComputerStep {
   const current = nav.entry ? { ...nav, entry: false } : nav;
   if (current.dialog !== null) return dialogStep(current, current.dialog, action, now);
+  if (current.menu !== null) return menuStep(current, computer, current.menu, action, now);
   if (action.kind === 'ok') {
+    if (action.phase === 'long' && current.bar === null && current.body === 'grid' && current.gameId !== null && now >= current.blockedUntil) {
+      return { nav: { ...current, menu: { gameId: current.gameId, item: 'start' } } };
+    }
     if (action.phase !== 'press' || now < current.blockedUntil) return { nav: current };
     if (current.bar !== null) return bar === null ? { nav: current } : pressBar(current, bar, current.bar);
     if (current.body === 'grid') return current.gameId === null ? { nav: current } : launch(current, current.gameId);
@@ -327,7 +383,13 @@ export function computerClick(
 ): ComputerStep {
   const current = nav.entry ? { ...nav, entry: false } : nav;
   if (now < current.blockedUntil) return { nav: current };
-  const { dialog } = current;
+  const { dialog, menu } = current;
+  // Under an open menu only its items and the area beside it get a click.
+  if (menu !== null || target.kind === 'menuItem' || target.kind === 'menuBackdrop') {
+    if (menu === null) return { nav: current };
+    if (target.kind === 'menuBackdrop') return { nav: { ...current, menu: null } };
+    return target.kind === 'menuItem' ? chooseCover(current, computer, menu.gameId, target.item) : { nav: current };
+  }
   // Under an open dialog only its options get a click; without it such a click is late.
   if (dialog !== null || target.kind === 'gameDialog') {
     if (dialog === null || target.kind !== 'gameDialog' || !DIALOG_OPTIONS[dialog.kind].includes(target.option)) return { nav: current };

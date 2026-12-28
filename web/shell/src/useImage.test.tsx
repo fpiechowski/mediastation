@@ -18,6 +18,8 @@ const tile = (file: string): AppSnapshot => ({
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 describe('a picture that does not load', () => {

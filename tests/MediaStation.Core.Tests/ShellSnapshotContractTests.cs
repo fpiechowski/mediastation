@@ -87,7 +87,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(PlaceholderSnapshot);
 
         Assert.Equal(
-            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null,"computer":null}],"focusRequest":{"target":"default","seq":1,"gameId":null},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola","computersUnreadable":false,"configRecovery":null}""",
+            """{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null,"computer":null,"otherGameTitle":null,"pinnedGame":null}],"focusRequest":{"target":"default","seq":1,"gameId":null},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola","computersUnreadable":false,"configRecovery":null}""",
             json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
@@ -108,7 +108,7 @@ public class ShellSnapshotContractTests
 
         var json = ContractJson.Serialize(snapshot);
 
-        Assert.Contains("\"title\":\"Plex\",\"icon\":null,\"type\":\"native\",\"contentTitle\":null,\"unavailableReason\":null,\"computer\":null}", json);
+        Assert.Contains("\"title\":\"Plex\",\"icon\":null,\"type\":\"native\",\"contentTitle\":null,\"unavailableReason\":null,\"computer\":null,\"otherGameTitle\":null,\"pinnedGame\":null}", json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
         Assert.Equal(snapshot.Apps, back.Apps);
@@ -124,7 +124,7 @@ public class ShellSnapshotContractTests
 
         var json = ContractJson.Serialize(snapshot);
 
-        Assert.Contains("\"type\":\"web\",\"contentTitle\":\"Serial\",\"unavailableReason\":null,\"computer\":null}", json);
+        Assert.Contains("\"type\":\"web\",\"contentTitle\":\"Serial\",\"unavailableReason\":null,\"computer\":null,\"otherGameTitle\":null,\"pinnedGame\":null}", json);
         var back = ContractJson.Deserialize<ShellSnapshot>(json);
         Assert.NotNull(back);
         Assert.Equal(snapshot.Apps, back.Apps);
@@ -149,7 +149,7 @@ public class ShellSnapshotContractTests
 
         var json = ContractJson.Serialize(snapshot);
 
-        Assert.Contains($"\"contentTitle\":null,\"unavailableReason\":\"{expected}\",\"computer\":null}}", json);
+        Assert.Contains($"\"contentTitle\":null,\"unavailableReason\":\"{expected}\",\"computer\":null,\"otherGameTitle\":null,\"pinnedGame\":null}}", json);
         Assert.Equal(snapshot.Apps, ContractJson.Deserialize<ShellSnapshot>(json)!.Apps);
         var schema = ContractJson.ExportSchema();
         Assert.Contains($"\"{expected}\"", schema, StringComparison.Ordinal);
@@ -168,7 +168,7 @@ public class ShellSnapshotContractTests
         var json = ContractJson.Serialize(Envelope.Snapshot(PlaceholderSnapshot));
 
         Assert.Equal(
-            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null,"computer":null}],"focusRequest":{"target":"default","seq":1,"gameId":null},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola","computersUnreadable":false,"configRecovery":null}}""",
+            """{"v":1,"type":"snapshot","payload":{"rev":1,"screen":"placeholder","configErrors":[],"apps":[{"appId":"netflix","category":"video","state":"notRunning","title":"Netflix","icon":{"host":"icons","file":"netflix.png"},"type":"web","contentTitle":null,"unavailableReason":null,"computer":null,"otherGameTitle":null,"pinnedGame":null}],"focusRequest":{"target":"default","seq":1,"gameId":null},"shellOsk":false,"update":{"available":false,"version":null,"phase":"idle"},"userName":"Ola","computersUnreadable":false,"configRecovery":null}}""",
             json);
     }
 
@@ -181,9 +181,24 @@ public class ShellSnapshotContractTests
 
         var json = ContractJson.Serialize(PlaceholderSnapshot with { Apps = [tile, tile with { Computer = new ComputerSnapshot(ComputerState.Off, null) }] });
 
-        Assert.Contains("""computer":{"state":"on","game":null,"session":{"title":null,"gameEnded":true}}}""", json);
-        Assert.Contains("""computer":{"state":"off","game":null,"session":null}}""", json);
+        Assert.Contains("""computer":{"state":"on","game":null,"session":{"title":null,"gameEnded":true}},"otherGameTitle":null,"pinnedGame":null}""", json);
+        Assert.Contains("""computer":{"state":"off","game":null,"session":null},"otherGameTitle":null,"pinnedGame":null}""", json);
         Assert.Equal(tile, ContractJson.Deserialize<ShellSnapshot>(json)!.Apps[0]);
+    }
+
+    // Ticket 3.9 (AD-26): the tile of a pinned game has its game; every other tile says so with explicit nulls.
+    [Fact]
+    public void The_tile_of_a_pinned_game_round_trips_and_other_tiles_have_explicit_nulls()
+    {
+        var pinned = new AppSnapshot("game-0000000a", AppCategory.Game, AppLifecycleState.Failed, "TEST-GAME-1", null, AppType.Moonlight, null, null, null,
+            "TEST-GAME-2", new PinnedGameSnapshot("host-a", 1, ComputerState.On, true, false));
+
+        var json = ContractJson.Serialize(PlaceholderSnapshot with { Apps = [PlaceholderSnapshot.Apps[0], pinned] });
+
+        Assert.Contains("\"computer\":null,\"otherGameTitle\":null,\"pinnedGame\":null}", json);
+        Assert.Contains(
+            "\"otherGameTitle\":\"TEST-GAME-2\",\"pinnedGame\":{\"hostId\":\"host-a\",\"gameId\":1,\"computer\":\"on\",\"running\":true,\"gameEnded\":false}}", json);
+        Assert.Equal(pinned, ContractJson.Deserialize<ShellSnapshot>(json)!.Apps[1]);
     }
 
     [Fact]
@@ -305,7 +320,7 @@ public class ShellSnapshotContractTests
         var app = properties["apps"]!["items"]!;
         Assert.Equal("AppSnapshot", app["title"]!.GetValue<string>());
         Assert.Equal(
-            ["appId", "category", "state", "title", "icon", "type", "contentTitle", "unavailableReason", "computer"],
+            ["appId", "category", "state", "title", "icon", "type", "contentTitle", "unavailableReason", "computer", "otherGameTitle", "pinnedGame"],
             app["required"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());
         var icon = app["properties"]!["icon"]!;
         Assert.Equal(["object", "null"], icon["type"]!.AsArray().Select(n => n!.GetValue<string>()).ToArray());

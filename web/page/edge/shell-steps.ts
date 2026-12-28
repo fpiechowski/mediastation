@@ -46,6 +46,8 @@ export const app = (appId: string, category: string, state: string, type: string
   contentTitle: null,
   unavailableReason: null,
   computer: null,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 
 export const APPS = [

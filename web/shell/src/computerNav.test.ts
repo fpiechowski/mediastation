@@ -23,10 +23,12 @@ const tile = (appId: string, category: AppTile['category'] = 'game', computer: A
   contentTitle: null,
   unavailableReason: null,
   computer,
+  otherGameTitle: null,
+  pinnedGame: null,
 });
 const apps = [tile(HOST, 'game', { state: 'on', game: null }), tile('other')];
 
-const games = (count: number) => Array.from({ length: count }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
+const games = (count: number) => Array.from({ length: count }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null, pinnedAppId: null }));
 const computer = (part: Partial<ShellComputer> = {}): ShellComputer => ({ hostId: HOST, name: 'TEST-PC-1', state: 'on', listState: 'ready', games: games(14), ...part });
 const moonlight = (...computers: ShellComputer[]): ShellMoonlight => ({ rev: 1, moonlightAppId: WHOLE, linkAppId: null, refreshing: false, program: null, openFailure: null, computers });
 
@@ -101,11 +103,13 @@ describe('the grid (E03-REQ-07)', () => {
     expect(focus(key(open(), 'right', 0, 'repeat').state)).toBe(2);
   });
 
-  it('OK on a cover starts the game, and long OK does nothing', () => {
+  it('OK on a cover starts the game, and long OK opens its menu and sends nothing', () => {
     const state = press(open(), 'right');
 
     expect(key(state, 'ok').intent).toEqual({ type: 'launchGame', requestId: 'g1', hostId: HOST, gameId: 2 });
-    expect(key(state, 'ok', 0, 'long').intent).toBeUndefined();
+    const long = key(state, 'ok', 0, 'long');
+    expect(long.intent).toBeUndefined();
+    expect(long.state.computer?.menu).toEqual({ gameId: 2, item: 'start' });
   });
 
   it('a click moves the focus to the cover and starts the game', () => {

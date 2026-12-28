@@ -46,6 +46,16 @@ public sealed record TilePreference(bool? Hidden, string? Title = null, bool Ele
     public override string ToString() => $"TilePreference {{ Hidden = {Hidden}, TitleLength = {Title?.Length ?? 0}, Elevated = {Elevated} }}";
 }
 
+/// <summary>
+/// A game pinned to the <c>Game</c> tab (AD-24, AD-29): <see cref="Id"/> is <c>game-&lt;8 hex&gt;</c>, random, and <see cref="Title"/> the raw title of the list at
+/// the time of the pin, which <c>stream</c> takes when the list does not have the game any more.
+/// </summary>
+public sealed record PinnedGame(string Id, string HostId, int GameId, string Title)
+{
+    // A title is in no log and in no ToString() (AD-29).
+    public override string ToString() => $"PinnedGame {{ Id = {Id}, HostId = {HostId}, GameId = {GameId} }}";
+}
+
 /// <summary>The choices of the user from <c>config\preferences.json</c> (AD-24). An empty <see cref="UserName"/> means no name.</summary>
 public sealed record Preferences(UiLanguage Language, string UserName, WizardPreference Wizard)
 {
@@ -68,6 +78,9 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     // Before NewInstall for the same reason.
     private static readonly IReadOnlyList<LearnedButton> NoLearned = [];
 
+    // Before NewInstall for the same reason.
+    private static readonly IReadOnlyList<PinnedGame> NoPinnedGames = [];
+
     /// <summary>The choices of an empty <c>config\</c>.</summary>
     public static Preferences NewInstall { get; } = new(UiLanguage.Auto, string.Empty, WizardPreference.Start);
 
@@ -83,6 +96,10 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     /// </summary>
     [JsonIgnore]
     public IReadOnlyList<AppEntry> OwnApps { get; init; } = NoOwnApps;
+
+    /// <summary>The <c>pinnedGames</c> field: the pinned games, in the order of the file (AD-24, AD-29).</summary>
+    [JsonIgnore]
+    public IReadOnlyList<PinnedGame> PinnedGames { get; init; } = NoPinnedGames;
 
     /// <summary>
     /// The <c>removedProfiles</c> field: the <c>appId</c> of each removed website tile whose browser profile the store still has to delete (AD-24, AD-25).
@@ -126,13 +143,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && OwnApps.SequenceEqual(other.OwnApps)
         && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal)
         && MoonlightProgram == other.MoonlightProgram
-        && Learned.SequenceEqual(other.Learned);
+        && Learned.SequenceEqual(other.Learned)
+        && PinnedGames.SequenceEqual(other.PinnedGames);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, (RemovedProfiles.Count, Learned.Count), MoonlightProgram);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, (RemovedProfiles.Count, Learned.Count, PinnedGames.Count), MoonlightProgram);
 
-    // The typed texts are in no ToString() (E01-REQ-12), no path (AD-29) and no code of a button (E04-REQ-09).
+    // The typed texts are in no ToString() (E01-REQ-12), no path (AD-29), no title of a game and no code of a button (E04-REQ-09).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, MoonlightProgram = {MoonlightProgram is not null}, Learned = {Learned.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, MoonlightProgram = {MoonlightProgram is not null}, Learned = {Learned.Count}, PinnedGames = {PinnedGames.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -153,7 +171,17 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(MoonlightProgramPreference), "setMoonlightProgram")]
 [JsonDerivedType(typeof(LearnButtonPreference), "learnButton")]
 [JsonDerivedType(typeof(RemoteResetPreference), "resetRemote")]
+[JsonDerivedType(typeof(PinnedGamePreference), "pinGame")]
 public abstract record PreferenceChange;
+
+/// <summary>
+/// Adds one entry to <c>pinnedGames</c> and writes <c>order.game</c> as the list of the file, then the ids of <see cref="Order"/> that it does not have, then the
+/// id of the game, so the new tile is at the end of the tab (AD-24).
+/// </summary>
+public sealed record PinnedGamePreference(PinnedGame Game, IReadOnlyList<string> Order) : PreferenceChange
+{
+    public override string ToString() => $"PinnedGamePreference {{ AppId = {Game.Id}, HostId = {Game.HostId}, GameId = {Game.GameId} }}";
+}
 
 /// <summary>Writes <c>moonlight.program</c>; the other fields of <c>moonlight</c> and of the file stay.</summary>
 public sealed record MoonlightProgramPreference(string Exe) : PreferenceChange
@@ -192,9 +220,15 @@ public sealed record TileOrderPreference(AppCategory Category, IReadOnlyList<str
 /// <summary>Writes <c>language</c>; the other fields stay.</summary>
 public sealed record LanguagePreference(UiLanguage Language) : PreferenceChange;
 
-/// <summary>Adds a website entry at the end of <c>ownApps</c> (AD-24); the other entries and unknown fields stay.</summary>
+/// <summary>
+/// Adds a website entry at the end of <c>ownApps</c> (AD-24); the other entries and unknown fields stay. With <see cref="Order"/> it also writes
+/// <c>order.&lt;category&gt;</c> with the new tile at the end, as <see cref="TileCategoryPreference"/> does (DW-619).
+/// </summary>
 public sealed record OwnWebsitePreference(string AppId, AppCategory Category, string Title, string Url) : PreferenceChange
 {
+    /// <summary>The ids of the tab before the new tile, or <c>null</c> to leave <c>order</c>.</summary>
+    public IReadOnlyList<string>? Order { get; init; }
+
     public override string ToString() => $"OwnWebsitePreference {{ AppId = {AppId}, Category = {Category}, TitleLength = {Title.Length}, UrlLength = {Url.Length} }}";
 }
 
@@ -247,7 +281,8 @@ public sealed record ProgramPreference(string AppId, string Title, string Exe, I
 }
 
 /// <summary>
-/// Removes an own tile in one write (AD-25): its entries of <c>ownApps</c>, <c>tiles.&lt;appId&gt;</c> and its place in each list of <c>order</c>.
+/// Removes an own tile or a pinned game in one write (AD-25): its entries of <c>ownApps</c> and <c>pinnedGames</c>, <c>tiles.&lt;appId&gt;</c> and its place in each
+/// list of <c>order</c>.
 /// With <see cref="WithProfile"/> the id also goes once to <c>removedProfiles</c>, and the store deletes the profile.
 /// </summary>
 public sealed record TileRemovedPreference(string AppId, bool WithProfile) : PreferenceChange;

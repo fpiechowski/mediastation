@@ -17,7 +17,7 @@ import type { TextInsert } from '../../contracts/generated/text-insert';
 import type { TextOpen } from '../../contracts/generated/text-open';
 import type { TextResult } from '../../contracts/generated/text-result';
 import { BLOCK_MS } from './computerNav';
-import { failureSeq, focusedRow, hostOfRow, moonlightRows, neighbourRow, type MoonlightRow, type OpenedWindow } from './moonlightRows';
+import { failureSeq, focusedRow, hostOfRow, isMissing, moonlightRows, neighbourRow, type MoonlightRow, type OpenedWindow } from './moonlightRows';
 import { remoteRows, type LearningEnd, type RemoteFunction, type RemoteRow } from './learningNav';
 import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, textElements, withinLimit, type FieldText } from './textField';
 
@@ -72,11 +72,11 @@ export interface PendingChange {
 }
 
 /** A row of the tile page. */
-export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'program' | 'remove';
+export type PageRow = 'switch' | 'name' | 'tab' | 'order' | 'address' | 'program' | 'remove' | 'unpin';
 
 /**
  * The rows of the tile page, in the order of the mockup: an own tile also changes its tab and is removed; a tile with an address or a program has that
- * row. A computer keeps the name that Moonlight gives it, so it has no name row (AD-29).
+ * row. A computer keeps the name that Moonlight gives it, so it has no name row (AD-29). A pinned game is unpinned from its page.
  */
 export function pageRows(tile: Pick<SettingsTile, 'kind' | 'own' | 'url' | 'programName'>): readonly PageRow[] {
   const rows: PageRow[] = tile.kind === 'computer' ? ['switch'] : ['switch', 'name'];
@@ -85,6 +85,7 @@ export function pageRows(tile: Pick<SettingsTile, 'kind' | 'own' | 'url' | 'prog
   if (tile.url !== null) rows.push('address');
   if (tile.programName !== null) rows.push('program');
   if (tile.own) rows.push('remove');
+  if (tile.kind === 'pinnedGame') rows.push('unpin');
   return rows;
 }
 
@@ -126,8 +127,23 @@ export function formName(form: WebsiteForm): string | null {
 export const FORM_ROWS: readonly FormRow[] = ['address', 'name', 'tab', 'add'];
 
 /** The rows of the subpage of a new tile, in the order of the UX. */
-export const KIND_ROWS = ['program', 'website'] as const;
+export const KIND_ROWS = ['program', 'website', 'moonlightGame'] as const;
 export type KindRow = (typeof KIND_ROWS)[number];
+
+/** Why "Game from Moonlight" takes no OK, or `null` when it does. Before the first `moonlight` message there is no reason to show. */
+export function gameKind(moonlight: ShellMoonlight | null): { active: boolean; reason: 'moonlight.missing' | 'settings.moonlight.noComputers' | null } {
+  if (moonlight === null) return { active: false, reason: null };
+  if (isMissing(moonlight)) return { active: false, reason: 'moonlight.missing' };
+  if (moonlight.computers.length === 0) return { active: false, reason: 'settings.moonlight.noComputers' };
+  return { active: true, reason: null };
+}
+
+/** The game that "Game from Moonlight" pins: the computer, the focused game (`null` for the first) and the `pinGame` that waits for its result. */
+export interface GamePick {
+  hostId: string;
+  gameId: number | null;
+  changeId: string | null;
+}
 
 /** The program list (AD-26): the same view for "Add a tile" and for the row "App" of a tile page. */
 export interface ProgramPicker {
@@ -169,8 +185,15 @@ export interface TileMove {
 
 export interface SettingsNav {
   open: boolean;
-  /** `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile; `programs`: the program list; `addComputer`: the subpage of a new computer. */
-  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website' | 'programs' | 'addComputer';
+  /**
+   * `list`: the section list; `pane`: the rows of the section; `tile`: the page of one tile; `addKind` and `website`: a new tile; `programs`: the
+   * program list; `gameComputers` and `games`: the choice of a game to pin; `addComputer`: the subpage of a new computer.
+   */
+  view: 'list' | 'pane' | 'tile' | 'addKind' | 'website' | 'programs' | 'gameComputers' | 'games' | 'addComputer';
+  /** The focused (and remembered) computer of the view `gameComputers`; `null` for the first. */
+  gameHost: string | null;
+  /** The choice of the game while `view` is `games`. */
+  gamePick: GamePick | null;
   /** The focused (and remembered) row of the subpage of a new tile. */
   kindRow: KindRow;
   /** The program list while `view` is `programs`. */
@@ -211,6 +234,8 @@ export const initialSettingsNav: SettingsNav = {
   view: 'list',
   kindRow: 'program',
   picker: null,
+  gameHost: null,
+  gamePick: null,
   section: 'tiles',
   row: null,
   dialog: null,
@@ -253,6 +278,10 @@ export type SettingsTarget =
   | { kind: 'addTile' }
   | { kind: 'programKind' }
   | { kind: 'websiteKind' }
+  | { kind: 'moonlightGameKind' }
+  | { kind: 'gameComputerRow'; hostId: string }
+  | { kind: 'gameRow'; gameId: number }
+  | { kind: 'unpin' }
   | { kind: 'programRow'; key: string | null }
   | { kind: 'program' }
   | { kind: 'formRow'; row: FormRow }
@@ -300,9 +329,9 @@ function waitingCategory(nav: Pick<SettingsNav, 'pending'>, appId: string): Sett
   return category;
 }
 
-/** Whether a removal of the tile waits for its result. */
+/** Whether a removal or an unpinning of the tile waits for its result. */
 function waitingRemove(nav: Pick<SettingsNav, 'pending'>, appId: string): boolean {
-  return Object.values(nav.pending).some(({ change }) => change.kind === 'removeTile' && change.appId === appId);
+  return Object.values(nav.pending).some(({ change }) => (change.kind === 'removeTile' || change.kind === 'unpinGame') && change.appId === appId);
 }
 
 /** The tab that the page of the tile shows: the change that waits, else the value of the message. */
@@ -392,10 +421,10 @@ function send(nav: SettingsNav, change: SettingChange): SettingsStep {
   };
 }
 
-/** The removal replaces a hide of the tile that waits, and the host answers only the removal, so the hide no longer waits. */
-function removeTile(nav: SettingsNav, appId: string): SettingsStep {
+/** The removal or unpinning replaces a hide of the tile that waits, and the host answers only it, so the hide no longer waits. */
+function removeTile(nav: SettingsNav, appId: string, kind: 'removeTile' | 'unpinGame' = 'removeTile'): SettingsStep {
   const pending = Object.fromEntries(Object.entries(nav.pending).filter(([, { change }]) => !(change.kind === 'setTileHidden' && change.appId === appId)));
-  return send({ ...nav, pending }, { kind: 'removeTile', appId });
+  return send({ ...nav, pending }, { kind, appId });
 }
 
 /** The list of the languages: Up and Down stop at the ends, OK takes the choice and closes, Back closes without a change. */
@@ -485,14 +514,83 @@ function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav
   return nav.section === 'tiles' ? { ...nav, view: 'pane', row } : nav;
 }
 
-/** The subpage of a new tile (UX, "Dodawanie kafelka"): the program list, or the form of a website with the address field and the keyboard. */
-function addKindStep(nav: SettingsNav, action: Action): SettingsStep {
+/**
+ * The subpage of a new tile (UX, "Dodawanie kafelka"): the program list, the form of a website with the address field and the keyboard, or the
+ * choice of a game of Moonlight.
+ */
+function addKindStep(nav: SettingsNav, action: Action, moonlight: ShellMoonlight | null): SettingsStep {
   if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'pane', row: null } : nav };
   if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, kindRow: step(KIND_ROWS, KIND_ROWS.indexOf(nav.kindRow), action) } };
   if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
-  return nav.kindRow === 'program'
-    ? openPrograms(nav, null)
-    : openField({ ...nav, view: 'website', form: NEW_WEBSITE_FORM, notice: null }, 'siteAddress', null, '');
+  if (nav.kindRow === 'program') return openPrograms(nav, null);
+  if (nav.kindRow === 'website') return openField({ ...nav, view: 'website', form: NEW_WEBSITE_FORM, notice: null }, 'siteAddress', null, '');
+  return { nav: gameKind(moonlight).active ? { ...nav, view: 'gameComputers', gameHost: null, notice: null } : nav };
+}
+
+/** The computer that the view `gameComputers` shows in focus: the remembered one, else the first. */
+export function focusedComputer(nav: Pick<SettingsNav, 'gameHost'>, moonlight: ShellMoonlight | null): ShellMoonlight['computers'][number] | undefined {
+  return moonlight?.computers.find((computer) => computer.hostId === nav.gameHost) ?? moonlight?.computers[0];
+}
+
+/** The computer of the view `games` and the focused game of it: the chosen one, else the first. */
+export function pickedGame(pick: GamePick, moonlight: ShellMoonlight | null) {
+  const computer = moonlight?.computers.find((entry) => entry.hostId === pick.hostId);
+  const game = computer?.games.find((entry) => entry.gameId === pick.gameId) ?? computer?.games[0];
+  return { computer, game };
+}
+
+/** The computers of "Game from Moonlight": OK opens the games of one, Back goes to the row of the kinds. */
+function gameComputersStep(nav: SettingsNav, action: Action, moonlight: ShellMoonlight | null, now: number): SettingsStep {
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'addKind', kindRow: 'moonlightGame' } : nav };
+  const computers = moonlight?.computers ?? [];
+  const computer = focusedComputer(nav, moonlight);
+  if (computer === undefined) return { nav };
+  if (action.kind === 'up' || action.kind === 'down') {
+    return { nav: { ...nav, gameHost: step(computers, computers.indexOf(computer), action).hostId } };
+  }
+  if (action.kind !== 'ok' || action.phase !== 'press' || now < nav.blockedUntil) return { nav };
+  return { nav: { ...nav, view: 'games', gameHost: computer.hostId, gamePick: { hostId: computer.hostId, gameId: null, changeId: null } } };
+}
+
+/** The games of a computer: OK pins the game, or opens the page of the tile that it already has. */
+function gamesStep(nav: SettingsNav, pick: GamePick, action: Action, values: ShellSettings | null, moonlight: ShellMoonlight | null, now: number): SettingsStep {
+  if (action.kind === 'back') return { nav: action.phase === 'press' ? { ...nav, view: 'gameComputers', gamePick: null, notice: null } : nav };
+  // An outdated Moonlight shows its message in place of the games, so no key acts on the games that are known.
+  if (moonlight?.program?.state === 'outdated') return { nav };
+  const { computer, game } = pickedGame(pick, moonlight);
+  if (computer === undefined || game === undefined) return { nav };
+  if (action.kind === 'up' || action.kind === 'down') {
+    return { nav: { ...nav, gamePick: { ...pick, gameId: step(computer.games, computer.games.indexOf(game), action).gameId } } };
+  }
+  if (action.kind !== 'ok' || action.phase !== 'press' || pick.changeId !== null || now < nav.blockedUntil) return { nav };
+  if (game.pinnedAppId !== null) {
+    const known = values?.tiles.some((tile) => tile.appId === game.pinnedAppId);
+    return { nav: known ? { ...nav, view: 'tile', section: 'tiles', row: game.pinnedAppId, pageRow: 'switch', notice: null, gamePick: null } : nav };
+  }
+  const sent = send(nav, { kind: 'pinGame', hostId: pick.hostId, gameId: game.gameId });
+  return { ...sent, nav: { ...sent.nav, gamePick: { ...pick, gameId: game.gameId, changeId: `s${sent.nav.lastChange}` } } };
+}
+
+/** A new `moonlight` message while the user chooses a game: what left under the focus gives it to the one at its place, and OK waits. */
+function gameChoiceArrived(nav: SettingsNav, previous: ShellMoonlight | null, next: ShellMoonlight, now: number): SettingsNav {
+  const blockedUntil = now + BLOCK_MS;
+  if (next.computers.length === 0 || isMissing(next)) return { ...nav, view: 'addKind', kindRow: 'moonlightGame', gamePick: null, blockedUntil };
+  const pick = nav.view === 'games' ? nav.gamePick : null;
+  if (pick !== null) {
+    const before = pickedGame(pick, previous);
+    const after = pickedGame(pick, next);
+    if (after.computer === undefined) return { ...nav, view: 'gameComputers', gameHost: null, gamePick: null, blockedUntil };
+    if (before.game === undefined) return after.game === undefined ? nav : { ...nav, blockedUntil };
+    // The focus stays on its game, also when it stood on the first one and the list gets another first.
+    if (after.computer.games.some((game) => game.gameId === before.game!.gameId)) return { ...nav, gamePick: { ...pick, gameId: before.game.gameId } };
+    const at = Math.min(before.computer!.games.indexOf(before.game), after.computer.games.length - 1);
+    return { ...nav, gamePick: { ...pick, gameId: after.computer.games[at]?.gameId ?? null }, blockedUntil };
+  }
+  const computer = focusedComputer(nav, previous);
+  if (computer === undefined) return nav;
+  if (next.computers.some((entry) => entry.hostId === computer.hostId)) return { ...nav, gameHost: computer.hostId };
+  const at = Math.min(previous!.computers.indexOf(computer), next.computers.length - 1);
+  return { ...nav, gameHost: next.computers[at]!.hostId, blockedUntil };
 }
 
 /** Opens the list and asks Core to read it; "Back" works while it reads. */
@@ -760,6 +858,7 @@ function addComputerStep(nav: SettingsNav, action: Action, moonlight: ShellMoonl
 
 /** A new `moonlight` message: a row that left under the focus gives it to its neighbour, and OK waits (AD-29). */
 export function moonlightArrived(nav: SettingsNav, previous: ShellMoonlight | null, next: ShellMoonlight, now: number): SettingsNav {
+  if (nav.open && (nav.view === 'gameComputers' || nav.view === 'games')) return gameChoiceArrived(nav, previous, next, now);
   if (!nav.open || nav.section !== 'moonlight') return nav;
   const row = focusedRow(previous, nav.moonlightRow);
   const to = neighbourRow(previous, next, row);
@@ -818,7 +917,9 @@ export function applySettingsAction(
     }
   }
 
-  if (nav.view === 'addKind') return addKindStep(nav, action);
+  if (nav.view === 'addKind') return addKindStep(nav, action, moonlight);
+  if (nav.view === 'gameComputers') return gameComputersStep(nav, action, moonlight, now);
+  if (nav.view === 'games') return nav.gamePick ? gamesStep(nav, nav.gamePick, action, values, moonlight, now) : { nav };
   if (nav.view === 'website') return nav.form ? formStep(nav, nav.form, action) : { nav };
   if (nav.view === 'programs') return nav.picker ? programsStep(nav, nav.picker, action, values) : { nav };
   if (nav.view === 'addComputer') return addComputerStep(nav, action, moonlight);
@@ -862,6 +963,8 @@ export function applySettingsAction(
   if (nav.pageRow === 'address') return openField(nav, 'siteAddress', tile.appId, tile.url ?? '');
   if (nav.pageRow === 'program') return openPrograms(nav, tile.appId);
   if (nav.pageRow === 'remove') return { nav: { ...nav, dialog: { kind: 'remove', appId: tile.appId, button: 'cancel' } } };
+  // Unpinning asks no question: the game keeps running on its computer.
+  if (nav.pageRow === 'unpin') return removeTile(nav, tile.appId, 'unpinGame');
   if (nav.pageRow === 'tab') {
     return waitingCategory(nav, tile.appId) === undefined
       ? { nav: { ...nav, dialog: { kind: 'tab', option: tile.category, appId: tile.appId } } }
@@ -908,6 +1011,8 @@ export function applySettingsClick(
             : null;
   if (!nav.open || nav.edit !== null || (nav.dialog?.kind ?? null) !== dialogKind) return { nav };
   if (nav.move !== null && !(target.kind === 'row' && target.appId === nav.row)) return { nav };
+  // An inactive row takes no click.
+  if (target.kind === 'moonlightGameKind' && !gameKind(moonlight).active) return { nav };
   const focused = ((): SettingsNav => {
     switch (target.kind) {
       case 'section':
@@ -920,6 +1025,14 @@ export function applySettingsClick(
         return { ...nav, view: 'addKind', kindRow: 'program' };
       case 'websiteKind':
         return { ...nav, view: 'addKind', kindRow: 'website' };
+      case 'moonlightGameKind':
+        return { ...nav, view: 'addKind', kindRow: 'moonlightGame' };
+      case 'gameComputerRow':
+        return { ...nav, view: 'gameComputers', gameHost: target.hostId };
+      case 'gameRow':
+        return { ...nav, gamePick: nav.gamePick && { ...nav.gamePick, gameId: target.gameId } };
+      case 'unpin':
+        return { ...nav, pageRow: 'unpin' };
       case 'programRow':
         return { ...nav, picker: nav.picker && { ...nav.picker, key: target.key } };
       case 'program':
@@ -999,6 +1112,19 @@ export function applySettingResult(nav: SettingsNav, result: SettingResult, valu
         : { ...added, view: 'pane', row: null };
     }
     nav = { ...nav, form: { ...nav.form, changeId: null } };
+  }
+  const pick = nav.gamePick;
+  if (pick !== null && pick.changeId === result.changeId) {
+    const appId = result.args?.appId;
+    // The new tile opens its page with the line "saved", as a new program does.
+    if (result.ok && appId) {
+      const notice: Notice = { changeId: result.changeId, kind: 'saved' };
+      const done = { ...nav, pending, notice, section: 'tiles', gamePick: null, dialog: null } as const;
+      return values?.tiles.some((tile) => tile.appId === appId)
+        ? { ...done, view: 'tile', row: appId, pageRow: 'switch' }
+        : { ...done, view: 'pane', row: null };
+    }
+    nav = { ...nav, gamePick: { ...pick, changeId: null } };
   }
   const picker = nav.picker;
   if (picker?.moonlight && picker.changeId === result.changeId) {

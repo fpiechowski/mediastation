@@ -92,7 +92,12 @@ public sealed class OrchestratorAddWebsiteTests
         var step = Change(orchestrator, new AddWebsite(" kino.example/start ", "", AppCategory.Audio));
 
         var write = Assert.Single(step.Commands.OfType<ApplyPreferenceChange>());
-        Assert.Equal(new OwnWebsitePreference("site-00000001", AppCategory.Audio, "kino.example", Url), write.Change);
+        var change = Assert.IsType<OwnWebsitePreference>(write.Change);
+        Assert.Equal(new OwnWebsitePreference("site-00000001", AppCategory.Audio, "kino.example", Url) { Order = change.Order }, change);
+
+        // Ticket 3.9 (DW-619): the write names the tiles of the tab, so the new one stands after them.
+        Assert.NotNull(change.Order);
+        Assert.DoesNotContain("site-00000001", change.Order);
         Assert.Empty(step.SettingResults);
         Assert.Null(step.Snapshot);
 
@@ -100,6 +105,7 @@ public sealed class OrchestratorAddWebsiteTests
 
         var registry = Assert.IsType<SetAppRegistry>(stored.Commands[0]);
         Assert.Equal(new WebsiteApp("site-00000001", AppCategory.Audio, "kino.example", Url), registry.Entries[^1]);
+        Assert.Equal([.. change.Order, "site-00000001"], stored.Snapshot!.Apps.Where(app => app.Category == AppCategory.Audio).Select(app => app.AppId));
         var app = stored.Snapshot!.Apps.Single(app => app.AppId == "site-00000001");
         Assert.Equal((AppType.Website, AppCategory.Audio, "kino.example", AppLifecycleState.NotRunning), (app.Type, app.Category, app.Title, app.State));
         var tile = stored.Settings!.Tiles.Single(tile => tile.AppId == "site-00000001");
@@ -167,9 +173,8 @@ public sealed class OrchestratorAddWebsiteTests
 
         var step = Change(orchestrator, new AddWebsite("http://kino.example", "  Kino  ", AppCategory.Game));
 
-        Assert.Equal(
-            new OwnWebsitePreference("site-00000009", AppCategory.Game, "Kino", "http://kino.example"),
-            Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()).Change);
+        var change = Assert.IsType<OwnWebsitePreference>(Assert.Single(step.Commands.OfType<ApplyPreferenceChange>()).Change);
+        Assert.Equal(new OwnWebsitePreference("site-00000009", AppCategory.Game, "Kino", "http://kino.example") { Order = change.Order }, change);
     }
 
     [Theory]

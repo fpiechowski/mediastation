@@ -37,11 +37,21 @@ function pausedLine(contentTitle: string | null): TileLine {
 }
 
 /** The line that says what a tile misses (AD-31). */
-const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 'tile.line.edgeMissing' | 'tile.line.moonlightMissing'> = {
+const UNAVAILABLE_LINES: Record<
+  UnavailableReason,
+  'tile.line.programMissing' | 'tile.line.edgeMissing' | 'tile.line.moonlightMissing' | 'tile.line.hostMissing'
+> = {
   programMissing: 'tile.line.programMissing',
   edgeMissing: 'tile.line.edgeMissing',
   moonlightMissing: 'tile.line.moonlightMissing',
+  hostMissing: 'tile.line.hostMissing',
 };
+
+/** A line with the name of a game: only the name is cut, the words around it stay visible. */
+function gameLine(language: Language, key: 'tile.line.inBackground' | 'tile.line.running' | 'computer.bar.otherGame', title: string, dot: boolean): TileLine {
+  const [lead = '', tail = ''] = text(language, key, { game: '\0' }).split('\0');
+  return { text: `${lead}${title}${tail}`, dot, titled: { lead, title, tail } };
+}
 
 /**
  * The chip and the line of a computer of Moonlight (AD-29, DESIGN.md `host-tile`). A computer that is on has no chip, unless a game runs. A
@@ -53,8 +63,7 @@ function computerStatus(computer: NonNullable<AppSnapshot['computer']>, language
     const chip = { icon: 'volume_off', label: text(language, 'tile.chip.muted') };
     const { title, gameEnded } = computer.session;
     if (gameEnded || !title) return { chip, line: { text: text(language, 'tile.line.backgroundMuted'), dot: true } };
-    const [lead = '', tail = ''] = text(language, 'tile.line.inBackground', { game: '\0' }).split('\0');
-    return { chip, line: { text: `${lead}${title}${tail}`, dot: true, titled: { lead, title, tail } } };
+    return { chip, line: gameLine(language, 'tile.line.inBackground', title, true) };
   }
   switch (computer.state) {
     case 'checking':
@@ -75,20 +84,52 @@ function computerStatus(computer: NonNullable<AppSnapshot['computer']>, language
       const chip = { icon: 'play_arrow', label: text(language, 'tile.chip.gameRunning') };
       const title = computer.game.title;
       if (title === null) return { chip, line: on };
-      // Only the title of the game is cut: the words before it stay visible.
-      const [lead = '', tail = ''] = text(language, 'tile.line.running', { game: '\0' }).split('\0');
-      return { chip, line: { text: `${lead}${title}${tail}`, dot: false, titled: { lead, title, tail } } };
+      return { chip, line: gameLine(language, 'tile.line.running', title, false) };
     }
   }
 }
 
+/**
+ * The chip and the line of the tile of a pinned game: the states of a tile of an app in the language of the settings. A game that runs on its
+ * computer has the chip "In game" and no line, and a computer that is off or unpaired says so as its own tile does.
+ */
+function pinnedStatus(app: TileStatusSource, game: NonNullable<AppSnapshot['pinnedGame']>, language: Language): TileStatus {
+  const line = (value: string): TileLine => ({ text: value, dot: false });
+  switch (app.state) {
+    case 'starting':
+      return { chip: { icon: 'progress_activity', label: text(language, 'computer.starting') }, line: line(text(language, 'tile.line.starting')) };
+    case 'background':
+      return {
+        chip: { icon: 'volume_off', label: text(language, 'tile.chip.muted') },
+        line: { text: text(language, 'tile.line.backgroundMuted'), dot: true },
+      };
+    case 'stopping':
+      return { chip: { icon: 'close', label: text(language, 'computer.bar.ending') }, line: null };
+    case 'failed':
+      return {
+        chip: { icon: 'error', label: text(language, 'tile.chip.notResponding') },
+        line: app.otherGameTitle ? gameLine(language, 'computer.bar.otherGame', app.otherGameTitle, false) : line(text(language, 'tile.line.stuck')),
+      };
+    case 'notRunning': {
+      if (game.computer === 'off' || game.computer === 'unpaired') {
+        return computerStatus({ state: game.computer, game: null }, language);
+      }
+      const running = game.computer === 'on' && game.running;
+      return running ? { chip: { icon: 'play_arrow', label: text(language, 'tile.chip.gameRunning') }, line: null } : NONE;
+    }
+    default:
+      return NONE;
+  }
+}
+
+type TileStatusSource = Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason' | 'computer'> &
+  Partial<Pick<AppSnapshot, 'pinnedGame' | 'otherGameTitle'>>;
+
 /** Chip i linia stanu ze `state` i `type`; `notRunning` i `foreground` nie mają żadnego z nich. Tytuł treści wchodzi tylko do linii `web` w tle. */
-export function tileStatus(
-  app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason' | 'computer'>,
-  language: Language,
-): TileStatus {
+export function tileStatus(app: TileStatusSource, language: Language): TileStatus {
   // A computer says that Moonlight is missing before it says its own state (AD-29).
   if (app.computer !== null && app.state !== 'unavailable') return computerStatus(app.computer, language);
+  if (app.pinnedGame && app.state !== 'unavailable') return pinnedStatus(app, app.pinnedGame, language);
   switch (app.state) {
     case 'starting':
       return {

@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace MediaStation.Core.Contracts;
 
@@ -35,8 +36,11 @@ public enum UnavailableReason
     /// <summary>Microsoft Edge is not installed, for a <c>web</c> or <c>website</c> tile.</summary>
     EdgeMissing,
 
-    /// <summary>Moonlight was there and is gone, for a tile of Moonlight or of a computer (AD-29, "Brak Moonlight").</summary>
+    /// <summary>Moonlight was there and is gone, for a tile of Moonlight, of a computer or of a pinned game (AD-29, "Brak Moonlight").</summary>
     MoonlightMissing,
+
+    /// <summary>Moonlight does not know the computer of a pinned game any more (AD-29).</summary>
+    HostMissing,
 }
 
 /// <summary>The state of a computer of Moonlight as its tile shows it (AD-29).</summary>
@@ -76,6 +80,12 @@ public sealed record ComputerSession(string? Title, bool GameEnded)
 public sealed record ComputerSnapshot(ComputerState State, ComputerGame? Game, ComputerSession? Session = null);
 
 /// <summary>
+/// The part of a tile that only a pinned game has (AD-29, AD-30): its computer and game, the state of the computer, whether the game runs on it and, for a
+/// session in the background, whether the computer no longer gives the game (<c>gameEnded</c>). Core decides; the Shell compares no games.
+/// </summary>
+public sealed record PinnedGameSnapshot(string HostId, int GameId, ComputerState Computer, bool Running, bool GameEnded);
+
+/// <summary>
 /// Kafelek aplikacji w snapshocie; <see cref="AppId"/> jest stabilnym kluczem fokusu UI (AD-16),
 /// a <see cref="Title"/> to podpis kafelka z <c>apps.json</c>. <see cref="Icon"/> is the picture with its host (AD-26), or <c>null</c> when there is none
 /// or App did not find the file (kafelek pokazuje wtedy sam tytuł); <see cref="Type"/> wybiera wariant
@@ -84,6 +94,8 @@ public sealed record ComputerSnapshot(ComputerState State, ComputerGame? Game, C
 /// <see cref="UnavailableReason"/> is the reason of <see cref="AppLifecycleState.Unavailable"/> and <c>null</c> in every other state and for a type without a host.
 /// <see cref="Computer"/> is set only for the tile of a computer that Moonlight knows (AD-29): its <see cref="AppId"/> is the host id, its
 /// <see cref="Title"/> the name of the computer and its <see cref="State"/> always <see cref="AppLifecycleState.NotRunning"/>.
+/// <see cref="PinnedGame"/> is set only for the tile <c>game-…</c> of a pinned game, whose <see cref="Computer"/> is <c>null</c>; <see cref="OtherGameTitle"/> is
+/// then the value of <c>lastOutcome.otherGameTitle</c> on the tile of the game of that outcome, and <c>null</c> on every other tile (AD-30, UX-47).
 /// </summary>
 public sealed record AppSnapshot(
     string AppId,
@@ -94,7 +106,9 @@ public sealed record AppSnapshot(
     AppType Type,
     string? ContentTitle,
     UnavailableReason? UnavailableReason,
-    ComputerSnapshot? Computer)
+    ComputerSnapshot? Computer,
+    [property: JsonRequired] string? OtherGameTitle = null,
+    [property: JsonRequired] PinnedGameSnapshot? PinnedGame = null)
 {
     // A name the user typed is in no ToString() (E01-REQ-12).
     public override string ToString() => $"AppSnapshot {{ AppId = {AppId}, Category = {Category}, State = {State}, TitleLength = {Title.Length}, Type = {Type} }}";

@@ -107,7 +107,7 @@ internal static class OrchestratorTestSupport
 
     /// <summary>
     /// A snapshot recorded before ticket 3.2 has no computers: a snapshot of a home without them compares with it after it loses the two new members, which
-    /// have to be empty.
+    /// have to be empty. Without pinned games the members of ticket 3.9 are empty too.
     /// </summary>
     internal static void RemoveEmptyComputerMembers(JsonNode snapshot)
     {
@@ -119,6 +119,12 @@ internal static class OrchestratorTestSupport
             Assert.True(app.ContainsKey("computer"));
             Assert.Null(app["computer"]);
             app.Remove("computer");
+            foreach (var member in (string[])["otherGameTitle", "pinnedGame"])
+            {
+                Assert.True(app.ContainsKey(member));
+                Assert.Null(app[member]);
+                app.Remove(member);
+            }
         }
     }
 

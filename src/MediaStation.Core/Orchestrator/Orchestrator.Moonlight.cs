@@ -58,18 +58,22 @@ public sealed partial class Orchestrator
     private bool _roundTimerSet;
     private long? _roundStartedAt;
 
+    // The computers of the last round when it asked only those of the pinned games, else null.
+    private string[]? _roundPins;
+
     private MoonlightStoreError? _storeErrorToLog;
 
     // The last `moonlight` message; none before the first computer.
     private ShellMoonlight? _moonlight;
 
-    // With every computer tile hidden, the Game tab shows no computer, so nothing asks the network (AD-29). The screen of a computer shows its computer.
+    // With every computer tile and pinned game hidden, the Game tab shows none of them, so nothing asks the network (AD-29). The screen of a computer shows its
+    // computer.
     private bool ComputersShow =>
         !_screenOff
         && !MoonlightAbsent
         && _view switch
         {
-            { View: ShellView.Home, Tab: AppCategory.Game } => _computers.Exists(computer => !IsHidden(computer.Known.HostId)),
+            { View: ShellView.Home, Tab: AppCategory.Game } => _computers.Exists(computer => !IsHidden(computer.Known.HostId)) || PinnedComputers().Count > 0,
             { View: ShellView.Computer } => ViewedComputer is not null,
             // The section lists every computer, the hidden ones too.
             { View: ShellView.MoonlightSection } => _computers.Count > 0,
@@ -367,6 +371,8 @@ public sealed partial class Orchestrator
             changed |= PlanRound(commands, message);
         }
 
+        changed |= PinnedTilesChanged();
+
         var states = TakeComputerStateChanges();
         if (_moonlightCatalog && !MoonlightAbsent && !MoonlightOutdated)
         {
@@ -432,7 +438,7 @@ public sealed partial class Orchestrator
 
         var appId = _apps.Find(app => app.MoonlightAppMode)?.AppId;
         var computers = _computers
-            .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, computer.ShownGames(), RunningOf(computer)))
+            .Select(computer => new ShellComputer(computer.Known.HostId, computer.Known.Name, computer.Project().State, computer.ListState, GamesOf(computer), RunningOf(computer)))
             .ToArray();
         var program = _program is { } found ? new ShellMoonlightProgram(found.State, found.Version) : null;
         var next = new ShellMoonlight(
@@ -478,14 +484,20 @@ public sealed partial class Orchestrator
 
         var shownNow = !_computersShown;
         _computersShown = true;
+
+        // The Game tab with no visible computer asks only the computers of its visible pinned games (AD-29). A computer that joins the set starts a round.
+        var pinsOnly = _view is { View: ShellView.Home } && !_computers.Exists(computer => !IsHidden(computer.Known.HostId));
+        var targets = pinsOnly ? PinnedComputers() : _computers;
+        var widened = _roundPins is { } last && targets.Exists(computer => !last.Contains(computer.Known.HostId));
+        _roundPins = pinsOnly ? [.. targets.Select(computer => computer.Known.HostId)] : null;
         var elapsed = _roundStartedAt is { } started ? _time.GetElapsedTime(started) : MoonlightPolicy.Interval;
-        var full = forced || (shownNow && elapsed >= MoonlightPolicy.Interval) || (timer && elapsed >= MoonlightPolicy.Interval - MoonlightPolicy.TimerSlack);
+        var full = forced || widened || (shownNow && elapsed >= MoonlightPolicy.Interval) || (timer && elapsed >= MoonlightPolicy.Interval - MoonlightPolicy.TimerSlack);
 
         // A round after a break says "Sprawdzam…"; the rounds that follow keep the last state. A computer with no answer yet is asked at once.
         var checking = !full || shownNow || forced;
         var before = _computers.Select(computer => computer.Project()).ToArray();
         var asked = new List<Computer>();
-        foreach (var computer in _computers)
+        foreach (var computer in targets)
         {
             if (!full && computer.Answered is not null)
             {
@@ -537,20 +549,30 @@ public sealed partial class Orchestrator
         return changes is null ? [] : changes;
     }
 
-    // One list of tiles for the home screen, the settings and the order: the entries of the registry and the computers (AD-29).
+    // One list of tiles for the home screen, the settings and the order: the entries of the registry, the computers and the pinned games (AD-29).
     private IReadOnlyList<Tile> Tiles() =>
-        TileLayout.Arrange(
+    [
+        .. TileLayout.Arrange(
             _apps.Where(app => app != _link && app != _session && !IsOmitted(app)).Select(app => new Tile(app.AppId, app.Category, app, null)).ToList(),
             _computers.Select(computer => computer.Known).ToList(),
             known => new Tile(known.HostId, AppCategory.Game, null, _computers.Find(computer => computer.Known.HostId == known.HostId)),
             tile => tile.App is { MoonlightAppMode: true },
-            _builtInRegistry);
+            _builtInRegistry),
+
+        // An entry of the registry keeps its id.
+        .. _preferences.PinnedGames.Where(pin => !_appsById.ContainsKey(pin.Id)).Select(pin => new Tile(pin.Id, AppCategory.Game, null, null, pin)),
+    ];
 
     private AppSnapshot TileSnapshot(Tile tile)
     {
         if (tile.App is { } app)
         {
             return new AppSnapshot(app.AppId, app.Category, app.State, TitleOf(app), app.Icon, app.Type, app.ContentTitle, app.UnavailableReason, null);
+        }
+
+        if (tile.Pin is { } pin)
+        {
+            return PinnedSnapshot(pin);
         }
 
         // A session in the background shows on the tile of its computer (AD-30).
@@ -564,7 +586,7 @@ public sealed partial class Orchestrator
             tile.Computer.Project() with { Session = session });
     }
 
-    private sealed record Tile(string AppId, AppCategory Category, AppState? App, Computer? Computer);
+    private sealed record Tile(string AppId, AppCategory Category, AppState? App, Computer? Computer, PinnedGame? Pin = null);
 
     private sealed class Computer(MoonlightComputer known)
     {
