@@ -6574,7 +6574,7 @@ reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
 status: done 2026-12-27
-resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-NEW-2.12-5 i DW-609.
+resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-656 i DW-609.
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6972,7 +6972,7 @@ reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut
 owner: backlog
 status: open
 
-### DW-NEW-2.12-1: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać
+### DW-652: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać
 origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
@@ -6982,7 +6982,7 @@ breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-2.12-2: po restarcie MediaStation program z prawami administratora może nie zostać przejęty
+### DW-653: po restarcie MediaStation program z prawami administratora może nie zostać przejęty
 origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`Open`), `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
@@ -6992,17 +6992,17 @@ breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-2.12-3: nikt nie sprawdził na żywo stopu programu z prawami administratora
+### DW-654: nikt nie sprawdził na żywo stopu programu z prawami administratora
 origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `WaitOrReadExitAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: medium (unverified)
-reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-NEW-2.12-2). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-NEW-2.12-5).
+reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-653). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-656).
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-2.12-4: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
+### DW-655: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
 origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `ExitCode`, `WaitOrReadExitAsync`, `KillTree`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
@@ -7011,17 +7011,17 @@ reason: gdy Windows odmawia pełnych praw, .NET nie trzyma uchwytu i przy każdy
 owner: backlog
 status: open
 
-### DW-NEW-2.12-5: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
+### DW-656: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
 origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`, `RegisterForStartAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: medium
-reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-NEW-2.12-2). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
+reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-653). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-2.12-6: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
+### DW-657: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
 origin: bramka niezależnego przeglądu 2.12 na `40071be8`, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-window`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`

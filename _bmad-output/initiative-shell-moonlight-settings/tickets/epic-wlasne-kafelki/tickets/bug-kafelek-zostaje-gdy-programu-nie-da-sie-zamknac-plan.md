@@ -3,7 +3,7 @@ title: 'Kafelek zostaje, gdy programu nie da się zamknąć'
 type: bugfix
 ticket: '12'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '7e4692a5d0d6ec9c5078f70f21c2bcc2280ea985'
 route: full
 route_source: pinned
