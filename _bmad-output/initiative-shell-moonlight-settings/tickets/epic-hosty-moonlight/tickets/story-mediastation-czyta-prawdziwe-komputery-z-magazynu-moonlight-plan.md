@@ -28,6 +28,13 @@ deferred:
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29)
     severity: low
+  - summary: >-
+      DW-NEW-3.10-1: a lock of the Moonlight memory file that lasts longer than the retries still loses the good memory.
+    evidence: |-
+      Independent review of 3.10 (plan section Independent review): Load tries 3 times at 100 ms, then gives an empty memory.
+    location: >-
+      src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs (Load, Save)
+    severity: low
 ---
 
 <intent-contract>
