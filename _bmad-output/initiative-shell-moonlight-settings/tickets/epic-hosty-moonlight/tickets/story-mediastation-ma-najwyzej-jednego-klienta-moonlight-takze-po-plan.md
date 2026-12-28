@@ -3,7 +3,7 @@ title: 'MediaStation ma najwyżej jednego klienta Moonlight, także po restarcie
 type: feature
 ticket: '12'
 created: '2026-12-28'
-status: built
+status: done
 baseline_revision: '3ca6f0cf3aa6b2d72d7aa222aa706d2d9704b38d'
 route: full
 route_source: pinned
