@@ -3,7 +3,7 @@ title: 'backlog-66: test adopcji mierzy prawa procesu, a harness L3 nie zgłasza
 type: bugfix
 ticket: 66
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '3d54deec8510dfef605311b2cb70743f3316225a'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context: []
 warnings: []
 deferred:
@@ -278,11 +278,44 @@ Zapisz maszynę (`ALDER` albo inna) komendą z `AGENTS.md`. Nie zaczynaj testów
 - BUG-01 z wartością `True`: potwierdza ją zielony bieg CI po pushu użytkownika, bo ALDER uruchamia testy bez praw administratora. Czerwony test na starym kodzie dowodzi tylko log biegu 52159626217.
 
 **Live (not-applicable: live checks off):**
-- Ticket nie ma punktów żywych: zmienia tylko testy i harness testów.
+- Ticket nie ma punktów żywych: zmienia tylko testy, harness testów i self-test sondy.
+
+**Dev #2 (ALDER, 2026-12-28).** Każdy bieg self-testu trzyma mutex `Local\MediaStation.Gate`. Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Commit | Kod | Wynik | Log |
+|---|---|---|---|---|
+| `powershell -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` | `8c4f9bbe` | 0 | `SELFTEST PASS (76 cases)` | `backlog-66-dev2-selftest-5.1.log` |
+| `pwsh -NoProfile -ExecutionPolicy Bypass -File tools/probe-tiles.ps1 -SelfTest` | `8c4f9bbe` | 0 | `SELFTEST PASS (76 cases)` | `backlog-66-dev2-selftest-7.log` |
+| ta sama komenda 5.1 na kopii z `Stop-ProbeTree` i odczytem atrapy z `0ae6aef1` | `8c4f9bbe` + stare części | 1 | `SELFTEST FAIL (7 of 76 cases)`: 7 nowych czerwonych (oczekiwane), 69 starych zielonych | `backlog-66-dev2-selftest-red-5.1.log` |
+| pętla przypadku Ctrl+C, stary kod (5.1, 4 procesy po 300 s) | `0ae6aef1` | 0 | 1738 iteracji, 5 z procesem, który został | `backlog-66-dev2-repro-1.log` do `-4.log` |
+| ta sama pętla, nowy kod (4 procesy po 150 s) | `8c4f9bbe` | 0 | 760 iteracji, 0 z procesem, który został | `backlog-66-dev2-new-repro-1.out.txt` do `-4.out.txt` |
+
+Czerwony `stand-in-takes-no-process-older-than-its-parent` na starym kodzie: `started 3, left 1`. To ten sam objaw, co w bramce. Testy .NET i web nie biegły ponownie: etap zmienia tylko `tools/probe-tiles.ps1` (brief). `tools/run-gates.ps1`: gate not run: lead queues it.
 
 ## Auto Run Result
 
 Status: built
+
+**Zmiana etapu dev #2** (ALDER, `B760 Pro RS/D4`, 2026-12-28), po czerwonej bramce scalenia:
+- Przyczyna `left 1` w `cleanup-after-a-stop-writes-no-report`: atrapa liczyła jako swoje dziecko obcy, starszy proces z ponownie użytym pid rodzica. Udowodniona reprodukcją w Windows PowerShell 5.1. Nie udowodniono, że o 03:19 zostaje taki sam proces.
+- `Start-ProbeStandIn` liczy tylko dzieci, które wystartowały po rodzicu.
+- `Stop-ProbeTree` czyta listę ponownie po zatrzymaniu i pisze `PROBLEM`, gdy nie ma dowodu, że dziecko nie żyje (wada pokazana tylko podłożonym błędem).
+- Opis czerwonego przypadku z atrapą podaje rolę, nazwę i pid procesu, który został.
+
+**Pliki:** `tools/probe-tiles.ps1` (poprawka, 7 nowych przypadków); `deferred-work.md` (DW-NEW-backlog-66-1); plan.
+
+**Przegląd** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 31 znalezisk, high 0, medium 13, low 17, false 1.
+- Poprawione (grupy): koniec pętli zależał od odczytu sprzed śmierci korzenia albo sprzed zatrzymania (`medium`); brak przypadku z wnukiem (`medium`); brak przypadku z częścią listy (`medium`); pięć grup `low` (warunek na użycie podłożonego odczytu, komentarz, sprawdzenie tekstu o procesie, linia `PROBLEM` w opisie przypadku Ctrl+C, dowód przez reprodukcję).
+- Odłożone: BH-11, DW-NEW-backlog-66-1.
+- Odrzucone: powody są w `## Review Triage Log` (BH-4, BH-5, BH-6, BH-8, EC-5 do EC-8, IA-3, IA-5).
+- Przegląd uzupełniający: tak (`followup_review_recommended: true`). Poprawki: high 0, medium 3, low 5.
+
+**Ryzyka niesprawdzone:**
+- Żaden przypadek nie uruchamia gałęzi `it did not end` linii `PROBLEM` (korzeń, którego `Stop-Process` nie kończy).
+- Przyczyna czerwieni z 03:19 jest wnioskiem z reprodukcji: log bramki nie podaje procesu.
+- Pętla na nowym kodzie (760 iteracji) jest krótsza niż na starym. Dowodem poprawki jest przypadek z podłożonym starszym procesem.
+
+## Earlier dev attempt 1
 
 **Zmiana** (ALDER, `B760 Pro RS/D4`, 2026-12-28):
 - Test adopcji mierzy prawa własnego procesu przez `WindowsPrincipal` i podaje wynik w obu porównaniach.
@@ -297,7 +330,7 @@ Status: built
 - Poprawione (dwie przyczyny, obie `low`): komentarz o limicie czekania (BH-2, EC-1, IA-5); jeden przełącznik błędu w namiastce (BH-8).
 - Odłożone: nic.
 - Odrzucone: BH-1 (wołający woła `settle()`); BH-3 (tekst wpisu jest bez zmian z woli planu); BH-4 i IA-6 (jeden `trackOpened` dla obu wywołań); BH-5 i IA-7 (inny tekst niż `cdp closed` przechodzi przed czekaniem); BH-6 (jeden `catch` dla każdego odrzucenia); BH-7 (poprawka dodaje parametr); BH-9 (wzór z ticketu, zielony na runnerze z prawami administratora); BH-10 (dwie linie według wzoru); BH-11 (błąd Edge zostaje wpisem z woli BUG-03); EC-2 (zbieg dwóch zdarzeń, poprawka psuje kolejność BUG-02); IA-1 i IA-2 (sprawdzenie po scaleniu); IA-3 (prawdziwy Edge biegnie w `website.edge.test.ts`); IA-4 (limit jest konieczny).
-- Przegląd uzupełniający: nie (`followup_review_recommended: false`). Poprawki: high 0, medium 0, low 2.
+- Przegląd uzupełniający po etapie dev #1: nie był potrzebny. Poprawki: high 0, medium 0, low 2.
 
 **Weryfikacja:** tabela w `## Verification`, commit `47af58f7`: `npm run typecheck` kod 0, `npm test` 2870 z 2870, `npm run test:edge` 184 z 184, `dotnet test` 8163 z 8163; nowe przypadki czerwone na starym harnessie (1-3) i zielone na nowym; obie mutacje wykryte. `tools/run-gates.ps1`: gate not run: lead queues it. Punkty żywe: brak (`live checks off`).
 
