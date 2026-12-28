@@ -281,6 +281,23 @@ internal static partial class MoonlightCli
         return app.IsAppMode ? null : BuildQuitLaunch(exe, app.Host!, environmentNames);
     }
 
+    /// <summary>List arguments: <c>list &lt;host&gt; --csv</c> gives the games of the computer and ends (AD-29).</summary>
+    public static IReadOnlyList<string> BuildListArguments(string host)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(host);
+
+        return ["list", host, "--csv"];
+    }
+
+    /// <summary>The <c>list</c> launch: the same file, working directory and child environment as <see cref="BuildLaunch(string, string, string, IEnumerable{string})"/>.</summary>
+    public static MoonlightLaunch BuildListLaunch(string exe, string host, IEnumerable<string> environmentNames)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(exe);
+        ArgumentNullException.ThrowIfNull(environmentNames);
+
+        return new MoonlightLaunch(exe, BuildListArguments(host), WorkingDirectoryOf(exe), EnvironmentToRemove(environmentNames));
+    }
+
     /// <summary>Stop arguments: <c>quit &lt;host&gt;</c> ends the stream session on the game host and in the client (AD-10).</summary>
     public static IReadOnlyList<string> BuildQuitArguments(string host)
     {
