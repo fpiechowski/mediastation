@@ -37,6 +37,13 @@ deferred:
     location: >-
       tools/drift-probe-capture.mjs (passGate)
     severity: medium (unverified)
+  - summary: >-
+      Na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane; przy przewinięciu mniejszym niż pół kafelka metoda tego nie wykryje.
+    evidence: |-
+      Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a czworokąty i mysz od okna. Naprawa zmienia zamkniętą tabelę AD-19 (Winston). DW-NEW-backlog-65-3.
+    location: >-
+      tools/cdp.mjs (clickFirstProfile)
+    severity: medium
 ---
 
 <intent-contract>
@@ -249,7 +256,7 @@ Gdy `gate.seen` jest prawdą, pętla pomija krok `profiles`. Przykład `detail`:
 Decyzje (2026-12-27 (auto), Plan):
 
 - Brak `Page.loadEventFired` do terminu daje `no-target` bez wołania metody. Warunek „8 s od zdarzenia load” nie jest wtedy spełniony, a kliknięcie na koncie potrzebuje warunku.
-- Brama bez dwóch równych odczytów (`settled: false`) idzie dalej jak ustalona: tak dziś działa każdy krok, a metoda sama sprawdza stabilność celu.
+- Brama bez dwóch równych odczytów (`settled: false`) idzie dalej jak ustalona: tak dziś działa każdy krok, a metoda sama sprawdza stabilność celu. **Uchylone 2026-12-28 (auto), Review:** AD-23 pozwala kliknąć tylko, „gdy ustalona strona to brama”, więc taka brama daje `no-target` bez kliknięcia (`## Independent review`).
 - `/browse` po kliknięciu bez dwóch równych odczytów to `other-page`. AD-23 mówi: jedyny dobry stan ma dwa równe odczyty. Tekst w `detail` odróżnia ten przypadek (`the screen did not settle`).
 - `gate.seen` dotyczy bramy, która stanęła na drodze. Brama oczekiwana w kroku `profiles` daje `false`.
 
@@ -376,3 +383,60 @@ Etap dev (`bmad-build-auto`, `full`), 2026-12-27 i 2026-12-28, ran on ALDER (`B7
 - Układ prawdziwej bramy, skutek kliknięcia, adresy pośrednie i postać znacznika urządzenia są niesprawdzone na koncie. Każda pomyłka kończy się `error` bez drugiego kliknięcia.
 - Billboard na `/browse` może nie dać dwóch równych odczytów w 30 s (`other-page`).
 - `DOM.getNodeForLocation` na przewiniętej bramie nie jest sprawdzone; skutkiem byłaby odmowa `moved`.
+
+## Independent review
+
+Przegląd `bmad-review` (soczewki adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto), ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`. Treść: diff od bazy `07049828fafff130207806b004e79d20d09a3801` do `bbee883c`. Soczewki redakcyjne nie dotyczą kodu.
+
+**Wynik:** 30 uwag: 11 poprawionych, 8 odłożonych, 11 odrzuconych. Commity: `417b050e` (kod i testy L4), `71918a16` (testy L3 i wpisy DW).
+
+### Poprawione
+
+- `medium` — Adversarial 3, Edge 2, Verification gap 2: narzędzie klikało także na bramie, która nie dała dwóch równych odczytów. AD-23 pozwala kliknąć tylko na ustalonej stronie. Teraz wynik to `no-target; clicks 0; the gate did not settle`, a brama jest w `profiles.html`. Uchyla to decyzję (auto) z etapu planu.
+- `medium` — Verification gap 1: żaden test nie sprawdzał strony, która wychodzi poza listę w czasie odczytów metody, przed kliknięciem. Dodany test: `left-allowed-paths`, `clicks` 0. Zachowanie kodu było dobre.
+- `medium` — Adversarial 11, Verification gap 3: cały krok `browse` nie biegł w prawdziwym Edge. Dodany przypadek L3: brama na `/ProfilesGate`, jedno kliknięcie, zmiana adresu i treści bez nowego `load`, dwa równe odczyty, `captured`. Przypadek działa w trybie `fixture`, a `Page.navigate` i `load` daje szew testu, więc tryb `account-read` na prawdziwej stronie zostaje niesprawdzony.
+- `low` — Adversarial 4, Edge 5: po zamknięciu połączenia narzędzie czytało do końca 30 s i mogło podać `still-gate` ze starego odczytu. Teraz kończy od razu: `other-page; clicks 1; the connection to Edge closed after the click`.
+- `low` — Verification gap 4: dodany przypadek L3 na przewiniętej bramie (odmowa, zero kliknięć).
+- `low` — Adversarial 14: strażnik źródeł szuka teraz samej nazwy metody, także w plikach `.js`, `.ts`, `.mts` i `.psm1`.
+
+### Odłożone
+
+- `medium` — Adversarial 1, Edge 1, Edge 11: współrzędne punktu 5 na przewiniętej bramie, DW-NEW-backlog-65-3. Zmierzone w Edge headless: `DOM.getNodeForLocation` liczy od początku dokumentu, a czworokąty i mysz od okna. Zdania planu „na przewiniętej bramie metoda odmówi” są prawdziwe tylko dla przewinięcia większego niż pół kafelka. Naprawa to zmiana AD-19.
+- `medium` (niezweryfikowane) — Adversarial 6, Edge 8: szkielet `/browse` bez kart, jest już w DW-NEW-backlog-65-2.
+- `medium` (niezweryfikowane) — Edge 9: strona limitu z przekierowaniem, jest już w DW-NEW-backlog-65-1.
+- `low` — Adversarial 15: nieaktualne komentarze w `drift-probe-screens.mjs` i stan w AD-19 i AD-23, DW-NEW-backlog-65-4. Pliki są poza listą zmian.
+- `low` — Adversarial 7: `/es-419/login` po kliknięciu daje `left-paths`. Trzy reguły przedrostka języka są już w DW-544, a ten ticket ich nie zmienia.
+
+### Odrzucone
+
+- Edge 10: ta sama uwaga co Adversarial 7; śledzi ją DW-544.
+- Adversarial 2 (środek kafelka poza oknem): silnik nie daje węzła dla punktu poza oknem, więc metoda odmawia. Pokazuje to pomiar na przewiniętej bramie.
+- Adversarial 5, Edge 7 (billboard bez dwóch równych odczytów): AD-23 wprost żąda dwóch równych odczytów. Ryzyko jest w planie i w linii `Update` wpisu DW-544; rozstrzyga pierwszy bieg na koncie.
+- Adversarial 8 (`clicks` 1, gdy gniazdo odrzuci ramkę): metoda sprawdza gniazdo w tej samej chwili, bez `await` przed wysłaniem. AD-23 liczy błąd myszy jako 1 kliknięcie, a zawyżona liczba jest bezpieczna.
+- Adversarial 9 (jeden czworokąt dla każdego kafelka): punkt 3 AD-19 porównuje środki wszystkich kafelków, więc każdy musi mieć środek. Skutek to bezpieczna odmowa.
+- Adversarial 10 (skala z emulacji): AD-19 żąda skali 1 i 1,5 w Edge headless, a start Edge należy do `harness.ts`, którego ticket nie zmienia.
+- Adversarial 12 (termin sprawdzany między odczytami): tak działa każdy krok narzędzia; jedno polecenie ma własny limit 15 s.
+- Adversarial 13 (nazwa bez cyfry w ścieżce): regułę maskowania ustala AD-23.
+- Edge 3 (brama rysowana później niż 8 s po `load`): AD-23 liczy 8 s od `Page.loadEventFired`.
+- Edge 4 (ponowny `load` w czasie 8 s): takiego przeładowania nikt nie widział. Metoda sprawdza cel dwa razy, a skutkiem jest `still-gate` bez drugiego kliknięcia.
+- Edge 6 (ostatnie odczyty padają): plan każe oceniać ostatni udany odczyt. Najgorszy przypadek, zamknięte połączenie, jest poprawiony.
+
+### Dowody
+
+Pełny bieg na commicie `71918a16`, po ostatniej zmianie kodu. Logi: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\backlog-65-review-test-<k>.log`. Biegi 1–4 trzymały mutex bramki, a 5 i 6 nie (tak każe brief).
+
+| Polecenie | Kod | Wynik | `<k>` |
+| --- | --- | --- | --- |
+| `node --test tools/cdp.test.mjs` | 0 | 109 z 109, 0 `skip` | 4 |
+| `node --test` dla czterech plików `tools/drift-probe-*.test.mjs` | 0 | 177 z 177, 0 `skip` | 4 |
+| `tools/live-run.ps1 -SelfTest` | 0 | `SELFTEST PASS: 290 cases` | 4 |
+| `npm run contracts`, `npm run build:shell`, `npm run typecheck` | 0 | | 4 |
+| `npm run test:edge` | 0 | 17 plików, 181 z 181 | 4 |
+| `powershell … tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | 5 |
+| `pwsh … tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | 6 |
+
+- Pełna bramka: `gate not run: lead queues it`.
+- Czerwony po drodze (`k=1`): nowy przypadek `clickFirstProfile refuses a gate that is scrolled by more than a tile, with no click`. Test oczekiwał tylko słowa `moved`, a silnik nie dał węzła (`no-target`). Test przyjmuje teraz oba słowa; w `k=3` i `k=4` jest zielony.
+- Pomiar współrzędnych: `k=1` i `k=2`, tymczasowy plik testu, usunięty i niecommitowany.
+- Mutacje (`k=3`, w kopii w folderze tymczasowym): kliknięcie na nieustalonej bramie, dalsze czytanie po zamknięciu połączenia i `left-paths` bez warunku `clicks` 1. Każda daje czerwony nowy test, a kopia bez mutacji jest zielona.
+- Pozycje Live: `not-applicable`, `live checks off`.
