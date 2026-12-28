@@ -126,13 +126,13 @@ Tylko do odczytu:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj zamrożoną stałą `PROFILE_GATE` i metodę `clickFirstProfile()` według „Metoda klienta” w Design Notes; opisz ją w komentarzu na początku pliku i popraw tam zdania „No `Input.*`” trybu `account-read` i zdanie o myszy w `fixture` -- klient pilnuje kliknięcia, a nie wywołujący (REQ-04, REQ-05, REQ-14, REQ-16).
-- [ ] `web/page/edge/cdp-profile-click.edge.test.ts` -- dodaj przypadek L3 dla skali 1 i 1,5 według „Przypadek L3” -- zrób go zaraz po metodzie: tylko silnik pokaże, że odczyt i mysz mają tę samą skalę. Gdy skala się nie zgadza, zatrzymaj build z `Status: blocked` (zmiana AD-19).
-- [ ] `tools/cdp.test.mjs` -- dodaj testy L4 wierszy macierzy o metodzie, trybach, ramkach i liczniku oraz test źródeł: jedyne wywołanie `clickFirstProfile(` w `tools/**/*.{mjs,ps1}` poza `*.test.mjs` i definicją jest w `drift-probe-capture.mjs`, a żaden z tych plików nie importuje `cdp.mjs` z zapytaniem `?` -- drugi egzemplarz modułu dałby drugie kliknięcie.
-- [ ] `tools/drift-probe-capture.mjs`, `tools/drift-probe-capture.d.mts` -- dodaj przejście bramy, pole `gate`, limit `gate`, wyniki z tabeli AD-23 i nową regułę `shownPath` według „Bieg” -- REQ-01 do REQ-03, REQ-06 do REQ-10, REQ-13, REQ-17.
-- [ ] `tools/drift-probe-capture.mjs` (`devicesFacts`) -- uznaj wiersz za bieżący także wtedy, gdy cała wartość `data-uia` pasuje do `device-list+<model>+current-device-badge+ANNOUNCE`; `<model>` to co najmniej jeden dowolny znak, także spacja -- `uiaWords` dzieli wartość na spacjach, więc dziś jej nie widzi (REQ-11). Config i `occupiesScreen` bez zmian (REQ-12).
-- [ ] `tools/drift-probe-capture.test.mjs` -- dodaj testy wierszy macierzy o biegu, urządzeniach i prywatności; zmień istniejące testy według „Zmienione testy” -- pełne pokrycie tabeli AD-23.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dopisz po jednej linii `Update 2026-12-<dd> (auto), backlog-65, ran on <maszyna>: …` do DW-567 i DW-544, z dowodem (nazwy testów) i odnośnikiem do backlog-65; `status: open` zostaje -- REQ-15. Treść: Notes ticketu, podział DW.
+- [x] `tools/cdp.mjs`, `tools/cdp.d.mts` -- dodaj zamrożoną stałą `PROFILE_GATE` i metodę `clickFirstProfile()` według „Metoda klienta” w Design Notes; opisz ją w komentarzu na początku pliku i popraw tam zdania „No `Input.*`” trybu `account-read` i zdanie o myszy w `fixture` -- klient pilnuje kliknięcia, a nie wywołujący (REQ-04, REQ-05, REQ-14, REQ-16).
+- [x] `web/page/edge/cdp-profile-click.edge.test.ts` -- dodaj przypadek L3 dla skali 1 i 1,5 według „Przypadek L3” -- zrób go zaraz po metodzie: tylko silnik pokaże, że odczyt i mysz mają tę samą skalę. Gdy skala się nie zgadza, zatrzymaj build z `Status: blocked` (zmiana AD-19).
+- [x] `tools/cdp.test.mjs` -- dodaj testy L4 wierszy macierzy o metodzie, trybach, ramkach i liczniku oraz test źródeł: jedyne wywołanie `clickFirstProfile(` w `tools/**/*.{mjs,ps1}` poza `*.test.mjs` i definicją jest w `drift-probe-capture.mjs`, a żaden z tych plików nie importuje `cdp.mjs` z zapytaniem `?` -- drugi egzemplarz modułu dałby drugie kliknięcie.
+- [x] `tools/drift-probe-capture.mjs`, `tools/drift-probe-capture.d.mts` -- dodaj przejście bramy, pole `gate`, limit `gate`, wyniki z tabeli AD-23 i nową regułę `shownPath` według „Bieg” -- REQ-01 do REQ-03, REQ-06 do REQ-10, REQ-13, REQ-17.
+- [x] `tools/drift-probe-capture.mjs` (`devicesFacts`) -- uznaj wiersz za bieżący także wtedy, gdy cała wartość `data-uia` pasuje do `device-list+<model>+current-device-badge+ANNOUNCE`; `<model>` to co najmniej jeden dowolny znak, także spacja -- `uiaWords` dzieli wartość na spacjach, więc dziś jej nie widzi (REQ-11). Config i `occupiesScreen` bez zmian (REQ-12).
+- [x] `tools/drift-probe-capture.test.mjs` -- dodaj testy wierszy macierzy o biegu, urządzeniach i prywatności; zmień istniejące testy według „Zmienione testy” -- pełne pokrycie tabeli AD-23.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- dopisz po jednej linii `Update 2026-12-<dd> (auto), backlog-65, ran on <maszyna>: …` do DW-567 i DW-544, z dowodem (nazwy testów) i odnośnikiem do backlog-65; `status: open` zostaje -- REQ-15. Treść: Notes ticketu, podział DW.
 - [ ] Ten plan -- zapisz w Implementation Notes czerwień nowych testów na starej logice, próbę mutacji i polecenia z kodami wyjścia -- dowód zastępuje żywy bieg.
 
 **Acceptance Criteria:**
@@ -144,6 +144,25 @@ Tylko do odczytu:
 - REQ-15: `git diff` pliku `deferred-work.md` shall pokazywać tylko dwie dodane linie.
 
 ## Implementation Notes
+
+Etap dev (`bmad-build-auto`, 2026-12-27), ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`. Implementacja w tej sesji, bez podagenta implementacji. Baza `07049828` jest przodkiem HEAD.
+
+Pliki: `tools/cdp.mjs` i `tools/cdp.d.mts` (`PROFILE_GATE`, `clickFirstProfile()`), `tools/drift-probe-capture.mjs` i `.d.mts` (przejście bramy, pole `gate`, `LIMITS_MS.gate`, `shownPath`, znacznik w `devicesFacts`), `tools/cdp.test.mjs`, `tools/drift-probe-capture.test.mjs`, `web/page/edge/cdp-profile-click.edge.test.ts` (nowy), `deferred-work.md`. `profiles.html`, config sondy, `probe.ps1`, `measure.ps1` i `src/` bez zmian.
+
+Decyzje (2026-12-27 (auto), Dev):
+
+- `send` dzieli z metodą prywatne `#post` (ramka, limit czasu, `pending`); `#check` się nie zmienił.
+- Warunek kliknięcia (tryb, bramka trybu, naruszenie, gniazdo) metoda sprawdza przed każdym poleceniem, a nie tylko na początku.
+- Po odrzuceniu metody narzędzie najpierw sprawdza naruszenie; dopiero potem bierze słowo metody.
+- Dobry stan po kliknięciu porównuje HTML i `documentURL` dwóch kolejnych odczytów.
+- Linia DW-544 mówi też, że po kliknięciu `/browse` bez dwóch równych odczytów to `other-page` (z przeglądu).
+- REQ-15 („tylko dwie dodane linie”) dotyczy linii `Update`. Wpisy `DW-NEW-backlog-65-1` i `-2` doszły z przeglądu według reguły DW briefu.
+
+Niespodzianki:
+
+- Przypadek L3 był najpierw czerwony (`point 5`, log `backlog-65-dev-test-1.log`). Przyczyna to nie skala: bundle strony, który wstrzykuje harness, trzyma `pointer-events: none` na całej stronie (`web/page/runtime/idle-cursor.ts`), więc w punkcie leży `<html>` (diagnostyka w `backlog-65-dev-test-4.log`, w obu skalach, plik testu usunięty, niecommitowany). Sonda i pomiar nie wstrzykują bundle. Decyzja (2026-12-28 (auto), Dev): przypadek zdejmuje arkusze bundle (`document.adoptedStyleSheets = []`) i przed kliknięciem sprawdza, że w środku pierwszego kafelka leży ten kafelek. Harness i metoda bez zmian.
+- Pliki kodu mają w kopii roboczej CRLF (`core.autocrlf=true`), a nowy plik L3 i `deferred-work.md` mają LF. W indeksie wszystkie mają LF.
+- Mutex bramki trzymały przez długi czas pełne bramki innych ticketów, więc przegląd (tylko lektura) poszedł przed pierwszym biegiem testów.
 
 ## Plan Change Log
 
