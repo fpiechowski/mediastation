@@ -6,13 +6,14 @@ namespace MediaStation.Core.Tests;
 
 /// <summary>
 /// Ticket 11.10 (AD-13) and ticket 2.9 (AD-20): the shape of <c>.github/workflows/release.yml</c>, the workflow that publishes a
-/// GitHub Release on a tag. The gate on every push and pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
+/// GitHub Release on a tag. The gate on a push of master or release/* and on a pull request is <c>ci.yml</c>, not this file; <c>release.yml</c> calls the same
 /// gate (<c>tools/run-gates.ps1</c>) and has no list of tests of its own. The workflow cannot run in a test (a tag publishes a GitHub
 /// Release), so these tests parse it and keep the parts that the Updater and the release rely on: the trigger, the steps and their
 /// order, and the publish step (ticket 5.1, AD-33: it only calls <c>tools/publish-release.ps1</c>, which
 /// <see cref="PublishReleaseScriptTests"/> runs). <c>actionlint</c> checks the syntax; this class checks the intent. The rules of the gate
 /// step, of the order and of the publish step are functions on the workflow text that return a list of problems: the same function checks the real file (zero problems)
-/// and a broken copy in memory (at least one problem), so a rule that checks nothing fails the matrix tests.
+/// and a broken copy in memory (at least one problem), so a rule that checks nothing fails the matrix tests. Ticket 5.2 (AD-33): the gate is skipped only when the step
+/// right before it found a green run of <c>ci.yml</c>; <see cref="FindGreenCiRunScriptTests"/> runs that step and its script.
 /// </summary>
 public class ReleaseWorkflowTests
 {
@@ -22,7 +23,25 @@ public class ReleaseWorkflowTests
 
     // The step of the gate as it stands in release.yml: the anchor of the broken copies.
     private const string GateStep =
-        "      - name: Run the gate\n        run: |\n          ./tools/run-gates.ps1 -Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n";
+        "      - name: Run the gate\n        if: steps.ci.outputs.run == ''\n        run: |\n          ./tools/run-gates.ps1 -Ref release\n          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }\n\n";
+
+    // Ticket 5.2 (AD-33): the condition of the gate step. It runs when the step `ci` gave no output, so every doubt runs the gate.
+    private const string GateCondition = "steps.ci.outputs.run == ''";
+
+    // Ticket 5.2: the step that looks for a green run of ci.yml, as it stands in release.yml (with the comment above it): the anchor of the broken copies.
+    private static readonly string CiStep = string.Join(
+        "\n",
+        "      # The minutes of a private repository are limited (AD-33): a green gate of ci.yml for this commit is enough. In every other",
+        "      # case, also an error of the request, the script writes no output and the gate runs.",
+        "      - name: Look for a green gate of this commit",
+        "        id: ci",
+        "        env:",
+        "          GH_TOKEN: ${{ github.token }}",
+        "        run: |",
+        "          ./tools/find-green-ci-run.ps1",
+        "          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }",
+        "",
+        "");
 
     // Ticket 5.1 (AD-33): the call of the publish step, as it stands in release.yml.
     private const string PublishCall = "./tools/publish-release.ps1 -Version $env:VERSION -CodeRepo $env:GITHUB_REPOSITORY -AssetsDir artifacts";
@@ -49,7 +68,8 @@ public class ReleaseWorkflowTests
         ["Set up .NET"] = ["name", "uses", "with"],
         ["Set up Node"] = ["name", "uses", "with"],
         ["Show the Edge version"] = ["name", "run"],
-        ["Run the gate"] = ["name", "run"],
+        ["Look for a green gate of this commit"] = ["name", "id", "env", "run"],
+        ["Run the gate"] = ["name", "if", "run"],
         ["Upload the gate logs"] = ["name", "if", "uses", "with"],
         ["Package"] = ["name", "env", "run"],
         ["Check the package"] = ["name", "env", "run"],
@@ -102,7 +122,11 @@ public class ReleaseWorkflowTests
     // No step of release.yml has a list of tests of its own (AD-20): the gate is the only one, and it holds the Desktop filter.
     private static readonly string[] OwnTestText = ["dotnet test", "npm", "MediaStation.Core.Tests", "MediaStation.App.Tests"];
 
+    // The keys of a step that may have no condition: the Edge version step and the tag branch check.
     private static readonly string[] AllowedGateStepKeys = ["name", "run"];
+
+    // The keys of the gate step. Its one condition is GateCondition (the rule GreenRun).
+    private static readonly string[] AllowedConditionalGateKeys = ["name", "if", "run"];
 
     private static readonly Dictionary<string, Func<string, string, List<string>>> Rules = new(StringComparer.Ordinal)
     {
@@ -110,6 +134,7 @@ public class ReleaseWorkflowTests
         ["Artifact"] = (workflow, _) => CiWorkflowTests.ArtifactProblems(workflow, "release"),
         ["Edge"] = (workflow, _) => EdgeProblems(workflow, CiWorkflowText()),
         ["Gate"] = GateProblems,
+        ["GreenRun"] = (workflow, _) => GreenRunProblems(workflow),
         ["Order"] = (workflow, _) => OrderProblems(workflow),
         ["Origin"] = (workflow, _) => OriginProblems(workflow),
         ["Publish"] = (workflow, _) => PublishProblems(workflow),
@@ -140,13 +165,7 @@ public class ReleaseWorkflowTests
     }
 
     [Fact]
-    public void Only_the_contents_permission_is_granted_and_it_is_write()
-    {
-        var permissions = Assert.IsType<YamlMappingNode>(Get(LoadWorkflow(), "permissions"));
-
-        Assert.Equal(["contents"], Keys(permissions));
-        Assert.Equal("write", Scalar(Get(permissions, "contents")));
-    }
+    public void The_gate_is_skipped_only_when_the_step_before_it_found_a_green_run_of_ci_yml() => AssertClean("GreenRun");
 
     [Fact]
     public void Only_the_four_first_party_actions_are_used()
@@ -187,7 +206,7 @@ public class ReleaseWorkflowTests
     public void The_rule_set_is_the_one_that_the_matrix_uses()
     {
         // A rule that is not in Rules is not checked by the facts above; keep the names in one place.
-        Assert.Equal(["Artifact", "Edge", "Gate", "Order", "Origin", "Publish"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
+        Assert.Equal(["Artifact", "Edge", "Gate", "GreenRun", "Order", "Origin", "Publish"], Rules.Keys.OrderBy(k => k, StringComparer.Ordinal).ToArray());
     }
 
     [Theory]
@@ -248,6 +267,18 @@ public class ReleaseWorkflowTests
     [InlineData("artifact-after-package")]
     [InlineData("artifact-retention-30")]
     [InlineData("artifact-continue-on-error")]
+    [InlineData("gate-no-if")]
+    [InlineData("gate-if-false")]
+    [InlineData("gate-if-inverted")]
+    [InlineData("ci-missing")]
+    [InlineData("ci-after-gate")]
+    [InlineData("ci-extra-key")]
+    [InlineData("ci-extra-line")]
+    [InlineData("ci-other-token")]
+    [InlineData("no-actions-read")]
+    [InlineData("actions-write")]
+    [InlineData("concurrency")]
+    [InlineData("job-concurrency")]
     public void A_broken_copy_of_release_yml_is_reported_by_the_rule_for_it(string row)
     {
         var workflow = WorkflowText();
@@ -635,6 +666,18 @@ public class ReleaseWorkflowTests
         "artifact-after-package" => (MoveArtifactStep(workflow, "      - name: Check the package\n"), script),
         "artifact-retention-30" => (Replace(workflow, "retention-days: 7", "retention-days: 30"), script),
         "artifact-continue-on-error" => (Replace(workflow, "        if: failure() || cancelled()\n", "        if: failure() || cancelled()\n        continue-on-error: true\n"), script),
+        "gate-no-if" => (Replace(workflow, "        if: steps.ci.outputs.run == ''\n", string.Empty), script),
+        "gate-if-false" => (Replace(workflow, "        if: steps.ci.outputs.run == ''\n", "        if: false\n"), script),
+        "gate-if-inverted" => (Replace(workflow, "steps.ci.outputs.run == ''", "steps.ci.outputs.run != ''"), script),
+        "ci-missing" => (Replace(workflow, CiStep, string.Empty), script),
+        "ci-after-gate" => (Replace(Replace(workflow, CiStep, string.Empty), "      - name: Package\n", CiStep + "      - name: Package\n"), script),
+        "ci-extra-key" => (Replace(workflow, "        id: ci\n", "        id: ci\n        continue-on-error: true\n"), script),
+        "ci-extra-line" => (Replace(workflow, "          ./tools/find-green-ci-run.ps1\n", "          ./tools/find-green-ci-run.ps1\n          'run=1' >> $env:GITHUB_OUTPUT\n"), script),
+        "ci-other-token" => (Replace(workflow, CiStep, CiStep.Replace("${{ github.token }}", "${{ secrets.RELEASES_TOKEN }}", StringComparison.Ordinal)), script),
+        "no-actions-read" => (Replace(workflow, "  actions: read\n", string.Empty), script),
+        "actions-write" => (Replace(workflow, "  actions: read\n", "  actions: write\n"), script),
+        "concurrency" => (Replace(workflow, "\njobs:\n", "\nconcurrency:\n  group: release\n  cancel-in-progress: true\n\njobs:\n"), script),
+        "job-concurrency" => (Replace(workflow, "    runs-on: windows-latest\n", "    runs-on: windows-latest\n    concurrency: release\n"), script),
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -701,6 +744,18 @@ public class ReleaseWorkflowTests
         "artifact-after-package" => [("Artifact", "right after the gate"), ("Order", "the upload of the gate logs must come right after the gate")],
         "artifact-retention-30" => [("Artifact", "retention-days")],
         "artifact-continue-on-error" => [("Artifact", "the keys")],
+        "gate-no-if" => [("GreenRun", "the gate step must have `if:")],
+        "gate-if-false" => [("GreenRun", "the gate step must have `if:")],
+        "gate-if-inverted" => [("GreenRun", "the gate step must have `if:")],
+        "ci-missing" => [("GreenRun", "exactly one step must have the id `ci`")],
+        "ci-after-gate" => [("GreenRun", "right before the gate")],
+        "ci-extra-key" => [("GreenRun", "the step `ci` has the keys"), ("Order", "continue-on-error")],
+        "ci-extra-line" => [("GreenRun", "the run of the step `ci`")],
+        "ci-other-token" => [("GreenRun", "the env of the step `ci`"), ("Publish", "only the env of the publish step")],
+        "no-actions-read" => [("GreenRun", "`actions: read`")],
+        "actions-write" => [("GreenRun", "`actions: read`")],
+        "concurrency" => [("Order", "the workflow has the key 'concurrency'")],
+        "job-concurrency" => [("Order", "the job has the key 'concurrency'")],
         _ => throw new ArgumentOutOfRangeException(nameof(row), row, "unknown row"),
     };
 
@@ -748,10 +803,10 @@ public class ReleaseWorkflowTests
                 problems.Add($"the gate step needs the exit-code line `{ExitCodeLine}` right after the call, and nothing else");
             }
 
-            // A key such as `if` or `continue-on-error` could skip the gate or let it fail unseen.
-            foreach (var key in Keys(gate).Where(k => !AllowedGateStepKeys.Contains(k)))
+            // A key such as `continue-on-error` could let the gate fail unseen. The one condition is checked by the rule GreenRun.
+            foreach (var key in Keys(gate).Where(k => !AllowedConditionalGateKeys.Contains(k)))
             {
-                problems.Add($"the gate step has the key '{key}'; it may have only {string.Join(" and ", AllowedGateStepKeys)}");
+                problems.Add($"the gate step has the key '{key}'; it may have only {string.Join(", ", AllowedConditionalGateKeys)}");
             }
         }
 
@@ -760,6 +815,62 @@ public class ReleaseWorkflowTests
         if (!Regex.IsMatch(gateScriptText, "Name = 'dotnet-test';[^\n]*test MediaStation\\.slnx --filter \"Category!=Desktop\""))
         {
             problems.Add("tools/run-gates.ps1 has no dotnet-test step with --filter \"Category!=Desktop\": the Desktop tests must stay out of the gate");
+        }
+
+        return problems;
+    }
+
+    // Ticket 5.2 (AD-33): the gate is skipped only for a green run of ci.yml that the step `ci` found. The step has no condition of its own and stands right
+    // before the gate, so nothing can set its output later; `actions: read` lets it list the runs, and no other permission is added.
+    private static List<string> GreenRunProblems(string workflowText)
+    {
+        var problems = new List<string>();
+        var steps = StepsOf(workflowText);
+
+        var permissions = (Child(Parse(workflowText), "permissions") as YamlMappingNode)?.Children
+            .Select(pair => $"{ScalarOf(pair.Key)}: {ScalarOf(pair.Value)}")
+            .Order(StringComparer.Ordinal)
+            .ToArray() ?? [];
+        if (!permissions.SequenceEqual(["actions: read", "contents: write"]))
+        {
+            problems.Add($"the permissions must be exactly `actions: read` and `contents: write`, found [{string.Join(", ", permissions)}]");
+        }
+
+        var gates = steps.Where(step => RunOf(step).Contains("run-gates.ps1", StringComparison.Ordinal)).ToArray();
+        if (gates.Length != 1 || ScalarOf(Child(gates[0], "if")) != GateCondition)
+        {
+            problems.Add($"the gate step must have `if: {GateCondition}` and no other condition: the gate is skipped only for a green run");
+        }
+
+        var lookups = steps.Where(step => ScalarOf(Child(step, "id")) == "ci").ToArray();
+        if (lookups.Length != 1)
+        {
+            problems.Add($"exactly one step must have the id `ci` (the search for a green run of ci.yml), found {lookups.Length}");
+            return problems;
+        }
+
+        var lookup = lookups[0];
+        var keys = Keys(lookup).Order(StringComparer.Ordinal).ToArray();
+        if (!keys.SequenceEqual(["env", "id", "name", "run"]))
+        {
+            problems.Add($"the step `ci` has the keys [{string.Join(", ", keys)}], expected exactly name, id, env and run");
+        }
+
+        var env = (Child(lookup, "env") as YamlMappingNode)?.Children.Select(pair => $"{ScalarOf(pair.Key)}: {ScalarOf(pair.Value)}").ToArray() ?? [];
+        if (!env.SequenceEqual(["GH_TOKEN: ${{ github.token }}"]))
+        {
+            problems.Add("the env of the step `ci` must be exactly `GH_TOKEN: ${{ github.token }}`");
+        }
+
+        var lines = RunOf(lookup).Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0);
+        if (!lines.SequenceEqual(["./tools/find-green-ci-run.ps1", ExitCodeLine]))
+        {
+            problems.Add($"the run of the step `ci` must be exactly `./tools/find-green-ci-run.ps1` and `{ExitCodeLine}`");
+        }
+
+        if (gates.Length != 1 || Array.IndexOf(steps, lookup) != Array.IndexOf(steps, gates[0]) - 1)
+        {
+            problems.Add("the step `ci` must be the step right before the gate");
         }
 
         return problems;
