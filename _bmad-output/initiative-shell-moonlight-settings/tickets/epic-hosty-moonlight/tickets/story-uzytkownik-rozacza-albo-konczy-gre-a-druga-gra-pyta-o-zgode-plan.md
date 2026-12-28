@@ -27,6 +27,13 @@ deferred:
     location: >-
       src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs (OnEndGame)
     severity: medium
+  - summary: >-
+      DW-NEW-3.7-2: odmowa prośby o grę nie ma tekstu na ekranie komputera.
+    evidence: |-
+      `unknownGame` i `busy` nic nie pokazują; UX nie ma tekstu dla tych odmów.
+    location: >-
+      web/shell/src/focus.ts (applyGameResult)
+    severity: low
 ---
 
 <intent-contract>
