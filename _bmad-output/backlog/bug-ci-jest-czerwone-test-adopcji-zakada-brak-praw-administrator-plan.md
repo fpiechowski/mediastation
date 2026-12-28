@@ -340,3 +340,45 @@ Status: built
 - Limit 5 s nie jest zmierzony.
 
 **Etap planu** (2026-12-27, baza `87577744e3faf5cef1571af6e6de54d47896f33c`): `npm run contracts` i `npm run build:page` biegły o 21:43 w czasie bramki 2.13, wbrew briefowi.
+
+## Independent review
+
+Etap przeglądu, 2026-12-28, ALDER (`B760 Pro RS/D4`). Skill `bmad-review`, diff `master...263e2869`, baza `87577744`. Soczewki: `adversarial` (A), `edge-case-hunter` (E), `verification-gap` (V). Soczewki redakcyjne nie biegły, bo treść to kod. Poprawki są w `tools/probe-tiles.ps1` i w tekście DW-NEW-backlog-66-1.
+
+**Wynik:** 29 znalezisk: 14 `patch`, 0 `defer`, 15 `reject`.
+
+**Poprawione:**
+- `[medium]` A2: dziecko, które pokazał dopiero odczyt po limicie, nie dostawało zatrzymania. Zatrzymanie jest teraz przed sprawdzeniem limitu. Skutek: linia `PROBLEM` może nazwać dziecko, które właśnie się skończyło, bo po nim nie ma już odczytu.
+- `[medium]` A4, E1, E11: `STEP cleanup` mógł być `PASS` obok linii `PROBLEM`. Pętla po profilu nie widzi dzieci helpera i aplikacji ze Sklepu, więc powód odrzucenia BH-4 był błędny. Flaga `$script:TreeLeft` daje teraz `FAIL` tego kroku.
+- `[low]` A5, E6, V1: nowy przypadek uruchamia gałąź `it did not end`. Ryzyko z `## Auto Run Result` jest zamknięte.
+- `[low]` A6, E5: `it did not end` zastępowało listę dzieci. Linia podaje teraz wszystkie powody.
+- `[low]` A9: przypadek Ctrl+C wymaga braku linii `PROBLEM`. Dwa inne przypadki sprzątania łapią ją przez `STEP cleanup`.
+- `[low]` V2: nowy przypadek z limitem 0 dla dwóch pierwszych odczytów.
+- `[low]` V3: nowy przypadek z pid dziecka, który ma potem obcy proces.
+- `[low]` A13, E13: DW-NEW-backlog-66-1 nazywał przyczynę czerwonej bramki udowodnioną. Tekst mówi teraz, że to wniosek z reprodukcji.
+
+**Odrzucone:**
+- A1 (pełny odczyt po śmierci korzenia bez żywego dziecka): nie ma dowodu, że taki odczyt istnieje; drugi czysty odczyt wydłuża każde zatrzymanie.
+- A3, E2, E12 (nieudany pierwszy odczyt, pośrednik kończy się sam, wnuk żyje): wymaga trzech zdarzeń naraz. Granica zostaje: brak linii `PROBLEM` nie jest dowodem dla takiego wnuka.
+- A7 (nieudany ostatni odczyt nie podaje znanych pid): te procesy dostały już zatrzymanie, a linia `PROBLEM` jest.
+- A8, E3, E4 (ponownie użyty pid martwego pośrednika): wymaga użycia tego samego pid w ciągu jednej pętli.
+- E7 (zawieszone zapytanie WMI): żaden odczyt skryptu nie ma limitu, także przed zmianą.
+- E8 (pętla po profilu przekracza `GoneLimitMs`): tylko gdy odczyt listy nie działa; skutkiem jest dłuższe sprzątanie.
+- A10, E10 (odczyt `errors` bez `settle()`): przypadek z oknem w `website.edge.test.ts` woła `settle()` przed odczytem.
+- A11 (limit `settle` poniżej 5 s): test i tak jest czerwony, a komentarz podaje tę granicę.
+- A12 (zamknięcie obu kanałów): każde odrzucenie `waitTargetClosed` idzie tym samym `catch`, który sprawdza przypadek żywego okna.
+- E9 (kanał żywego okna pada, a okno znika w ciągu 5 s): zbieg dwóch zdarzeń; krótszy odstęp psuje BUG-02 na obciążonym runnerze.
+
+**Weryfikacja (po poprawkach, logi w `%TEMP%\mediastation-briefs\`):**
+
+| Komenda | Kod | Wynik | Log |
+|---|---|---|---|
+| `powershell ... -File tools/probe-tiles.ps1 -SelfTest` (mutex) | 0 | `SELFTEST PASS (81 cases)` | `backlog-66-review-selftest-5.1.log` |
+| `pwsh ... -File tools/probe-tiles.ps1 -SelfTest` (mutex) | 0 | `SELFTEST PASS (81 cases)` | `backlog-66-review-selftest-7.log` |
+| self-test 5.1 na kopii ze `Stop-ProbeTree` z `263e2869` (mutex) | 1 | 2 z 81 czerwone (oczekiwane): `cleanup-fails-when-a-child-can-still-run`, `stop-ends-a-child-that-only-the-last-read-shows` | `backlog-66-review-selftest-red-5.1.log` |
+| `powershell ... -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | `backlog-66-review-gates-5.1.log` |
+| `pwsh ... -File tools/run-gates.ps1 -SelfTest` | 0 | `SELFTEST PASS (55 cases)` | `backlog-66-review-gates-7.log` |
+
+Trzy pozostałe nowe przypadki są zielone także na kodzie z `263e2869`: opisują zachowanie, które już było. Testy .NET i web nie biegły: ten etap nie zmienia ich kodu. `tools/run-gates.ps1 -Ref`: gate not run: lead queues it. Punkty żywe: `not-applicable` (`live checks off`).
+
+**Nadal nieudowodnione:** proces, który został w bramce o 03:19 (log go nie podaje), oraz `Elevated = True` przed zielonym biegiem CI.
