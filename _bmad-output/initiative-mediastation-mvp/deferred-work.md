@@ -7127,7 +7127,7 @@ reason: regresja tylko w 5.1 nie da czerwieni w bramce. Naprawa: uruchomić te c
 owner: backlog
 status: open
 
-### DW-NEW-3.6-1: test zamiany okien Moonlight przekracza limit 30 s w pełnej bramce
+### DW-668: test zamiany okien Moonlight przekracza limit 30 s w pełnej bramce
 origin: pierwsza bramka merge 3.6, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/MoonlightAppModeLoopTests.cs` (`A_swap_of_the_qt_and_sdl_windows_leaves_the_tile_in_foreground_and_the_shell_hidden`)
 source_spec: `DW-466`
