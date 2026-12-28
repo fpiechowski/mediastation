@@ -193,6 +193,16 @@ Etap dev na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28.
 - Linia o nieudanym zamknięciu (`appCloseFailed`) nazywa tytuł ostatniej sesji, a bez niego „Moonlight” (auto).
 - Testy: `CommandRouterTests` i `MoonlightPrivacyTests` bez zmian. `CommandRouter` nie ma nowej komendy, a tytuł w logu i w `ToString()` sprawdza `OrchestratorGameSessionTests`. Test „koniec sesji z `unknown` nie wysyła `quit`” stoi w hoście (`MoonlightHostTests`), bo Core nie ma komendy `quit` (auto).
 
+- Nazwa pliku: czysta funkcja paska stoi w `web/shell/src/sessionBarRules.ts`, a nie w `sessionBar.ts` z zadania. `sessionBar.ts` i komponent `SessionBar.tsx` różnią się tylko wielkością liter, więc na Windows import komponentu brał plik z funkcją (auto).
+- Po ostatnim przebiegu dev scalił `master` z 6.2 (`2760d7ff`) i z 2.12 (`6db4dfb3`).
+
+Czerwone testy z pierwszych przebiegów (logi w `%TEMP%\mediastation-briefs\`, wszystkie naprawione):
+
+- `3.6-dev-test-1.log` (tylko `MediaStation.Core.Tests`, filtr), klasa `OrchestratorGameSessionTests` — błędy stanowiska testowego: `Without_computers_the_tile_of_the_whole_application_works_as_before`, `Only_a_certain_answer_of_a_question_after_the_window_changes_the_marker`, `An_ended_game_starts_again_after_its_client_ends` (`NoneOwn`, `None`), `Another_game_after_an_ended_one_keeps_the_client`, `An_answer_to_a_question_from_before_the_trigger_does_not_count`, `A_request_that_makes_no_sense_gives_one_answer_and_a_new_read`, `A_game_that_MediaStation_disconnected_shows_while_the_computer_cannot_say`, `A_client_that_disconnected_leaves_its_game_as_the_own_game`, `After_a_lost_connection_no_other_game_is_named`, `An_ended_game_that_the_computer_gives_again_comes_back_to_its_window`, `After_a_failed_start_another_game_of_the_computer_is_named`.
+- `3.6-dev-test-2.log` (`dotnet test`), 9 testów w `tests/MediaStation.Core.Tests/`: `ShellSnapshotContractTests` (`Envelope_wraps_snapshot`, `Shell_osk_true_serializes_as_a_boolean_after_the_focus_request_and_round_trips`, `Placeholder_screen_serializes_apps_and_focus_request`), `MoonlightHomeRegressionTests.The_home_screen_of_a_home_without_computers_is_the_same_as_before` — nowe pole `focusRequest.gameId`; `CoreMessageContractTests` (`Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`, `Export_schemas_covers_shell_snapshot_registered_records_and_config_files_only`) — nowe komunikaty; `OrchestratorGameSessionTests` (`An_answer_to_a_question_from_before_the_trigger_does_not_count`, `A_client_closed_during_the_evaluation_for_another_computer_leaves_the_own_game`) i `MoonlightHostTests.A_session_stop_closes_the_stream_window_without_quit` — błędy ustawienia testu.
+- `3.6-dev-test-3.log` (`npm test`), 28 testów w `web/shell/src/`: `App.test.tsx` (6), `ComputerScreen.test.tsx` (21), `moonlightSection.test.tsx` (1) — wszystkie od kolizji nazw `SessionBar`.
+- `3.6-dev-test-4.log` (`npm run test:edge`) — przebieg przerwany: `build:shell` był czerwony, więc brakowało `web/shell/dist`.
+
 ## Plan Change Log
 
 ## Review Triage Log
@@ -376,7 +386,46 @@ Każdy przebieg testów trzyma mutex `Local\MediaStation.Gate`, jak mówi brief 
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu na ALDER, 2026-12-28. Bramka gotowości przeszła. Kod się nie zmienił, testy nie biegły.
-- Zależność etapu dev: kod biletu 3.8 (zadanie 1). W chwili planu nie ma go w `master` ani na gałęzi biletu.
+Etap dev na **ALDER**, 2026-12-28. Etap planu (ta sama maszyna) przeszedł bramkę gotowości.
+
+**Zmiana.** Core ma jeden wpis sesji `moonlight-session`: regułę „Przed startem”, koniec sesji z czystą funkcją wyniku, znacznik `gameEnded`, własną grę i ukrycie komputera z sesją. Shell wysyła `launchGame`, obsługuje `gameResult` i `focusRequest` z grą i pokazuje pasek sesji nad siatką. MoonlightHost zamyka klienta sesji bez `quit` i zgłasza brak okna strumienia po 3 s.
+
+**Pliki.**
+
+- `src/MediaStation.Core/Contracts/GameMessages.cs` (nowy) i pozostałe kontrakty — nowe komunikaty i pola z jawnym `null`.
+- `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs` (nowy) — tabele „Przed startem” i wyniku końca.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` (nowy) i pozostałe partiale — sesja gry.
+- `src/MediaStation.Core/Config/`, `src/MediaStation.Core/Strings/` — wpis sesji i teksty `pl`/`en`.
+- `src/MediaStation.App/` — host Moonlight, katalog (termin 1,8 s), mosty Shella i ślad `moonlightSession` w logu.
+- `web/shell/src/` — `sessionBarRules.ts`, `SessionBar.tsx`, ekran komputera, fokus, kafelek i okno ukrycia.
+- `web/page/edge/shell-session-bar.edge.test.ts` (nowy), `shell-computers.edge.test.ts` — L3 w `pl` i `en` przy trzech skalach.
+- `tests/MediaStation.Core.Tests/` i testy `web/` — testy sesji, kontraktów, hosta, pętli i Shella.
+- Architektura: znaczniki `[zbudowane, ticket 3.6, 2026-12-28 (auto)]`.
+
+**Przegląd** (thorough, 4 soczewki, 59 uwag; wiersze w `## Review Triage Log`):
+
+- Poprawione uwagi: 45 (18 `medium`, 27 `low`). Odrzucone: 14 (7 `low`, 7 `false`). Wpisy `medium` po grupowaniu: drugie OK przed odpowiedzią, pasek w czasie oceny końca, koniec nad `Stopping` z czekającym startem, okno na pierwszym planie w czasie oceny, `focusRequest` po Back, luki testów `medium`.
+- Odłożone: nic.
+- Odrzucone `low`: BH2 i E6 (ukryty komputer a czekająca gra — poprawka wymaga nowej straży), BH3 (Back nie anuluje startu — plan i AD-30), BH4 (cichy konflikt — dialog robi 3.7), BH9 (wiersz tabeli dla 3.7), BH10 (tekst okna po `gameEnded` — rzadki przypadek), I9 (OKR i INV tylko pośrednio — sprawdzenia na żywo wyłączone).
+- Odrzucone `false`: BH12, I10, I11, I12, I13, I14, I16 (powody w logu przeglądu).
+
+**Dalszy przegląd:** `followup_review_recommended: true` (poprawione wpisy: kilka `medium`). Ryzyko niesprawdzone: kolejność zdarzeń między końcem starej sesji a nowym startem — poprawki z przeglądu w `Orchestrator.MoonlightSession.cs` mają testy, ale nikt ich nie czytał drugi raz.
+
+**Sprawdzenia** (pod mutexem `Local\MediaStation.Gate`):
+
+- `dotnet test --filter "Category!=Desktop"` — kod 0, 8723 z 8723 (`3.6-dev-test-5.log`).
+- `npm run contracts`, `npm run typecheck`, `npm run build:shell` — kod 0. `npm ci` niepotrzebne (lockfile bez zmian).
+- `npm test` — kod 0, 3006 z 3006 (`3.6-dev-test-6.log`).
+- `npm run test:edge` — EDGE_RESULT
+- `git diff --name-only 2567fdae HEAD -- apps.json input.json settings.json` — pusto.
+- Macierz I/O: każdy wiersz ma test w `OrchestratorGameSessionTests` albo `MoonlightSessionRulesTests`.
+- Live: `not-applicable` (live checks off).
+- Czerwone testy z wcześniejszych przebiegów: lista w `## Implementation Notes`.
+
+**Ryzyka, które zostają:**
+
+- Prawdziwy klient Moonlight (okno, czas 3 s, kody wyjścia) sprawdza dopiero odbiór na UM760.
+- Do 3.12 okno całej aplikacji Moonlight i sesja mogą żyć naraz (bez skutku w produkcji przed 3.10).
+- Zrzuty L3 pochodzą z Edge bez okna.
