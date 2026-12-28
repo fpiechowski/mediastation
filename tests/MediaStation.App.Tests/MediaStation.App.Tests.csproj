@@ -164,6 +164,7 @@
     <Compile Include="..\..\src\MediaStation.App\Setup\InstallProcesses.cs" Link="App\Setup\InstallProcesses.cs" />
     <Compile Include="..\..\src\MediaStation.App\Setup\LaunchMode.cs" Link="App\Setup\LaunchMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Setup\RegisterMode.cs" Link="App\Setup\RegisterMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\SetupMode.cs" Link="App\Setup\SetupMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownListener.cs" Link="App\Setup\ShutdownListener.cs" />
     <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownMode.cs" Link="App\Setup\ShutdownMode.cs" />
     <Compile Include="..\..\src\MediaStation.App\Setup\StartMenuShortcut.cs" Link="App\Setup\StartMenuShortcut.cs" />

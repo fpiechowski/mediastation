@@ -11,7 +11,7 @@ namespace MediaStation.App.Setup;
 /// <summary>
 /// <c>--shutdown</c> (AD-32): closes the processes of one install folder. It sets the shutdown event, waits 15 s, ends the supervisors that are left
 /// and then the other processes. A version older than the event has none, so its processes are ended at once, in the same order. No process
-/// outside the install folder is touched.
+/// outside the install folder is killed. The event is one per Windows session (AD-32), so an app of another folder that waits for it also ends.
 /// </summary>
 internal static class ShutdownMode
 {

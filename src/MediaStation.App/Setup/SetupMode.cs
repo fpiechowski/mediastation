@@ -38,7 +38,7 @@ internal static class SetupMode
             return mode switch
             {
                 CliMode.Register register => (int)RegisterMode.Run(register, exeDirectory, informationalVersion, Account()),
-                CliMode.Shutdown => (int)Shutdown(exeDirectory, resolveDataRoot),
+                CliMode.Shutdown => (int)Shutdown(exeDirectory, resolveDataRoot, InstallProcesses.Create(), InstallDefaults.ShutdownEventName),
                 CliMode.Launch => LaunchMode.Run(resolveDataRoot(), ScheduledTaskAction.CreateService, LogIn, Console.Error),
                 _ => (int)ExitCode.InvalidArguments,
             };
@@ -75,7 +75,11 @@ internal static class SetupMode
         LogIn,
         Console.Error);
 
-    private static ExitCode Shutdown(string exeDirectory, Func<DataRootResolution> resolveDataRoot)
+    /// <summary>
+    /// <c>--shutdown</c> for the folder of the exe. A test gives its own processes and its own event, so that it never reaches the running app.
+    /// </summary>
+    internal static ExitCode Shutdown(
+        string exeDirectory, Func<DataRootResolution> resolveDataRoot, IInstallProcesses processes, string eventName)
     {
         // The install folder holds the folder of this exe; the installer also calls this from a folder that is not yet a version.
         var installRoot = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(exeDirectory)))
@@ -98,7 +102,7 @@ internal static class SetupMode
 
         // The WPF thread has a synchronization context; the task must not need it, because the thread waits here.
         return ShutdownMode
-            .RunAsync(installRoot, InstallDefaults.ShutdownEventName, InstallProcesses.Create(), TimeProvider.System, log)
+            .RunAsync(installRoot, eventName, processes, TimeProvider.System, log)
             .GetAwaiter()
             .GetResult();
     }

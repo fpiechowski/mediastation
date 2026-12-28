@@ -131,7 +131,11 @@ try {
 }
 catch { Stop-Install "starting $exePath --register failed: $($_.Exception.Message)" }
 if ($process.ExitCode -eq 2) { Stop-Install "$exePath refused --register with exit code 2: the package is older than this script, or an argument is wrong" }
-if ($process.ExitCode -ne 0) { Stop-Install "$exePath --register failed with exit code $($process.ExitCode)" }
+if ($process.ExitCode -ne 0) {
+    # The program has no console: its log names the step that failed (registerFailed).
+    $logsOwner = if ($dataRootGiven) { $DataRoot.TrimEnd('\') } else { "$env:LOCALAPPDATA\MediaStation" }
+    Stop-Install "$exePath --register failed with exit code $($process.ExitCode); see registerFailed in the log files in $logsOwner\logs"
+}
 Write-Step "registered task '$TaskName': runs $exePath --supervise"
 
 exit 0

@@ -29,7 +29,7 @@ internal interface IInstallProcesses
 }
 
 /// <summary>
-/// The processes of this session. The name <c>MediaStation</c> only narrows the list: a process counts and is ended by the full path of its program
+/// The processes of the computer, also those of other Windows sessions. The name <c>MediaStation</c> only narrows the list: a process counts and is ended by the full path of its program
 /// (<see cref="OwnProcesses.IsOwn"/>), and the kill holds a handle and compares the creation time, so a pid that Windows gave to another process
 /// is never hit.
 /// </summary>

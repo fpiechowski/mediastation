@@ -5,6 +5,7 @@ using MediaStation.Core.Cli;
 using MediaStation.Core.Install;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Tests;
+using Microsoft.Win32;
 
 namespace MediaStation.App.Tests;
 
@@ -24,13 +25,13 @@ public sealed class RegisterModeTests : IDisposable
 
     public void Dispose() => _sandbox.Dispose();
 
-    private ExitCode Run(CliMode.Register options, string versionFolder, string version = "1.2.0+abc") => RegisterMode.Run(
+    private ExitCode Run(CliMode.Register options, string versionFolder, string version = "1.2.0+abc", RegistryKey? registry = null) => RegisterMode.Run(
         options,
         versionFolder + @"\",
         version,
         new RegisterPorts(
             _scheduler.Create,
-            _sandbox.Registry,
+            registry ?? _sandbox.Registry,
             _sandbox.Programs,
             _sandbox.LocalAppData,
             User,
@@ -162,13 +163,17 @@ public sealed class RegisterModeTests : IDisposable
     [Theory]
     [InlineData("dataFolders")]
     [InlineData("installFile")]
+    [InlineData("entry")]
     [InlineData("shortcut")]
     public void A_failed_step_before_the_task_leaves_the_task_and_names_the_step(string step)
     {
         var versionFolder = DefaultVersion();
         _scheduler.Task = TaskFor(versionFolder);
+        using var readOnly = _sandbox.Registry.OpenSubKey(string.Empty, writable: false)!;
         switch (step)
         {
+            case "entry":
+                break; // The registry root below refuses the write.
             case "dataFolders":
                 Directory.CreateDirectory(_sandbox.DefaultDataRoot);
                 File.WriteAllText(Path.Combine(_sandbox.DefaultDataRoot, "profiles"), "a file where a folder goes");
@@ -181,7 +186,7 @@ public sealed class RegisterModeTests : IDisposable
                 break;
         }
 
-        Assert.Equal(ExitCode.RegisterFailed, Run(new CliMode.Register(), versionFolder));
+        Assert.Equal(ExitCode.RegisterFailed, Run(new CliMode.Register(), versionFolder, registry: step == "entry" ? readOnly : null));
 
         Assert.Empty(_scheduler.Registrations);
         var entry = Assert.Single(_log.Entries);

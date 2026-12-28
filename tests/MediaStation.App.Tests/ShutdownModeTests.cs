@@ -202,6 +202,49 @@ public sealed class ShutdownModeTests : IDisposable
         Assert.True(process.WaitForExit(TimeSpan.FromSeconds(10)));
     }
 
+    // The risk of the ticket: the app starts Edge, Moonlight and programs of the user. A kill of the whole tree would end them.
+    [Fact]
+    public async Task A_killed_process_leaves_the_programs_that_it_started()
+    {
+        const int replies = 6;
+        var root = Path.Combine(_folder, "app");
+        var ping = Path.Combine(Environment.SystemDirectory, "PING.EXE");
+        var parent = Start(Path.Combine(root, "1.0.0"), "cmd.exe", $"/d /c {ping} -n {replies} 127.0.0.1");
+        // The first reply comes from the child, so it runs now.
+        string? line;
+        do
+        {
+            line = await parent.StandardOutput.ReadLineAsync(TestContext.Current.CancellationToken)
+                .AsTask().WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+            Assert.NotNull(line);
+        }
+        while (!line.Contains("TTL=", StringComparison.Ordinal));
+
+        var processes = OnTheStarted();
+        processes.Kill(root, Assert.Single(processes.Scan(root).Own));
+        Assert.True(parent.WaitForExit(TimeSpan.FromSeconds(10)));
+
+        // The child holds the output pipe: it writes every other reply only when it still runs.
+        var rest = await parent.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken)
+            .WaitAsync(TimeSpan.FromSeconds(30), TestContext.Current.CancellationToken);
+        Assert.Equal(replies - 1, rest.Split('\n').Count(reply => reply.Contains("TTL=", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void A_running_process_with_the_supervise_argument_is_a_supervisor()
+    {
+        var root = Path.Combine(_folder, "app");
+        // cmd.exe ignores these arguments and waits for its input.
+        var supervisor = Start(Path.Combine(root, "1.0.0"), "cmd.exe", "--supervise");
+        Start(Path.Combine(root, "1.1.0"), "cmd.exe", "--smoke netflix");
+        var processes = OnTheStarted();
+
+        var own = processes.Scan(root).Own;
+
+        Assert.Equal(2, own.Count);
+        Assert.Equal([supervisor.Id], processes.Supervisors(own));
+    }
+
     [Fact]
     public void A_live_process_that_gives_no_identity_is_unreadable()
     {
@@ -223,15 +266,16 @@ public sealed class ShutdownModeTests : IDisposable
 
     private InstallProcesses OnTheStarted() => new(new Win32ProcessIdentity(), () => [.. _started.Select(process => process.Id)]);
 
-    private Process Start(string folder)
+    private Process Start(string folder, string program = "PING.EXE", string arguments = "-n 60 127.0.0.1")
     {
         Directory.CreateDirectory(folder);
         var exe = Path.Combine(folder, "MediaStation.exe");
-        File.Copy(Path.Combine(Environment.SystemDirectory, "PING.EXE"), exe);
-        var process = Process.Start(new ProcessStartInfo(exe, "-n 60 127.0.0.1")
+        File.Copy(Path.Combine(Environment.SystemDirectory, program), exe);
+        var process = Process.Start(new ProcessStartInfo(exe, arguments)
         {
             CreateNoWindow = true,
             UseShellExecute = false,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
         })!;
         _started.Add(process);

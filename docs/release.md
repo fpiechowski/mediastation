@@ -329,8 +329,8 @@ runs. `tools/install.ps1` uses `--register`. The exe is a `WinExe`, so redirect 
 
 | Mode | What it does |
 |------|--------------|
-| `--register [--check] [--data-root <path>] [--task-name <name>] [--autostart on\|off]` | Makes or repairs the installation that holds the exe, in this order: the data folders, `install.json`, the "Apps" entry and the Start menu shortcut, the scheduled task. It writes the entry and the shortcut only for the default install folder together with the default task `MediaStation`. The task is the last step, so a failure before it leaves the task as it was. The data root must be a full path. Without `--autostart`, a start with Windows that is off stays off. `--check` writes nothing: it only says whether the task runs a newer version than this exe. |
-| `--shutdown` | Closes the MediaStation processes of the install folder of this exe. It sets a shutdown event, waits 15 s, and then ends the supervisor first and the other processes after it. It ends no process of another folder. |
+| `--register [--check] [--data-root <path>] [--task-name <name>] [--autostart on\|off]` | Makes or repairs the installation that holds the exe, in this order: the data folders, `install.json`, the "Apps" entry and the Start menu shortcut, the scheduled task. It writes the entry and the shortcut only for the default install folder together with the default task `MediaStation`. The task is the last step, so a failure before it leaves the task as it was. The data root must be a full path. Without `--data-root` the installation uses the default data root, and without `--task-name` the task `MediaStation`: give both again when you repair an installation that has its own. Without `--autostart`, a start with Windows that is off stays off. `--check` writes nothing: it only says whether the task runs a newer version than this exe. |
+| `--shutdown` | Closes the MediaStation processes of the install folder of this exe. It sets a shutdown event, waits 15 s, and then ends the supervisor first and the other processes after it. It kills no process of another folder. The event is one per Windows session, so a MediaStation from another folder that runs in the same session also closes when this folder has processes. |
 | `--launch` | Runs the scheduled task, so the app starts under its supervisor. The Start menu shortcut uses it. It also works when the start with Windows is off. |
 
 | Exit code | Meaning |
@@ -340,10 +340,10 @@ runs. `tools/install.ps1` uses `--register`. The exe is a `WinExe`, so redirect 
 | `2` | The arguments are wrong. Nothing changed. An exe that is older than these modes gives the same code. |
 | `10` | `--launch` only: `install.json` is unreadable or invalid. Repair it with `install.ps1`. |
 | `20` | `--register --check` only: the task runs a newer version. Nothing changed. |
-| `21` | `--shutdown` only: a process of the install folder still runs. The log names it. |
-| `22` | `--register` only: a step failed. The reason is on stderr and in the `registerFailed` log entry, with the name of the step. |
+| `21` | `--shutdown` only: a process of the install folder still runs, and the log names it. An unexpected error gives the same code, with the reason on stderr. |
+| `22` | `--register` only: a step failed, or `--check` cannot read the task. The reason is on stderr. A failed step is also in the `registerFailed` log entry, with the name of the step. `--check` writes no log. |
 
-The "Apps" entry has no uninstall command. After a self-update, the running app points the entry and the shortcut of the default
+The "Apps" entry has no uninstall command, so Windows may not show it until the installer adds one. After a self-update, the running app points the entry and the shortcut of the default
 installation at the new version folder, after the new version is ready.
 
 ## Check the configuration of a candidate
