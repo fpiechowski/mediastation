@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Config;
 
@@ -30,6 +32,24 @@ public static class AppRegistry
         }
 
         return (new AppsConfig([.. apps.Apps, BuiltInConfig.MoonlightTile(id)]), id);
+    }
+
+    /// <summary>
+    /// The internal entry <c>link</c> (AD-26): a website with a profile and a cursor of its own that opens the website of Moonlight. It is no tile: the home
+    /// screen, the settings and the order do not have it. Its id is free in <paramref name="registry"/>, as in <see cref="WithMoonlightApp"/>.
+    /// </summary>
+    public static WebsiteApp LinkEntry(AppsConfig registry)
+    {
+        ArgumentNullException.ThrowIfNull(registry);
+
+        var taken = new HashSet<string>(registry.Apps.Select(static app => app.Id), StringComparer.Ordinal);
+        var id = BuiltInConfig.LinkAppId;
+        for (var i = 2; taken.Contains(id); i++)
+        {
+            id = $"{BuiltInConfig.LinkAppId}-{i}";
+        }
+
+        return new WebsiteApp(id, AppCategory.Game, "Moonlight", MoonlightProgramRules.DownloadUrl);
     }
 
     /// <summary>

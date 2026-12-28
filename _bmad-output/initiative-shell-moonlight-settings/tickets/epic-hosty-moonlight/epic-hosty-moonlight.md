@@ -140,3 +140,8 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Decision (2026-12-27 (auto), Sofia, ran on ALDER): w tabeli AD-30 „Co zmieniłoby regułę” pasuje pierwszy wiersz. Reguła zostaje, a bilet 3.11 nie buduje zmiany. Dopisek w AD-30 należy do Initiative Leada (Winston). Wskazówka dla użytkownika (`Command`, nie `Detached command`) jest w `Notes` epiki dokumentacji.
 - Decision (2026-12-27 (auto), Sofia, ran on ALDER): UX-49 jest w bilecie 3.8 (klucz `computer.openMoonlightFailed`, DW-636). DW-637 i DW-638 należą do biletu 3.11.
 - Decision (2026-12-27 (auto), Sofia, ran on ALDER): arch-15 (AD-29 „Potwierdzenie zgody”) i UX-47 sprawdzone z biletami 3.6 i 3.7: bez sprzeczności.
+- Notatka dla 3.6 (z 3.8, note 6): [Otwórz Moonlight] na pasku sesji używa `openFailure` z komunikatu `moonlight` i znaku `opened` z 3.8. Kryteria UX-49 obowiązują też tam.
+- Notatka dla 3.9 (z 3.8, note 9): przypięta gra dostaje stan `Unavailable` z powodem `moonlightMissing` z tego samego miejsca, które daje go kafelkom komputerów.
+- Notatka dla 3.10 (z 3.8, note 10): Core nie czyta magazynu, gdy Moonlight brakuje. Czytnik nie może zwrócić pustego `Ok` w miejsce „nie zainstalowano”, bo skasuje pamięć komputerów.
+- Notatka dla 3.11 (z 3.8, note 11): Core nie prosi o gry, gdy Moonlight brakuje albo jest starszy niż 6.2.0. Czytnik `list --csv` bierze skuteczną ścieżkę z 3.8.
+- Notatka dla 3.12 (z 3.8, note 12): skuteczna ścieżka Moonlight stoi w stanie Core. Test Orchestratora „kafelek programu z tym plikiem i gra” należy do 3.12.

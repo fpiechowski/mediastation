@@ -53,8 +53,28 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight,\s+bridge\.PublishLearning\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
+    }
+
+    /// <summary>
+    /// Ticket 6.2 (AD-32): the setup modes end before the data root, the log and the mutex of the start, so <c>--register</c> repairs a bad
+    /// <c>install.json</c>. The listener of the shutdown event starts with the app, after the <c>stop</c> entry is registered.
+    /// </summary>
+    [Fact]
+    public void The_setup_modes_end_before_the_data_root_and_the_app_listens_for_shutdown()
+    {
+        var source = ReadCompositionRoot();
+
+        var setup = source.IndexOf("SetupMode.Run(setup, AppContext.BaseDirectory, AppVersion(), ResolveDataRoot)", StringComparison.Ordinal);
+        var dataRoot = source.IndexOf("var resolution = ResolveDataRoot();", StringComparison.Ordinal);
+        var startRun = source.IndexOf("StartRun(app, log, time);", StringComparison.Ordinal);
+        var listener = source.IndexOf("new ShutdownListener(", StringComparison.Ordinal);
+
+        Assert.True(setup >= 0 && setup < dataRoot, "the setup modes come before the data root of the start");
+        Assert.True(startRun >= 0 && listener > startRun, "only the app listens for the shutdown event");
+        Assert.Matches(@"new ShutdownListener\(\s+InstallDefaults\.ShutdownEventName,\s+\(\) => app\.Dispatcher\.BeginInvoke\(\(\) => app\.Shutdown\(\(int\)ExitCode\.Ok\)\),", source);
+        Assert.Matches(@"_install is \{ \} installed && supervisorPid is not null \? \(\) => SetupMode\.RefreshInstallEntry\(installed, log\) : null\);", source);
     }
 
     [Fact]
@@ -137,7 +157,8 @@ public class CompositionRootStartupOrderTests
         Assert.DoesNotContain("CreateHarnessHost", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV_HARNESS", source, StringComparison.Ordinal);
         // The configured client path reaches the host: a seam that read `() => null` would pass every unit test and ignore `moonlightExe`.
-        Assert.Contains("() => config.Settings.MoonlightExe,", source, StringComparison.Ordinal);
+        // Ticket 3.8: the path is the one that the Orchestrator gave to the Moonlight program port, and without it the configured one.
+        Assert.Contains("Func<string?> moonlightExe = () => moonlightProgram.Effective ?? config.Preferences.MoonlightProgram ?? config.Settings.MoonlightExe;", source, StringComparison.Ordinal);
         // Ticket 10.4: the window wait follows `startingTimeout`; a constant or another setting would pass every unit test and bring back TimerElapsed on a short deadline.
         Assert.Contains("MoonlightCli.WindowTimeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
         // Ticket 11.20 (F2): the native host takes the same limit; a constant would bring back the fixed 20 s and TimerElapsed after a restart.
@@ -146,7 +167,7 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(
             source,
             @"(MoonlightCli\.WindowTimeout|HostWindow\.Timeout)\(config\.Settings\.StartingTimeout\),\s+TimeSpan\.FromSeconds\(config\.Settings\.StoppingTimeout\)"));
-        Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
+        Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post, moonlightExe\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post, moonlightExe\),\s+\(\) => new MissingHostPort", source);
     }
 
     /// <summary>
@@ -232,7 +253,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"Win32ProcessSnapshot\.ParentMap,\s+ProcessCommandLines\.All,", span);
         Assert.Matches(@"WindowsCommandLine\.Arguments,", span);
         Assert.Matches(
-            @"new ForeignProcesses\(Paths\.Profiles, config\.Settings\.MoonlightExe \?\? MoonlightCli\.DefaultExecutable\(programFiles\), Environment\.ProcessId, DesktopShell\.ProcessId\),",
+            @"new ForeignProcesses\(Paths\.Profiles, \(\) => moonlightExe\(\) \?\? MoonlightCli\.DefaultExecutable\(programFiles\), Environment\.ProcessId, DesktopShell\.ProcessId\),",
             span);
     }
 
@@ -249,7 +270,7 @@ public class CompositionRootStartupOrderTests
         var port = source.IndexOf("new AvailabilityPort(", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
         Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
-        Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
+        Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post, moonlightExe\)", source);
         Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read,\s+StoreApps\.Activate,", source);
     }
 
@@ -318,7 +339,7 @@ public class CompositionRootStartupOrderTests
 
         const string Shared = "var routing = new InputRoutingState();";
         var routing = source.IndexOf(Shared, StringComparison.Ordinal);
-        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows)", StringComparison.Ordinal);
+        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows, inputMap)", StringComparison.Ordinal);
         var sink = source.IndexOf("new OrchestratorActionSink(log, loop.Post, routing)", StringComparison.Ordinal);
         var trace = source.IndexOf("new TracingInputTarget(inputPolicy, log, routing)", StringComparison.Ordinal);
         var hub = source.IndexOf("inputHub = new InputHub(", StringComparison.Ordinal);
@@ -332,6 +353,26 @@ public class CompositionRootStartupOrderTests
         // No other routing copy between the shared one and the hub (the calibration mode builds its own, before it).
         var afterShared = routing + Shared.Length;
         Assert.Equal(-1, source.IndexOf("new InputRoutingState()", afterShared, hub - afterShared, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Ticket 4.1 (AD-28): the routing port swaps the learned buttons of the one map that the policy reads, so a learned button works at the next key. A
+    /// second map would keep the old buttons for ever. The map starts from the saved buttons, also on the config error screen.
+    /// </summary>
+    [Fact]
+    public void The_policy_reads_the_input_map_that_the_routing_port_applies()
+    {
+        var source = ReadCompositionRoot();
+
+        const string Shared = "var inputMap = new InputMapState(config.Input, configError ? load.FileLearned : config.Preferences.Learned);";
+        var map = source.IndexOf(Shared, StringComparison.Ordinal);
+        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows, inputMap)", StringComparison.Ordinal);
+        var policy = source.IndexOf("new InputPolicy(config.Input, time, routing, foregroundProbe, inputMap)", StringComparison.Ordinal);
+
+        Assert.True(map >= 0, "no map from the saved buttons");
+        Assert.True(port > map, "the routing port applies the shared map");
+        Assert.True(policy > port, "the policy reads the shared map");
+        Assert.Equal(-1, source.IndexOf("new InputMapState(", map + Shared.Length, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -665,6 +706,13 @@ public class CompositionRootStartupOrderTests
         var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0, ", StringComparison.Ordinal);
         Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
         Assert.Contains("computer.ToComputer(Paths.Images)", source, StringComparison.Ordinal);
+
+        // Ticket 3.8: the first search for Moonlight too, and the router gets the port. The compiler does not see a lost one.
+        Assert.Contains("MoonlightSeen = moonlightMemory.EverListed,", source, StringComparison.Ordinal);
+        var search = source.IndexOf("MoonlightProgramPort.FindNow(", StringComparison.Ordinal);
+        var found = source.IndexOf("Config = unsearched with { MoonlightProgram = program }", StringComparison.Ordinal);
+        Assert.True(search > config && found > search && snapshot > found, "the first search goes into the config before the first snapshot");
+        Assert.Matches(@"new CommandRouter\([^;]*log\),\s+moonlightProgram\);", source);
         Assert.Contains(
             "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
             source,

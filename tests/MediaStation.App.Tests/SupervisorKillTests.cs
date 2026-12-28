@@ -12,11 +12,22 @@ using Xunit.Sdk;
 namespace MediaStation.App.Tests;
 
 /// <summary>
+/// <see cref="SupervisorKillTests"/> counts all processes of the test exe, and other classes start that exe as a stand-in (for example
+/// <see cref="InstallScriptTests"/>). So its tests do not run beside other tests.
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SupervisorKillCollection
+{
+    public const string Name = "SupervisorKill";
+}
+
+/// <summary>
 /// check-install#6 without the window (ticket 5.6): a real supervisor (<see cref="SupervisorStandIn"/>, the real <see cref="SupervisorRun"/>) starts a real child,
 /// and the test ends the supervisor the way <c>Stop-Process</c> does, with no tree. The child must live on and nothing new may start.
 /// Every process of the test has no window and ends in <c>finally</c>. The supervisor starts its child with the launcher of the product (ticket 5.9), the test reads the
 /// processes during the whole quiet window, and a pid is opened only when its image and start time are right.
 /// </summary>
+[Collection(SupervisorKillCollection.Name)]
 public class SupervisorKillTests
 {
     /// <summary>

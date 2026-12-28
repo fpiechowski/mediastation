@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Learning;
 using ActionMessage = MediaStation.Core.Contracts.Action;
 
 namespace MediaStation.Core.Orchestrator;
@@ -13,7 +14,7 @@ namespace MediaStation.Core.Orchestrator;
 /// przeznaczone dla Shell (AD-8) — pętla publikuje je po snapshocie; <see cref="IgnoredIntent"/> niesie Intent,
 /// który Orchestrator odrzucił, żeby pętla (Core nie ma loga) zostawiła ślad w logu.
 /// </summary>
-public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSnapshot? Snapshot)
+public sealed partial record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSnapshot? Snapshot)
 {
     /// <summary>Brak komend i brak snapshotu — komunikat zignorowany w tej story.</summary>
     public static OrchestratorResult None { get; } = new(Array.Empty<Command>(), null);
@@ -86,6 +87,15 @@ public sealed record OrchestratorResult(IReadOnlyList<Command> Commands, ShellSn
 
     /// <summary>A read of the store of Moonlight failed in this step (<c>moonlightStoreUnreadable</c> in the log), or <c>null</c>.</summary>
     public MoonlightStoreError? MoonlightStoreUnreadable { get; init; }
+
+    /// <summary>The state of the learning of the remote (AD-28) after this step, or <c>null</c> when it did not change. The loop publishes it after <see cref="Settings"/>.</summary>
+    public ShellLearning? Learning { get; init; }
+
+    /// <summary>A step of the learning was answered or ended (<c>learningStep</c> in the log), or <c>null</c>.</summary>
+    public LearningStepTrace? LearningStep { get; init; }
+
+    /// <summary>A learning ended (<c>learningFinished</c> in the log), or <c>null</c>.</summary>
+    public LearningFinishedTrace? LearningFinished { get; init; }
 }
 
 /// <summary>
@@ -248,7 +258,8 @@ public sealed partial class Orchestrator
     /// <param name="newProgramId">The id of a new program tile; <c>program-</c> and 8 hex digits without it. An id that the registry has is asked again.</param>
     /// <param name="moonlightCatalog">Whether the Orchestrator reads the computers of Moonlight and asks them for their state (AD-29); production turns it on.</param>
     /// <param name="configRecovery">The config error screen (AD-24), given with <paramref name="configErrors"/>; without it the screen has no action.</param>
-    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null)
+    /// <param name="moonlightProgram">Whether the Orchestrator searches for Moonlight and follows its state (AD-29); production turns it on.</param>
+    public Orchestrator(LoadedConfig config, TimeProvider time, IForegroundLookup? foreground = null, IReadOnlySet<AppType>? hostedTypes = null, bool updateChecks = false, IReadOnlyList<ConfigError>? configErrors = null, string? windowsLanguage = null, ClockFormat clock = ClockFormat.H24, IReadOnlyDictionary<string, DriverManifest>? manifests = null, Func<string>? newSiteId = null, bool availabilityChecks = false, Func<string>? newProgramId = null, bool moonlightCatalog = false, ConfigRecoveryContext? configRecovery = null, bool moonlightProgram = false)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -281,10 +292,25 @@ public sealed partial class Orchestrator
 
         _preferences = config.Preferences;
         _initialPreferences = config.InitialPreferences;
+        _inputConfig = config.Input;
+        _inputLearned = config.Preferences.Learned;
+        _learning = new RemoteLearning(time);
         _moonlightCatalog = moonlightCatalog;
         _builtInRegistry = config.AppsBuiltIn;
         _internalMoonlightId = config.InternalMoonlightAppId;
         _computers = config.Computers.Where(computer => !_appsById.ContainsKey(computer.HostId)).Select(computer => new Computer(computer)).ToList();
+        _moonlightProgram = moonlightProgram;
+        _program = moonlightProgram ? config.MoonlightProgram : null;
+        _moonlightSeen = config.MoonlightSeen || _program is { State: not MoonlightProgramState.Missing };
+        _chosenSent = config.Preferences.MoonlightProgram;
+        if (moonlightProgram && config.LinkApp is { } link && _configErrors.Count == 0)
+        {
+            AddApp(link, null, own: false);
+            _link = _appsById[link.Id];
+            _entries = [.. _entries, link];
+        }
+
+        ApplyMoonlightAbsence();
     }
 
     /// <summary>
@@ -355,9 +381,15 @@ public sealed partial class Orchestrator
             DisplayStateChanged display => OnDisplayStateChanged(display),
             MoonlightStoreRead read => OnMoonlightStoreRead(read),
             MoonlightComputerRead read => OnMoonlightComputerRead(read),
+            StartLearning intent => OnStartLearning(intent),
+            DecideLearning intent => OnDecideLearning(intent),
+            RawButtonObserved button => OnRawButtonObserved(button),
             MoonlightGamesRead read => OnMoonlightGamesRead(read),
             RefreshHosts refresh => OnRefreshHosts(refresh),
             OpenMoonlight => OnOpenMoonlight(),
+            OpenLink open => OnOpenLink(open),
+            MoonlightProgramRead read => OnMoonlightProgramRead(read),
+            MoonlightProgramInspected inspected => OnMoonlightProgramInspected(inspected),
             _ => OrchestratorResult.None,
         };
 
@@ -387,7 +419,7 @@ public sealed partial class Orchestrator
         ForgetTextFocusOfEndedApps();
 
         // Last, so they see the states and the input mode of the whole step.
-        return PlanMoonlight(PlanAvailabilityCheck(result, message, startingBefore), message, moonlightBefore);
+        return PlanMoonlight(PlanAvailabilityCheck(SettleLearning(result), message, startingBefore), message, moonlightBefore);
     }
 
     /// <summary>
@@ -454,10 +486,10 @@ public sealed partial class Orchestrator
     /// Jedyne miejsce, w którym powstaje <see cref="SetInputRouting"/>: zapamiętuje tryb wejścia, żeby
     /// <see cref="OnAction"/> wiedział, czy Actions należą do Shell (AD-8).
     /// </summary>
-    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer, long? clipHwnd = null)
+    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer, long? clipHwnd = null, long? learnId = null)
     {
         _mode = mode;
-        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
+        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd, learnId);
     }
 
     private void AddApp(AppEntry app, ImageRef? icon, bool own)
@@ -528,8 +560,17 @@ public sealed partial class Orchestrator
 
                 // A reason belongs to Unavailable only; the code that enters that state sets it after the state.
                 UnavailableReason = null;
+
+                // The same for the failed stop: the Stopping deadline sets it after it enters Failed.
+                StopFailed = false;
             }
         } = AppLifecycleState.NotRunning;
+
+        /// <summary>
+        /// <see cref="AppLifecycleState.Failed"/> by the <c>Stopping</c> deadline of a <c>native</c> or <c>moonlight</c> app (ticket 2.12): the program may still
+        /// run, and its host reports the real end. <see cref="OnProcessExited"/> then gives <c>NotRunning</c>, and a missing program file changes nothing.
+        /// </summary>
+        public bool StopFailed { get; set; }
 
         /// <summary>Why the app is <see cref="AppLifecycleState.Unavailable"/> (AD-31), or <c>null</c> for a type without a host and in every other state.</summary>
         public UnavailableReason? UnavailableReason { get; set; }

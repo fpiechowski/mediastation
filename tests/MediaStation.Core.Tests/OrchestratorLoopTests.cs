@@ -365,6 +365,39 @@ public class OrchestratorLoopTests
         Assert.Equal(host, changed.Data["appId"]);
     }
 
+    // E03-REQ-05: the program of Moonlight goes to the log with its state, version and source, never with its path.
+    [Fact]
+    public void The_moonlight_program_is_logged_without_its_path()
+    {
+        var log = new RecordingLog();
+        var commands = new ConcurrentQueue<Command>();
+        using var loop = new OrchestratorLoop(
+            new CoreOrchestrator(TwoApps(), new FakeTimeProvider(T0), moonlightProgram: true),
+            batch =>
+            {
+                foreach (var command in batch)
+                {
+                    commands.Enqueue(command);
+                }
+            },
+            _ => { },
+            _ => { },
+            log);
+        loop.Start();
+        WaitFor(() => commands.OfType<FindMoonlightProgram>().Any());
+
+        loop.Post(new MoonlightProgramRead(commands.OfType<FindMoonlightProgram>().First().CmdId, MoonlightProgramState.Found, "6.2.0", MoonlightProgramSource.Choice)
+        {
+            Exe = @"C:\Test\Moonlight.exe",
+        });
+        WaitFor(() => log.Entries.Any(entry => entry.Msg == "moonlightProgram"));
+
+        var found = Assert.Single(log.Entries, entry => entry.Msg == "moonlightProgram");
+        Assert.Equal(LogLevel.Info, found.Level);
+        Assert.Equal(["source", "state", "version"], found.Data!.Keys.Order());
+        Assert.Equal("6.2.0", found.Data["version"]);
+    }
+
     [Fact]
     public void Ignored_cdp_lost_logs_handled_with_a_null_state()
     {

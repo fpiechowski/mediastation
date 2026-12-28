@@ -5,6 +5,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Config;
 
@@ -86,10 +88,112 @@ public static partial class PreferencesReader
         var order = Order(file, ignored);
         var ownApps = OwnApps(file, ignored);
         var removedProfiles = RemovedProfiles(file, ignored);
+        var moonlightProgram = MoonlightProgram(file, ignored);
+        var learned = Learned(file, ignored);
         return new PreferencesRead(
-            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles },
+            new Preferences(language, userName, wizard) { Tiles = tiles, Order = order, OwnApps = ownApps, RemovedProfiles = removedProfiles, MoonlightProgram = moonlightProgram, Learned = learned },
             ignored,
             null);
+    }
+
+    // `moonlight.program` is a full path to an .exe (AD-29); any other value is skipped, and the search goes on without the choice.
+    private static string? MoonlightProgram(JsonObject file, List<string> ignored)
+    {
+        if (!file.TryGetPropertyValue("moonlight", out var node))
+        {
+            return null;
+        }
+
+        if (node is not JsonObject moonlight)
+        {
+            ignored.Add("$.moonlight");
+            return null;
+        }
+
+        if (!moonlight.TryGetPropertyValue("program", out var program))
+        {
+            return null;
+        }
+
+        if (Text(program) is { } path && MoonlightProgramRules.IsProgramPath(path))
+        {
+            return path;
+        }
+
+        ignored.Add("$.moonlight.program");
+        return null;
+    }
+
+    // `remote: { learned: [{ function, source, code }] }` (AD-28). A bad entry is skipped with its place only, never its code (E04-REQ-09): a system button,
+    // a usage that comes with a VK, or a code that another entry already has.
+    private static List<LearnedButton> Learned(JsonObject file, List<string> ignored)
+    {
+        var result = new List<LearnedButton>();
+        if (!file.TryGetPropertyValue("remote", out var node))
+        {
+            return result;
+        }
+
+        if (node is not JsonObject remote)
+        {
+            ignored.Add("$.remote");
+            return result;
+        }
+
+        if (!remote.TryGetPropertyValue("learned", out var learned))
+        {
+            return result;
+        }
+
+        if (learned is not JsonArray list)
+        {
+            ignored.Add("$.remote.learned");
+            return result;
+        }
+
+        for (var index = 0; index < list.Count; index++)
+        {
+            if (ReadButton(list[index]) is { } button && !result.Any(other => other.Source == button.Source && other.Code == button.Code))
+            {
+                result.Add(button);
+            }
+            else
+            {
+                ignored.Add($"$.remote.learned[{index}]");
+            }
+        }
+
+        return result;
+    }
+
+    private static LearnedButton? ReadButton(JsonNode? node)
+    {
+        if (node is not JsonObject entry
+            || entry["code"] is not JsonValue value
+            || value.GetValueKind() != JsonValueKind.Number
+            || !value.TryGetValue<int>(out var code))
+        {
+            return null;
+        }
+
+        var function = Text(entry["function"]);
+        ActionKind? kind = RemoteFunctions.All
+            .Where(candidate => JsonNamingPolicy.CamelCase.ConvertName(candidate.ToString()) == function)
+            .Select(candidate => (ActionKind?)candidate)
+            .FirstOrDefault();
+        ButtonSource? source = Text(entry["source"]) switch
+        {
+            "key" => ButtonSource.Key,
+            "hid" => ButtonSource.Hid,
+            _ => null,
+        };
+        var valid = source switch
+        {
+            ButtonSource.Key => code is > 0 and < 0xFF && !SystemButtons.IsSystemKey(code),
+            ButtonSource.Hid => code is > 0 and <= 0xFFFF && !SystemButtons.IsSystemUsage(code) && !SystemButtons.IsCollidingUsage(code),
+            _ => false,
+        };
+        return kind is { } named && valid ? new LearnedButton(named, source!.Value, code) : null;
     }
 
     /// <summary>

@@ -177,21 +177,157 @@ public class NativeAppLoopTests
         Assert.Equal(1, process.KillCalls);
     }
 
+    /// <summary>Ticket 2.12 (BUG-03, BUG-04): the program survives the stop of a hide: the tile stays with <c>appCloseFailed</c>, also the second time.</summary>
+    [Fact]
+    public void A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile() => KeepsTheTile(new SetTileHidden(AppId, true), own: false);
+
+    /// <summary>Ticket 2.12 (BUG-03, BUG-04): the same for the removal of an own tile.</summary>
+    [Fact]
+    public void A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile() => KeepsTheTile(new RemoveTile(AppId), own: true);
+
+    /// <summary>
+    /// Ticket 2.12 (BUG-06, BUG-07): a restart of a program that survives the stop starts no second copy; its end after the deadline makes the tile
+    /// not running.
+    /// </summary>
+    [Fact]
+    public void A_restart_of_a_program_that_cannot_be_closed_starts_no_second_copy()
+    {
+        var rig = new NativeAppHostTests.Rig(Entry) { IgnoreClose = true };
+        var process = rig.Prepare();
+        process.IgnoreKill = true;
+        rig.AddWindow(process.Id);
+        using var fixture = new Fixture(rig, startingTimeout: 30);
+        fixture.ToBackground();
+
+        fixture.Loop.Post(new RestartApp(AppId));
+        fixture.AdvanceUntil(() => Answers(rig).Count >= 2, fixture.Elapsed + TimeSpan.FromSeconds(40));
+        Assert.IsType<CommandFailed>(Answers(rig)[1]);
+        fixture.AdvanceUntil(() => fixture.LastState == AppLifecycleState.Failed, fixture.Elapsed + TimeSpan.FromSeconds(60));
+        Assert.Single(rig.Starts);
+
+        process.Exit();
+        fixture.WaitForState(AppLifecycleState.NotRunning);
+
+        Assert.Single(rig.Starts);
+        Assert.Single(rig.Posted, message => message is ProcessExited);
+    }
+
+    /// <summary>Ticket 2.12 (BUG-07): the program ends after the failed stop and before the deadline: the hide that waits is written.</summary>
+    [Fact]
+    public void A_program_that_ends_before_the_deadline_lets_the_waiting_hide_write()
+    {
+        var rig = new NativeAppHostTests.Rig(Entry) { IgnoreClose = true };
+        var process = rig.Prepare();
+        process.IgnoreKill = true;
+        rig.AddWindow(process.Id);
+        using var fixture = new Fixture(rig, startingTimeout: 30, settings: true);
+        fixture.ToBackground();
+
+        fixture.Loop.Post(new ChangeSetting("c1", new SetTileHidden(AppId, true)));
+        fixture.AdvanceUntil(() => Answers(rig).Count >= 2, fixture.Elapsed + TimeSpan.FromSeconds(40));
+        Assert.IsType<CommandFailed>(Answers(rig)[1]);
+        Assert.Empty(fixture.Writes);
+
+        process.Exit();
+        fixture.WaitForState(AppLifecycleState.NotRunning);
+        fixture.WaitFor(() => fixture.Writes.Count > 0, "the write of the hide");
+
+        Assert.Equal(new TileHiddenPreference(AppId, true), Assert.Single(fixture.Writes).Change);
+    }
+
+    /// <summary>Ticket 2.12 (INV-8): a stop that cannot end does not hold the close of MediaStation: the loop goes away with no step of the clock.</summary>
+    [Fact]
+    public async Task Closing_MediaStation_does_not_wait_for_a_stop_that_cannot_end()
+    {
+        var rig = new NativeAppHostTests.Rig(Entry) { IgnoreClose = true };
+        var process = rig.Prepare();
+        process.IgnoreKill = true;
+        rig.AddWindow(process.Id);
+        var fixture = new Fixture(rig, startingTimeout: 30);
+        try
+        {
+            fixture.ToBackground();
+            fixture.Loop.Post(new CloseApp(AppId));
+            fixture.WaitForState(AppLifecycleState.Stopping);
+            fixture.WaitFor(() => rig.PostedCloses.Count > 0, "the WM_CLOSE of the stop");
+
+            var closing = Task.Run(fixture.Close, TestContext.Current.CancellationToken);
+
+            // A close that waited for the stop would end in a TimeoutException here: the clock does not move.
+            await closing.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
+            Assert.Single(Answers(rig));
+        }
+        finally
+        {
+            fixture.Dispose();
+        }
+    }
+
+    // The answers of the host: the one of the start, then one of each stop.
+    private static List<IOrchestratorMessage> Answers(NativeAppHostTests.Rig rig) =>
+        rig.Posted.Where(message => message is CommandCompleted or CommandFailed).ToList();
+
+    private static void KeepsTheTile(SettingChange change, bool own)
+    {
+        var rig = new NativeAppHostTests.Rig(Entry) { IgnoreClose = true };
+        var process = rig.Prepare();
+        process.IgnoreKill = true;
+        rig.AddWindow(process.Id);
+        using var fixture = new Fixture(rig, startingTimeout: 30, own: own, settings: true);
+        fixture.ToBackground();
+
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            fixture.Loop.Post(new ChangeSetting($"c{attempt}", change));
+
+            // The host answers the stop before the Stopping deadline of 45 s.
+            var answers = attempt + 1;
+            fixture.AdvanceUntil(() => Answers(rig).Count >= answers, fixture.Elapsed + TimeSpan.FromSeconds(40));
+            Assert.IsType<CommandFailed>(Answers(rig)[attempt]);
+            Assert.DoesNotContain(rig.Posted, message => message is ProcessExited);
+            Assert.Equal(attempt, process.KillCalls);
+            Assert.Equal(AppLifecycleState.Stopping, fixture.LastState);
+
+            fixture.AdvanceUntil(() => fixture.Results.Count >= attempt, fixture.Elapsed + TimeSpan.FromSeconds(60));
+            var result = fixture.Results[attempt - 1];
+            Assert.Equal(($"c{attempt}", false, SettingErrorCode.AppCloseFailed), (result.ChangeId, result.Ok, result.ErrorCode!.Value));
+            Assert.Equal("Plex", result.Args!["name"]);
+            fixture.WaitForState(AppLifecycleState.Failed);
+        }
+
+        Assert.Empty(fixture.Writes);
+        Assert.Single(rig.Starts);
+    }
+
     /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
-    private sealed class Fixture : IDisposable
+    private sealed class Fixture : IDisposable, IPreferencesPort
     {
         private readonly ConcurrentQueue<ShellSnapshot> _published = new();
+        private readonly ConcurrentQueue<SettingResult> _results = new();
+        private readonly ConcurrentQueue<ApplyPreferenceChange> _writes = new();
         private readonly TimerScheduler _timers;
         private readonly NativeAppHostTests.Rig _rig;
         private OrchestratorLoop? _loop;
 
-        public Fixture(NativeAppHostTests.Rig rig, int startingTimeout, int stoppingTimeout = 45, NativeApp? entry = null)
+        public Fixture(
+            NativeAppHostTests.Rig rig, int startingTimeout, int stoppingTimeout = 45, NativeApp? entry = null, bool own = false, bool settings = false)
         {
             _rig = rig;
             var config = new LoadedConfig(
                 new AppsConfig([entry ?? Entry]),
                 new InputConfig([], []),
                 new Settings { StartingTimeout = startingTimeout, StoppingTimeout = stoppingTimeout });
+            if (settings)
+            {
+                config = config with
+                {
+                    Preferences = new Preferences(UiLanguage.Pl, "Eliza", new WizardPreference(WizardState.Done, null))
+                    {
+                        OwnApps = own ? [entry ?? Entry] : [],
+                    },
+                };
+            }
+
             _timers = new TimerScheduler(rig.Time, message => _loop?.Post(message));
             var router = new CommandRouter(
                 new Dictionary<AppType, IAppHostPort> { [AppType.Native] = rig.Port },
@@ -201,14 +337,40 @@ public class NativeAppLoopTests
                 new SilentKeyInjection(),
                 _timers,
                 new LogOskPort(rig.Log),
-                rig.Log, autostart: new SilentAutostartPort());
-            _loop = new OrchestratorLoop(new CoreOrchestrator(config, rig.Time), router.Dispatch, _published.Enqueue, _ => { }, rig.Log);
+                rig.Log, autostart: new SilentAutostartPort(), preferences: this);
+            _loop = new OrchestratorLoop(
+                new CoreOrchestrator(config, rig.Time), router.Dispatch, _published.Enqueue, _ => { }, rig.Log, publishSettingResult: _results.Enqueue);
             rig.Forward = message => _loop?.Post(message);
             _loop.Start();
             WaitFor(() => !_published.IsEmpty, "the startup snapshot");
         }
 
         public OrchestratorLoop Loop => _loop!;
+
+        /// <summary>The answers to the settings screens, in order.</summary>
+        public IReadOnlyList<SettingResult> Results => _results.ToArray();
+
+        /// <summary>The writes of the preferences that the Orchestrator asked for, in order.</summary>
+        public IReadOnlyList<ApplyPreferenceChange> Writes => _writes.ToArray();
+
+        public void Apply(ApplyPreferenceChange command) => _writes.Enqueue(command);
+
+        /// <summary>Launches the tile, waits for its window and presses Home.</summary>
+        public void ToBackground()
+        {
+            Loop.Post(new LaunchApp(AppId));
+            WaitForState(AppLifecycleState.Foreground);
+            Loop.Post(new ContractAction(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 5));
+            WaitForState(AppLifecycleState.Background);
+        }
+
+        /// <summary>The close of MediaStation: the loop and the timers go away, the fake clock does not move.</summary>
+        public void Close()
+        {
+            _loop?.Dispose();
+            _loop = null;
+            _timers.Dispose();
+        }
 
         /// <summary>Fake time since the rig was created.</summary>
         public TimeSpan Elapsed => _rig.Time.GetUtcNow() - _rig.Started;

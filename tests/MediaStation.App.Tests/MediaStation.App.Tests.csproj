@@ -8,6 +8,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <!-- Ticket 3.8: MoonlightProgramPortTests reads the version resource of this assembly. All values differ, so a wrong field fails. -->
+    <Product>Test product</Product>
+    <AssemblyTitle>Test title</AssemblyTitle>
+    <FileVersion>6.1.2.3</FileVersion>
+    <InformationalVersion>9.8.7</InformationalVersion>
     <!-- Potrzebne tylko na `&guid` w RegisterPowerSettingNotification (CsWin32 chce Guid*). -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
@@ -106,6 +111,9 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskTrigger.cs" Link="App\ScheduledTaskTrigger.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\System\AutostartPort.cs" Link="App\AutostartPort.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\AvailabilityPort.cs" Link="App\AvailabilityPort.cs" />
+    <!-- Ticket 3.8: the Moonlight program port on recorded data. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\MoonlightProgramPort.cs" Link="App\MoonlightProgramPort.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Moonlight\WindowsMoonlightFiles.cs" Link="App\WindowsMoonlightFiles.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeExe.cs" Link="App\NativeExe.cs" />
     <!-- Ticket 2.6: the program list, its icon folder, its port and the read of shell:AppsFolder. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramRules.cs" Link="App\ProgramRules.cs" />
@@ -156,6 +164,18 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowWait.cs" Link="App\WindowWait.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32ProcessSnapshot.cs" Link="App\Win32ProcessSnapshot.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\DesktopShell.cs" Link="App\DesktopShell.cs" />
+    <!-- Ticket 6.2 (AD-32): the setup modes on their own folders, a private registry hive, a fake scheduler and processes that a test starts. -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskRegistration.cs" Link="App\ScheduledTaskRegistration.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Logging\FileLogSink.cs" Link="App\FileLogSink.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallEntry.cs" Link="App\Setup\InstallEntry.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallEntryRefresh.cs" Link="App\Setup\InstallEntryRefresh.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallProcesses.cs" Link="App\Setup\InstallProcesses.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\LaunchMode.cs" Link="App\Setup\LaunchMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\RegisterMode.cs" Link="App\Setup\RegisterMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\SetupMode.cs" Link="App\Setup\SetupMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownListener.cs" Link="App\Setup\ShutdownListener.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownMode.cs" Link="App\Setup\ShutdownMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\StartMenuShortcut.cs" Link="App\Setup\StartMenuShortcut.cs" />
   </ItemGroup>
 
   <!--

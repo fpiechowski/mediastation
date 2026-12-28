@@ -98,7 +98,7 @@ describe('the view that the Shell draws', () => {
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
     clickTab(2);
-    emit({ v: 1, type: 'moonlight', payload: { rev: 1, moonlightAppId: 'moonlight', computers } });
+    emit({ v: 1, type: 'moonlight', payload: { rev: 1, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers } });
     postMessage.mockClear();
 
     emit({ v: 1, type: 'action', payload: { kind: 'down', phase: 'press', source: 'keyboard', tsMono: 1 } });
@@ -116,7 +116,7 @@ describe('the view that the Shell draws', () => {
   it('sends only configRecovery while the config error screen covers an open computer screen', () => {
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
     const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
-    const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', computers } });
+    const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers } });
     const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
@@ -138,13 +138,41 @@ describe('the view that the Shell draws', () => {
     expect(sent()).toEqual([['configRecovery', { action: 'restore' }]]);
   });
 
+  it.each([
+    ['failed', 'Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.'],
+    ['moonlightMissing', 'Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama.'],
+  ])('says under the name of the computer why the window did not open (%s), until the next OK (UX-49)', (reason, words) => {
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'unpaired', game: null } };
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'unpaired', listState: 'ready', games: [] }];
+    const message = (rev: number, openFailure: object | null) =>
+      emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: { state: 'found', version: '6.2.0' }, openFailure, computers } });
+    const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
+    const line = () => container.querySelector('.computer .page-status')!.textContent;
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    message(1, null);
+    press('down');
+    press('ok');
+    const before = line();
+    press('ok');
+
+    message(2, { seq: 1, reason });
+
+    expect(line()).toBe(words);
+    expect(container.querySelector('.computer__button--focused')!.textContent).toBe('Otwórz Moonlight');
+
+    press('ok');
+    expect(line()).toBe(before);
+  });
+
   it('keeps OK and click of the open screen waiting 500 ms after its message changes (AD-29)', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
     const message = (rev: number, state: string, games: unknown[]) => ({
       v: 1,
       type: 'moonlight',
-      payload: { rev, moonlightAppId: 'moonlight', computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games }] },
+      payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games }] },
     });
     const ok = () => emit({ v: 1, type: 'action', payload: { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 2 } });
     const click = () => act(() => container.querySelector<HTMLElement>('.computer__button')!.click());
@@ -267,5 +295,88 @@ describe('the config error screen (E04-REQ-13)', () => {
 
     expect(chosen()).toEqual([]);
     expect(container.querySelector('.config-error__restarting')).not.toBeNull();
+  });
+});
+
+describe('the learning of the remote over the App (AD-28)', () => {
+  let listener: Listener | undefined;
+  const postMessage = vi.fn();
+  let container: HTMLDivElement;
+  let root: Root;
+
+  const emit = (data: unknown) => act(() => listener?.({ data }));
+  const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'remote', tsMono: 1 } });
+  const host = (type: string, payload: object) => emit({ v: 1, type, payload });
+  const sent = () => postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload]).filter(([type]) => type !== 'viewChanged');
+  const remote = (learned: boolean) => ['ok', 'back', 'home', 'keyboard', 'up', 'down', 'left', 'right'].map((fn) => ({ function: fn, learned: learned && fn === 'ok' }));
+  const settings = (rev: number, learned = false) => ({
+    rev, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [], userName: '', remote: remote(learned),
+  });
+  const focusedRow = () => container.querySelector('.setting-row--focused .setting-row__label')?.textContent;
+  const status = () => container.querySelector('.settings-status')?.textContent;
+
+  beforeEach(() => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    postMessage.mockClear();
+    Object.assign(window, {
+      chrome: { webview: { postMessage, addEventListener: (_: string, l: Listener) => (listener = l), removeEventListener: () => {} } },
+    });
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = createRoot(container);
+    act(() => root.render(<App />));
+    emit(snapshot(1));
+    host('settings', settings(1));
+    // The settings button, the section "Remote", then the row of OK.
+    press('up');
+    press('up');
+    press('ok');
+    press('down');
+    press('down');
+    press('ok');
+    press('down');
+    postMessage.mockClear();
+  });
+
+  afterEach(() => {
+    act(() => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  });
+
+  it('teaches one button: the step, the trial with "Keep", then the row and "Saved"', () => {
+    press('ok');
+    expect(sent()).toEqual([['startLearning', { function: 'ok' }]]);
+
+    host('learning', { rev: 1, learnId: 1, stage: 'step', function: 'ok', secondsLeft: 10 });
+    expect(container.querySelector('.learn__function')?.textContent).toBe('OK');
+    press('ok');
+    host('learning', { rev: 2, learnId: 1, stage: 'trial', function: 'ok', secondsLeft: 20 });
+    expect(container.querySelector('.form-button--focused')?.textContent).toBe('Cofnij');
+    press('right');
+    postMessage.mockClear();
+    press('ok');
+    expect(sent()).toEqual([['decideLearning', { learnId: 1, keep: true }]]);
+
+    host('settings', settings(2, true));
+    host('learning', { rev: 3, learnId: 1, stage: 'none', result: 'saved' });
+    expect(focusedRow()).toBe('OK');
+    expect(container.querySelector('.setting-row--focused .setting-row__value')?.textContent).toBe('Nauczony');
+    expect(status()).toBe('Zapisano');
+  });
+
+  it('a click on "Undo" decides, and the line says that the previous buttons are back', () => {
+    host('learning', { rev: 1, learnId: 7, stage: 'trial', function: 'ok', secondsLeft: 3 });
+    act(() => container.querySelector<HTMLElement>('.form-button--focused')!.click());
+    expect(sent()).toEqual([['decideLearning', { learnId: 7, keep: false }]]);
+
+    host('learning', { rev: 2, learnId: 7, stage: 'none', result: 'reverted' });
+    expect(status()).toBe('Wróciły poprzednie przyciski');
+    expect(focusedRow()).toBe('OK');
+  });
+
+  it('shows no line for the result of a learning that this page did not see', () => {
+    host('learning', { rev: 1, learnId: 2, stage: 'none', result: 'unchanged' });
+    expect(status()).toBeUndefined();
   });
 });

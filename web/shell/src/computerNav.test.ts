@@ -27,7 +27,7 @@ const apps = [tile(HOST, 'game', { state: 'on', game: null }), tile('other')];
 
 const games = (count: number) => Array.from({ length: count }, (_, index) => ({ gameId: index + 1, title: `TEST-GAME-${index + 1}`, cover: null }));
 const computer = (part: Partial<ShellComputer> = {}): ShellComputer => ({ hostId: HOST, name: 'TEST-PC-1', state: 'on', listState: 'ready', games: games(14), ...part });
-const moonlight = (...computers: ShellComputer[]): ShellMoonlight => ({ rev: 1, moonlightAppId: WHOLE, computers });
+const moonlight = (...computers: ShellComputer[]): ShellMoonlight => ({ rev: 1, moonlightAppId: WHOLE, linkAppId: null, refreshing: false, program: null, openFailure: null, computers });
 
 const action = (kind: Action['kind'], phase: Action['phase'] = 'press', fromAppId: string | null = null): Action => ({
   kind,

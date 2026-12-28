@@ -1,6 +1,7 @@
 // The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
 // UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
-// state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
+// state (an older `rev` is dropped), `learning` with the screen of the learning of the remote (an older `rev` is dropped, AD-28),
+// `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
 // of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26), the computers of Moonlight with their games
 // (`moonlight`, an older `rev` is dropped, AD-29) and the messages of a text field (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
@@ -31,8 +32,12 @@ import type {
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
-import type { ComputerListState, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
+import type { LearningNoteKind, LearningResult, LearningStage, ShellLearning } from '../../contracts/generated/shell-learning';
+import type { StartLearning } from '../../contracts/generated/start-learning';
+import type { DecideLearning } from '../../contracts/generated/decide-learning';
+import type { ComputerListState, MoonlightProgramState, OpenFailureReason, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { RefreshHosts } from '../../contracts/generated/refresh-hosts';
+import type { OpenLink } from '../../contracts/generated/open-link';
 import type { OpenMoonlight } from '../../contracts/generated/open-moonlight';
 import type { TextMessage } from './settingsNav';
 
@@ -66,7 +71,7 @@ function isEnvelope(value: unknown): value is Envelope<unknown> {
 
 // Rekord po kluczach typu z generated: nowy `AppType` bez wpisu tutaj nie przejdzie typechecku.
 const APP_TYPES: Record<AppType, true> = { web: true, moonlight: true, native: true, website: true };
-const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true };
+const UNAVAILABLE_REASONS: Record<UnavailableReason, true> = { programMissing: true, edgeMissing: true, moonlightMissing: true };
 
 const IMAGE_HOSTS: Record<ImageHost, true> = { icons: true, images: true };
 const COMPUTER_STATES: Record<ComputerState, true> = { checking: true, on: true, off: true, unpaired: true };
@@ -200,6 +205,7 @@ const ERROR_CODES: Record<SettingErrorCode, true> = {
   autostartFailed: true,
   invalidAddress: true,
   unknownProgram: true,
+  notMoonlight: true,
 };
 const TEXT_FIELDS: Record<OskTextField, true> = { userName: true, tileTitle: true, siteAddress: true };
 const CLOSE_REASONS: Record<TextCloseReason, true> = { accepted: true, cancelled: true };
@@ -250,7 +256,49 @@ function isSettings(value: unknown): value is ShellSettings {
     isAutostart(s.autostart) &&
     Array.isArray(s.tiles) &&
     s.tiles.every(isSettingsTile) &&
-    typeof s.userName === 'string'
+    typeof s.userName === 'string' &&
+    Array.isArray(s.remote) &&
+    s.remote.every(isRemoteButton)
+  );
+}
+
+function isRemoteButton(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const button = value as Record<string, unknown>;
+  return isRemoteFunction(button.function) && typeof button.learned === 'boolean';
+}
+
+// The functions of the remote are every Action.
+function isRemoteFunction(value: unknown): boolean {
+  return typeof value === 'string' && Object.hasOwn(ACTION_KINDS, value);
+}
+
+const LEARNING_STAGES: Record<LearningStage, true> = { none: true, step: true, trial: true };
+const NOTE_KINDS: Record<LearningNoteKind, true> = { otherFunction: true, usedByWindows: true, works: true };
+const LEARNING_RESULTS: Record<LearningResult, true> = { alreadyWorks: true, unchanged: true, reverted: true, saved: true, saveFailed: true };
+
+function isOneOf(value: unknown, names: Record<string, true>): boolean {
+  return typeof value === 'string' && Object.hasOwn(names, value);
+}
+
+function isNote(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'object') return false;
+  const note = value as Record<string, unknown>;
+  return isOneOf(note.kind, NOTE_KINDS) && (note.function === undefined || note.function === null || isRemoteFunction(note.function));
+}
+
+function isLearning(value: unknown): value is ShellLearning {
+  if (typeof value !== 'object' || value === null) return false;
+  const l = value as Record<string, unknown>;
+  return (
+    typeof l.rev === 'number' &&
+    typeof l.learnId === 'number' &&
+    isOneOf(l.stage, LEARNING_STAGES) &&
+    (l.function === undefined || l.function === null || isRemoteFunction(l.function)) &&
+    (l.secondsLeft === undefined || l.secondsLeft === null || typeof l.secondsLeft === 'number') &&
+    isNote(l.note) &&
+    (l.result === undefined || l.result === null || isOneOf(l.result, LEARNING_RESULTS))
   );
 }
 
@@ -308,8 +356,8 @@ function isProgram(value: unknown): boolean {
 
 function isPrograms(value: unknown): value is ShellPrograms {
   if (typeof value !== 'object' || value === null) return false;
-  const { programs } = value as Record<string, unknown>;
-  return Array.isArray(programs) && programs.every(isProgram);
+  const { programs, moonlightProgramKey } = value as Record<string, unknown>;
+  return Array.isArray(programs) && programs.every(isProgram) && (moonlightProgramKey === null || typeof moonlightProgramKey === 'string');
 }
 
 const LIST_STATES: Record<ComputerListState, true> = { none: true, reading: true, ready: true, failed: true, listDenied: true };
@@ -335,12 +383,33 @@ function isMoonlightComputer(value: unknown): boolean {
   );
 }
 
+const PROGRAM_STATES: Record<MoonlightProgramState, true> = { found: true, outdated: true, missing: true };
+const FAILURE_REASONS: Record<OpenFailureReason, true> = { failed: true, moonlightMissing: true };
+
+function isMoonlightProgram(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const { state, version } = value as Record<string, unknown>;
+  return typeof state === 'string' && Object.hasOwn(PROGRAM_STATES, state) && (version === null || typeof version === 'string');
+}
+
+function isOpenFailure(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const { seq, reason } = value as Record<string, unknown>;
+  return typeof seq === 'number' && typeof reason === 'string' && Object.hasOwn(FAILURE_REASONS, reason);
+}
+
 function isMoonlight(value: unknown): value is ShellMoonlight {
   if (typeof value !== 'object' || value === null) return false;
   const m = value as Record<string, unknown>;
   return (
     typeof m.rev === 'number' &&
     (m.moonlightAppId === null || typeof m.moonlightAppId === 'string') &&
+    (m.linkAppId === null || typeof m.linkAppId === 'string') &&
+    typeof m.refreshing === 'boolean' &&
+    isMoonlightProgram(m.program) &&
+    isOpenFailure(m.openFailure) &&
     Array.isArray(m.computers) &&
     m.computers.every(isMoonlightComputer)
   );
@@ -360,7 +429,10 @@ type IntentPayloads = {
   viewChanged: ViewChanged;
   refreshHosts: RefreshHosts;
   openMoonlight: OpenMoonlight;
+  openLink: OpenLink;
   configRecovery: ConfigRecovery;
+  startLearning: StartLearning;
+  decideLearning: DecideLearning;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
@@ -383,7 +455,11 @@ export function sendFocusIntent(intent: FocusIntent): void {
       sendIntent(intent.type, {});
       break;
     case 'refreshHosts':
-      sendIntent('refreshHosts', { hostId: intent.hostId });
+      // Without `hostId` it is "Refresh the list" of the Moonlight section (AD-29).
+      sendIntent('refreshHosts', intent.hostId === undefined ? {} : { hostId: intent.hostId });
+      break;
+    case 'openLink':
+      sendIntent('openLink', { link: 'moonlightDownload' });
       break;
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
@@ -404,6 +480,12 @@ export function sendFocusIntent(intent: FocusIntent): void {
     case 'textTyped':
       sendIntent(intent.type, { showId: intent.showId });
       break;
+    case 'startLearning':
+      sendIntent('startLearning', { function: intent.function });
+      break;
+    case 'decideLearning':
+      sendIntent('decideLearning', { learnId: intent.learnId, keep: intent.keep });
+      break;
     default:
       sendIntent(intent.type, { appId: intent.appId });
   }
@@ -412,7 +494,7 @@ export function sendFocusIntent(intent: FocusIntent): void {
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
  * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText`, the
- * program lists to `onPrograms` and the computers of Moonlight to `onMoonlight`.
+ * program lists to `onPrograms`, the computers of Moonlight to `onMoonlight` and the screen of the learning of the remote to `onLearning`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -423,6 +505,7 @@ export function connectBridge(
   onText: (message: TextMessage) => void = () => {},
   onPrograms: (programs: ShellPrograms) => void = () => {},
   onMoonlight: (moonlight: ShellMoonlight) => void = () => {},
+  onLearning: (learning: ShellLearning) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -433,6 +516,7 @@ export function connectBridge(
   let lastRev = Number.NEGATIVE_INFINITY;
   let lastSettingsRev = Number.NEGATIVE_INFINITY;
   let lastMoonlightRev = Number.NEGATIVE_INFINITY;
+  let lastLearningRev = Number.NEGATIVE_INFINITY;
 
   const listener: MessageListener = (event) => {
     const message = event.data;
@@ -457,6 +541,16 @@ export function connectBridge(
       if (message.payload.rev < lastSettingsRev) return;
       lastSettingsRev = message.payload.rev;
       onSettings(message.payload);
+      return;
+    }
+    if (message.type === 'learning') {
+      if (!isLearning(message.payload)) {
+        console.warn('bridge: invalid learning');
+        return;
+      }
+      if (message.payload.rev < lastLearningRev) return;
+      lastLearningRev = message.payload.rev;
+      onLearning(message.payload);
       return;
     }
     if (message.type === 'settingResult') {

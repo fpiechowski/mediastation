@@ -6467,7 +6467,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-usta
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
 owner: epic-instalator, ticket 6.2
-status: open
+status: closed
+resolution: 2026-12-28 (auto), Dev 6.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/install.ps1` woła `MediaStation.exe --register` bez `--autostart`, a tryb zachowuje `Enabled` wyzwalacza „at logon” (commit `5a550579`). Dowód: `InstallScriptTests.A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off` i `RegisterModeTests.The_start_with_windows_stays_unless_the_argument_sets_it`. Bieg na żywo `not-applicable` (live checks off).
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
 ### DW-598: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
@@ -6573,7 +6574,8 @@ severity: medium
 reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i odmawia zakończenia takiego procesu. `KillTree` łapie `Win32Exception` tak, jakby proces już się skończył. `StopCoreAsync` nie sprawdza wyniku i zawsze wysyła `ProcessExited` oraz `CommandCompleted`. Zamknięcie, ukrycie, usunięcie albo restart kafelka mówi więc, że program się skończył, choć jego okno dalej jest na wierzchu, a restart może uruchomić drugą kopię. Kod jest starszy niż 2.10. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa: po zabiciu sprawdzić, czy proces i właściciel okna żyją, i wtedy odpowiedzieć błędem zamknięcia (`appCloseFailed`).
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-656 i DW-609.
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6833,7 +6835,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Failed`) albo wpis jest `Unavailable`. Ekran się wtedy nie zmienia. Komunikat `moonlight` nie niesie stanu tego wpisu, a jego kafelek jest domyślnie ukryty, gdy istnieje `apps.json`. Dla niesparowanego komputera to jedyny przycisk na ekranie. Przy `Unavailable` nie ma też wpisu w logu. Decyzja UX już jest: UX-49 (EXPERIENCE, „Okno Moonlight się nie otworzyło”, `master` z 2026-12-27) daje teksty dla nieudanego startu i dla braku Moonlight, mówi, kiedy linia znika, i obejmuje też nagłówek podstrony „Dodaj komputer”. Zostaje wykonanie: stan wpisu w `moonlight`, linia na ekranie, teksty `pl` i `en` i `IgnoredIntent` przy `Unavailable`. Ticket 3.8 potrzebuje kryterium z UX-49.
 owner: 3.8
-status: open
+status: done 2026-12-27
+resolution: ticket 3.8 (UX-49): komunikat `moonlight` niesie `openFailure` (`seq`, `reason`: `failed` albo `moonlightMissing`), ekran komputera i podstrona „Dodaj komputer” pokazują tekst do następnego OK albo wyjścia, `Unavailable` daje `IgnoredIntent`; testy `OrchestratorMoonlightProgramTests` i `moonlightSection.test.tsx` (ALDER, 2026-12-27 (auto)).
 
 ### DW-637: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6851,6 +6854,33 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
+status: open
+
+### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
+origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Install/InstallDefaults.cs` (`ShutdownEventName`), `src/MediaStation.App/Setup/ShutdownMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gdy folder A ma własne procesy, `--shutdown` z A ustawia event, więc supervisor i aplikacja z folderu B w tej samej sesji też się kończą. Zabicie dotyczy tylko procesów z A. Może się to zdarzyć na komputerze z dwiema instalacjami, na przykład instalacja kontroli obok prawdziwej. Przegląd 6.2 dodaje: `--shutdown` kasuje event po końcu procesów z A. Supervisor z B, który sprawdza event dopiero po końcu swojego dziecka, może go już nie zobaczyć i wznowić aplikację albo policzyć nieudany start. Naprawa wymaga zmiany AD-32 (nazwa eventu zależna od katalogu instalacji) i zasady przejścia dla wersji ze starą nazwą.
+owner: backlog
+status: open
+
+### DW-650: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs` (`Read`), `src/MediaStation.App/Setup/RegisterMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: `--register` czyta tylko `Enabled` wyzwalacza „at logon”. Gdy całe zadanie jest wyłączone, a wyzwalacz włączony, nowe zadanie jest włączone i MediaStation znowu startuje z Windows. Ustawienia pokazują przed tym „Wyłączone” (`ScheduledTaskTrigger.Read`) i radzą zainstalować ponownie. E06-REQ-04 mówi dosłownie o `Enabled` wyzwalacza, więc kod jest zgodny z wymaganiem, a przypadku wyłączonego zadania nie opisuje ani wymaganie, ani AD-32. Potrzebna jest decyzja w AD-32 (Winston). Propozycja: zadanie zostaje włączone, żeby działał `--launch`, a jego wyzwalacz jest wtedy wyłączony. `docs/release.md` opisuje dzisiejsze zachowanie.
+owner: backlog
+status: open
+
+### DW-651: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/CompositionRoot.cs` (`ShutdownListener`), `src/MediaStation.App/Supervise/SuperviseMode.cs`, `tools/check-install.ps1`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: Połączenie eventu z aplikacją i supervisorem pilnują tylko testy tekstu źródeł. Gdy aplikacja nie skończy się w 15 s, `--shutdown` ją zabija i też daje kod 0, więc porażki zwykłego zamknięcia nie widać po kodzie. Drugie ryzyko (niesprawdzone): po końcu supervisora, czyli procesu zadania, Harmonogram może zakończyć inne procesy jego joba, także Edge i Moonlight (przesłanka DW-356, pomiar w DW-401). AD-32 każe im działać dalej. Naprawa: próba na runnerze uruchamia aplikację przez zadanie z programem zastępczym, woła `--shutdown` i sprawdza kod 0, `superviseShutdown`, wpis `stop` z kodem 0, brak `shutdownKill` i działający program. Prawdziwe Edge i Moonlight sprawdza akceptacja epika na UM760.
+owner: epic-instalator, ticket 6.5
 status: open
 
 ### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu
@@ -6941,6 +6971,119 @@ location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
 reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Czas `selftests` w szacunku to dolna granica (limit zatrzymał ten krok), więc biegów może być mniej. Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33. Druga droga: szerszy filtr ścieżek w `ci.yml`. Zmiana tylko w `.agents/**`, `_bmad/**`, `AGENTS.md` albo `skills-lock.json` uruchamia dziś pełny bieg; najpierw trzeba sprawdzić, czy żaden self-test nie czyta tych plików.
+owner: backlog
+status: open
+
+### DW-652: drugi stop w czasie trwającego stopu mówi o końcu, choć program może działać
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: `StopCoreAsync` wyjmuje sesję z mapy przed stopem, a po nieudanym stopie oddaje ją dopiero na końcu. Drugi `StopApp` w tym czasie nie widzi sesji i wysyła `ProcessExited` oraz `CommandCompleted`, więc usunięcie albo ukrycie kafelka się uda, choć program może działać. Orchestrator wysyła taki stop dopiero po terminie `Stopping`, więc trzeba do tego stopu dłuższego niż termin (krótki `stoppingTimeout`, DW-614). Układ jest starszy niż 2.12. Wniosek jest z kodu; nikt tego nie uruchomił. Naprawa: pamiętać trwający stop aplikacji i odpowiadać drugiemu jego wynikiem. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał dwa układy z tej samej przyczyny. Stop, który przyjdzie, gdy start zamyka poprzedni proces (`RegisterForStartAsync`), bierze nową sesję bez procesu i zgłasza koniec. Gdy w czasie nieudanego stopu nowy start zarejestruje swoją sesję, `Retain` zapomina stary proces bez wpisu w logu.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-653: po restarcie MediaStation program z prawami administratora może nie zostać przejęty
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`Open`), `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: pamięć o programie, który przeżył stop, ginie po restarcie MediaStation. Gdy przejęcie (2.11) nie znajdzie albo nie otworzy takiego programu, usunięcie kafelka się uda, choć program działa. Niezależny przegląd 2.12 (2026-12-28 (auto), ran on ALDER) sprawdził proces, który daje tylko odczyt stanu: WMI (`ProcessCommandLines.All`) nie podaje jego ścieżki ani linii poleceń, więc przejęcie go pomija. Tak samo wyglądają `ctfmon` i `uihost`. Próba z prawdziwym programem administratora na UM760: uruchom go ręcznie jako administrator, uruchom MediaStation od nowa i usuń jego kafelek.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-654: nikt nie sprawdził na żywo stopu programu z prawami administratora
+origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `WaitOrReadExitAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium (unverified)
+reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-653). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-656).
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-655: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `ExitCode`, `WaitOrReadExitAsync`, `KillTree`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: gdy Windows odmawia pełnych praw, .NET nie trzyma uchwytu i przy każdym odczycie otwiera proces po numerze PID. Są trzy skutki. Gdy Windows użyje numeru ponownie między dwoma odczytami (250 ms), host nie zobaczy końca, a następny stop może trafić w obcy proces. Kodu wyjścia nie da się odczytać (`null`, sprawdzone na ALDER), więc zwykłe zamknięcie takiego programu na pierwszym planie daje `Failed`, zgodnie z AD-10. Na .NET 11.0.1 `Process.HasExited` daje `true` przy odmowie odczytu, a na .NET 10 rzuca wyjątek, więc po zmianie wersji nieznany stan znów byłby końcem. Naprawa: otworzyć raz uchwyt z `PROCESS_QUERY_LIMITED_INFORMATION` i `SYNCHRONIZE`, trzymać go do końca sesji, na nim czekać i z niego czytać kod.
+owner: backlog
+status: open
+
+### DW-656: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`, `RegisterForStartAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-653). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-657: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
+origin: bramka niezależnego przeglądu 2.12 na `40071be8`, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-window`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
+owner: backlog
+status: open
+
+### DW-658: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
+origin: niezależny przegląd 4.1 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/Input/RawInputBody.cs` (`TryReadHidUsage`), `src/MediaStation.Core/Input/InputPolicy.cs` (`OnHidConsumer`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
+severity: medium (unverified)
+reason: Czytnik zakłada, że raport Consumer to 16-bitowy usage: dwa bajty bez report ID albo bajty 1–2 po report ID. Do biletu 4.1 usage liczył się tylko dla urządzenia `remote` z `input.json`. Od 4.1 liczy się dla każdego urządzenia. Są dwa inne formaty. (1) Raport to mapa bitów, częsta w klawiaturach. Wtedy maska bitów staje się „usage”: można ją nauczyć jako przycisk, a bit głośności albo zasilania omija listę systemową AD-28. (2) Raport ma dwa bajty z report ID. Wtedy zwolnienie nigdy nie daje usage 0, więc krok nauki nie dostaje odpowiedzi i kończy się ciszą. Wniosek jest z kodu; nikt nie zmierzył takiego urządzenia. Naprawa: czytać usage przez `HidP_GetUsages` z danymi `RIDI_PREPARSEDDATA` urządzenia, a urządzenie bez tych danych pomijać w nauce. Dowód: testy na zapisanych raportach obu formatów i prawdziwy pilot na UM760.
+breaks: E04-REQ-01, E04-REQ-02 (epic-pilot-wersja-i-naprawa)
+owner: backlog
+status: open
+
+### DW-659: test `page-error.test.ts` „30 s liczy się od pierwszego wideo” pada na limicie 5 s przy obciążonej maszynie
+origin: bieg Dev i niezależny przegląd 4.1, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/drivers/netflix/page-error.test.ts:243`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
+severity: low
+reason: `npm test` o 07:11 dał 1 czerwony z 2899: `Test timed out in 5000ms` w „nowy dokument po reloadzie > 30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza” (`%TEMP%\mediastation-briefs\4.1-dev-test-7.log`). O 08:50 ten sam plik był zielony (2899 z 2899, `4.1-review-test-2.log`). Bilet 4.1 nie zmienia tego testu ani jego kodu. Test przesuwa sztuczny zegar o około 2 minuty krokami timerów, więc jego prawdziwy czas zależy od obciążenia. [ZAŁOŻENIE: przyczyną jest obciążenie przez równoległe sesje; nikt tego nie zmierzył.] Naprawa: własny limit czasu tego testu albo krótsze przesuwanie zegara.
+owner: backlog
+status: open
+
+### DW-660: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: medium
+reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
+owner: 3.12
+status: open
+
+### DW-661: otwarty ekran komputera nie mówi, że Moonlight zniknął
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
+owner: backlog
+status: open
+
+### DW-662: nieudane zamknięcie okna Moonlight zgłasza, że okno się nie otworzyło
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs` (`PlanMoonlightProgram`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Warunek „okno się nie otworzyło” obejmuje każde przejście `Stopping` → `Failed`, także termin zwykłego zamknięcia. Gdy klient nie kończy się po zamknięciu (ticket 2.12), Core zwiększa `openFailure`, więc ekran komputera albo „Dodaj komputer” może pokazać tekst, że okno się nie otworzyło. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: rozróżnić restart od zamknięcia i dodać test dla obu.
+owner: backlog
+status: open
+
+### DW-663: po zmianie programu Moonlight hosty widzą tylko nową ścieżkę
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/CompositionRoot.cs` (`moonlightExe`, `CreateNativeHost`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Klient starego programu może przeżyć stop (ticket 2.12), a użytkownik może potem wybrać inny program. Po ponownym starcie MediaStation adopcja szuka tylko nowej ścieżki, więc może powstać drugi klient. `ForeignProcesses` wyklucza tylko obecny program, więc wpis `native` ze starą ścieżką może przejąć żywego klienta. Gdy wyszukiwanie nic nie znajdzie, `moonlightExe` wraca do wyboru z chwili startu, a nie do obecnego. Żaden test wyścigów nie zmienia programu między nieudanym stopem a następną komendą. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: pamiętać ścieżki użyte w tym uruchomieniu i dodać przypadki w `HostSessionRaceTests`.
 owner: backlog
 status: open
 

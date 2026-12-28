@@ -67,6 +67,26 @@ public class ShellMessageGateTests
     }
 
     [Fact]
+    public void The_intents_of_the_learning_carry_their_values()
+    {
+        var start = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("startLearning", "{\"function\":\"home\"}"), Origin));
+        var decide = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("decideLearning", "{\"learnId\":3,\"keep\":true}"), Origin));
+
+        Assert.Equal(new StartLearning(ActionKind.Home), start.Intent);
+        Assert.Equal(new DecideLearning(3, true), decide.Intent);
+    }
+
+    [Theory]
+    [InlineData("startLearning", "{\"function\":\"pointerToggle\"}")]
+    [InlineData("startLearning", "{}")]
+    [InlineData("decideLearning", "{\"learnId\":\"3\",\"keep\":true}")]
+    [InlineData("learning", "{}")]
+    public void A_bad_message_of_the_learning_is_rejected(string type, string payload)
+    {
+        Assert.Equal(type, Rejected(Message(type, payload)).Type);
+    }
+
+    [Fact]
     public void Launch_intent_carries_app_id()
     {
         var accepted = Assert.IsType<ShellMessage.IntentAccepted>(
@@ -157,9 +177,19 @@ public class ShellMessageGateTests
         Assert.Equal(new OpenMoonlight(), open.Intent);
     }
 
-    // The refreshHosts of every computer is ticket 3.8: here it needs its computer.
+    // A refreshHosts without a computer is the whole list of the Moonlight section (ticket 3.8).
+    [Fact]
+    public void The_intents_of_the_Moonlight_section_are_accepted()
+    {
+        var refresh = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("refreshHosts", "{}"), Origin));
+        var link = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("openLink", "{\"link\":\"moonlightDownload\"}"), Origin));
+
+        Assert.Equal(new RefreshHosts(), refresh.Intent);
+        Assert.Equal(new OpenLink(ShellLink.MoonlightDownload), link.Intent);
+    }
+
     [Theory]
-    [InlineData("refreshHosts", "{}")]
+    [InlineData("openLink", "{\"link\":\"https://kino.example\"}")]
     [InlineData("refreshHosts", "{\"hostId\":\"\"}")]
     [InlineData("openMoonlight", "null")]
     public void Bad_intents_of_the_screen_of_a_computer_are_rejected(string type, string payload)

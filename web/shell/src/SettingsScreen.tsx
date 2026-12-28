@@ -1,15 +1,20 @@
-// The settings screens (AD-26): the section list with the tile list (also in the move mode) or the general rows, the page of one tile, the
-// subpage of a new tile, the program list and the form of a new website. They only draw: the navigation is in settingsNav.ts, and each value comes from the
-// `settings` message. An open text field (AD-27) is the one exception, with the values of the form: they show what the user types.
+// The settings screens (AD-26): the section list with the tile list (also in the move mode), the Moonlight section, the section "Remote" or the general rows, the page of
+// one tile, the subpage of a new tile or a new computer, the program list and the form of a new website. They only draw: the navigation is in
+// settingsNav.ts, and each value comes from the `settings` message, or from the `moonlight` message in the Moonlight section (AD-29). An open text
+// field (AD-27) is the one exception, with the values of the form: they show what the user types.
 import { Fragment, memo, type CSSProperties } from 'react';
 import type { ShellSettings, SettingsTile, SettingsTileKind, UiLanguage } from '../../contracts/generated/shell-settings';
 import type { ShellProgram } from '../../contracts/generated/shell-programs';
+import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
+import { focusedRow as focusedMoonlightRow, openFailureOf } from './moonlightRows';
+import { MoonlightSection } from './MoonlightSection';
 import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT, rowsOffset } from './layout';
-import { SettingRow } from './SettingRow';
+import { RemotePane } from './RemotePane';
+import { Chevron, SettingRow } from './SettingRow';
 import {
   autostartActive,
   formName,
@@ -38,7 +43,7 @@ import { text, type Language } from './text';
 import type { FieldText } from './textField';
 import { TextRow } from './TextRow';
 
-const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', general: 'tune', home: 'arrow_back' };
+const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', moonlight: 'sports_esports', remote: 'remote_gen', general: 'tune', home: 'arrow_back' };
 
 const KIND_ICONS: Record<SettingsTileKind, string> = {
   service: 'web_asset',
@@ -54,6 +59,8 @@ export interface SettingsScreenProps {
   /** `null` until the first `settings` message. */
   values: ShellSettings | null;
   nav: SettingsNav;
+  /** The `moonlight` message, or `null` until the first one. */
+  moonlight?: ShellMoonlight | null;
   shellOsk: boolean;
   onClick?: (target: ClickTarget) => void;
   /** A physical keyboard changed the open text field. */
@@ -63,7 +70,7 @@ export interface SettingsScreenProps {
   now?: Date;
 }
 
-export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTextInput, onTextSelect, now }: SettingsScreenProps) {
+export function SettingsScreen({ language, values, nav, moonlight = null, shellOsk, onClick, onTextInput, onTextSelect, now }: SettingsScreenProps) {
   const clock = useNow();
   const rows = tileRows(values, nav);
   // The same fallback as the navigation: a remembered row that is gone gives the first row.
@@ -77,6 +84,7 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
   const choice = nav.dialog?.kind === 'language' ? nav.dialog : null;
   const tabChoice = nav.dialog?.kind === 'tab' ? nav.dialog : null;
   const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
+  const reset = nav.dialog?.kind === 'resetRemote' ? nav.dialog : null;
   const form = nav.view === 'website' ? nav.form : null;
   const picker = nav.view === 'programs' ? nav.picker : null;
   // The tab that the dialog marks: of the form, or of the own tile of the page.
@@ -106,6 +114,8 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
       : GENERAL_ROWS.indexOf('userName');
   const shift = nav.edit ? fieldShift(PANE_TOP + editRow * (ROW_HEIGHT + ROW_GAP)) : 0;
   const shiftStyle = shift < 0 ? ({ '--field-shift': `${shift}px` } as CSSProperties) : undefined;
+  // On "Add a computer" the header says why the window did not open, in the place of "Saved" (UX-49).
+  const openFailure = nav.view === 'addComputer' ? openFailureOf(moonlight, nav.failedAfter) : null;
 
   return (
     <main className="screen settings">
@@ -113,18 +123,21 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
         <h1 className="settings__title">
           {page
             ? page.title
-            : text(
-                language,
-                form ? 'settings.website.title' : picker ? 'settings.kind.program' : nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title',
-              )}
+            : text(language, titleOf(nav))}
         </h1>
         <div className="header__right">
           <time className="clock">{formatClock(now ?? clock, values?.clock)}</time>
-          {nav.notice && (
+          {openFailure ? (
+            <span className="update-status settings-status" role="status">
+              {text(language, openFailure === 'moonlightMissing' ? 'moonlight.missing' : 'computer.openMoonlightFailed')}
+            </span>
+          ) : nav.notice && (
             <span className="update-status settings-status" role="status">
               {nav.notice.kind === 'closeFailed'
                 ? text(language, 'settings.closeFailed', { name: nav.notice.name })
-                : text(language, `settings.${nav.notice.kind}`)}
+                : nav.notice.kind === 'learning'
+                  ? text(language, `learning.result.${nav.notice.result}`)
+                  : text(language, nav.notice.kind === 'notMoonlight' ? 'moonlight.program.notMoonlight' : `settings.${nav.notice.kind}`)}
             </span>
           )}
         </div>
@@ -225,10 +238,16 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
             </SettingRow>
           ))}
         </ul>
+      ) : nav.view === 'addComputer' ? (
+        <AddComputer
+          language={language}
+          focused={focus}
+          onClick={() => onClick?.({ kind: 'moonlightOpen' })}
+        />
       ) : picker ? (
         <>
-          {/* Beside the pane, so it stays in its place while the list scrolls and also while Core reads it (UX-22). */}
-          <p className="page-status">{text(language, 'settings.programs.adminNote')}</p>
+          {/* Beside the pane, so it stays in its place while the list scrolls and also while Core reads it (UX-22). The Moonlight program has no tile. */}
+          {!picker.moonlight && <p className="page-status">{text(language, 'settings.programs.adminNote')}</p>}
           <ProgramList language={language} nav={nav} picker={picker} tiles={values?.tiles ?? []} focus={focus} onClick={onClick} />
         </>
       ) : form ? (
@@ -332,6 +351,23 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
               />
             </ul>
           )}
+          {nav.section === 'moonlight' && (
+            <MoonlightSection
+              language={language}
+              moonlight={moonlight}
+              focused={{ row: focusedMoonlightRow(moonlight, nav.moonlightRow), drawn: focus && nav.view === 'pane' }}
+              onRow={(row) => onClick?.({ kind: 'moonlightRow', row })}
+            />
+          )}
+          {nav.section === 'remote' && values && (
+            <RemotePane
+              language={language}
+              buttons={values.remote}
+              row={nav.remoteRow}
+              focused={focus && nav.view === 'pane'}
+              onClick={(row) => onClick?.({ kind: 'remoteRow', row })}
+            />
+          )}
           {nav.section === 'tiles' && (
             <TileList
               language={language}
@@ -345,6 +381,15 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
         </>
       )}
 
+      {reset && (
+        <Dialog
+          title={text(language, 'dialog.resetRemote.title')}
+          body={text(language, 'dialog.resetRemote.body')}
+          options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.resetRemote.${id}`) }))}
+          focused={shellOsk ? null : reset.button}
+          onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
+        />
+      )}
       {hide && asked && (
         <Dialog
           title={text(language, 'dialog.hide.title')}
@@ -389,6 +434,38 @@ export function SettingsScreen({ language, values, nav, shellOsk, onClick, onTex
         />
       )}
     </main>
+  );
+}
+
+/** The title of each view but the page of a tile. */
+function titleOf(nav: SettingsNav) {
+  if (nav.view === 'website') return 'settings.website.title';
+  if (nav.view === 'programs') return nav.picker?.moonlight ? 'moonlight.program' : 'settings.kind.program';
+  if (nav.view === 'addComputer') return 'moonlight.add';
+  return nav.view === 'addKind' ? 'settings.tile.add' : 'settings.title';
+}
+
+/** How to add a computer in the Moonlight window, and the button that opens it (AD-29). */
+function AddComputer({
+  language,
+  focused,
+  onClick,
+}: {
+  language: Language;
+  focused: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <ul className="pane pane--wide">
+      {(['moonlight.add.step1', 'moonlight.add.step2', 'moonlight.add.step3'] as const).map((step, index) => (
+        <li key={step} className="pane-note pane-note--long">
+          {index + 1}. {text(language, step)}
+        </li>
+      ))}
+      <li className={focused ? 'form-button form-button--focused' : 'form-button'} onClick={onClick}>
+        {text(language, 'computer.openMoonlight')}
+      </li>
+    </ul>
   );
 }
 
@@ -538,7 +615,10 @@ function ProgramList({ language, nav, picker, tiles, focus, onClick }: ProgramLi
   // The same fallback as the navigation: the last row without a program, and for a program that is not in the list.
   const found = list.findIndex((program) => program.programKey === key);
   const at = key === null || found < 0 ? list.length : found;
+  const { moonlight } = picker;
   const caption = (program: ShellProgram) => {
+    // The Moonlight program has no tile: only the current one says so (UX-37).
+    if (moonlight) return program.programKey === moonlight.current ? text(language, 'moonlight.program.current') : undefined;
     const tile = tileOfProgram(program, tiles);
     if (!tile) return undefined;
     if (tile.appId === appId) return text(language, 'settings.programs.thisTile');
@@ -554,7 +634,7 @@ function ProgramList({ language, nav, picker, tiles, focus, onClick }: ProgramLi
             program={program}
             sub={caption(program)}
             // In the list of a tile page, the program of another tile is inactive, and the caption is the reason (UX-33).
-            disabled={appId !== null && program.tileAppId !== appId && tileOfProgram(program, tiles) !== undefined}
+            disabled={!moonlight && appId !== null && program.tileAppId !== appId && tileOfProgram(program, tiles) !== undefined}
             focused={focus && index === at}
             onClick={onClick}
           />
@@ -595,12 +675,3 @@ const ProgramRow = memo(function ProgramRow({ program, sub, disabled, focused, o
     </SettingRow>
   );
 });
-
-/** The arrow of a row that OK opens. */
-function Chevron() {
-  return (
-    <span className="material-symbols setting-row__chevron" aria-hidden="true">
-      chevron_right
-    </span>
-  );
-}

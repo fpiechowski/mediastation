@@ -13,11 +13,13 @@ internal interface IHostProcess : IDisposable
 {
     int Id { get; }
 
+    /// <summary><c>true</c> only when the end of the process is known; <c>false</c> also when Windows denies the read of its state.</summary>
     bool HasExited { get; }
 
     /// <summary>Exit code, or <c>null</c> when the process is alive or the code cannot be read.</summary>
     int? ExitCode { get; }
 
+    /// <summary>Ends when the process has ended or <paramref name="cancellationToken"/> is cancelled; it throws when the process cannot be observed.</summary>
     Task WaitForExitAsync(CancellationToken cancellationToken);
 
     /// <summary>Graceful close of the main window; does not throw.</summary>

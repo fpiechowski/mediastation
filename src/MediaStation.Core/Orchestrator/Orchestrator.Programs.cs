@@ -55,7 +55,7 @@ public sealed partial class Orchestrator
             .Select(tile => entries[tile.AppId])
             .OfType<NativeApp>()
             .ToList();
-        return new ShellPrograms(
+        IReadOnlyList<ShellProgram> rows =
         [
             .. _programs
                 .OrderBy(program => program.Name, names)
@@ -65,7 +65,8 @@ public sealed partial class Orchestrator
                     program.Name,
                     program.Icon is { } file ? new ImageRef(ImageHost.Images, file) : null,
                     tiles.FirstOrDefault(tile => IsProgramOf(tile, program))?.Id)),
-        ]);
+        ];
+        return new ShellPrograms(rows, MoonlightProgramKey(rows));
     }
 
     // The same program: for a program of the Store the same AUMID without case; else the same exe (the full path, without case, with either slash) and the

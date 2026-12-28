@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using MediaStation.App.Hosts;
@@ -444,15 +445,15 @@ public partial class NativeAppHostTests
         process.IgnoreKill = true;
 
         rig.Port.Stop(new StopApp(2, AppId));
-        await rig.AdvanceUntil(() => rig.Posted.Count >= 4);
-        await rig.Settled(4);
+        await rig.AdvanceUntil(() => rig.Posted.Count >= 3);
+        await rig.Settled(3);
 
         var warning = Assert.Single(rig.Log.Entries, e => e.Msg == "processKillTimedOut");
         Assert.Equal(LogLevel.Warn, warning.Level);
         Assert.Equal(NativeAppHost.Src, warning.Src);
         Assert.Equal(process.Id, warning.Data!["pid"]);
         Assert.Equal(5.0, warning.Data["timeoutSeconds"]);
-        Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+        Assert.Equal([new CommandFailed(2, ErrorCode.Unexpected)], rig.Posted.Skip(2));
     }
 
     [Fact]
@@ -481,6 +482,56 @@ public partial class NativeAppHostTests
 
         Assert.Equal(1, process.CloseCalls);
         Assert.Equal([new ProcessExited(AppId), new CommandCompleted(2)], rig.Posted.Skip(2));
+    }
+
+    /// <summary>Ticket 2.12 (BUG-02): Windows denies the read of a process it protects (pid 4, System), and an unknown state is not an end.</summary>
+    [Fact]
+    public void A_process_that_windows_does_not_let_read_is_not_reported_as_ended()
+    {
+        using var process = new SystemHostProcess(Process.GetProcessById(4));
+
+        Assert.False(process.HasExited);
+    }
+
+    // Ticket 2.12: the wait of the real process when Windows refuses it (the read is allowed, the wait is not).
+    private static Task RefusedWait(CancellationToken cancellationToken) => Task.FromException(new Win32Exception(5));
+
+    [Fact]
+    public async Task A_refused_wait_reads_the_end_until_the_process_has_ended()
+    {
+        var reads = 0;
+
+        await SystemHostProcess.WaitOrReadExitAsync(RefusedWait, () => ++reads == 3, Ct);
+
+        Assert.Equal(3, reads);
+    }
+
+    [Fact]
+    public async Task A_refused_wait_ends_with_the_cancellation_while_the_process_runs()
+    {
+        using var cancel = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => SystemHostProcess.WaitOrReadExitAsync(RefusedWait, static () => false, cancel.Token));
+    }
+
+    [Fact]
+    public async Task A_refused_wait_lets_a_read_that_throws_go_to_the_caller()
+    {
+        var failure = await Assert.ThrowsAsync<Win32Exception>(
+            () => SystemHostProcess.WaitOrReadExitAsync(RefusedWait, static () => throw new Win32Exception(6), Ct));
+
+        Assert.Equal(6, failure.NativeErrorCode);
+    }
+
+    [Fact]
+    public async Task A_wait_that_works_reads_nothing()
+    {
+        var reads = 0;
+
+        await SystemHostProcess.WaitOrReadExitAsync(static _ => Task.CompletedTask, () => ++reads > 0, Ct);
+
+        Assert.Equal(0, reads);
     }
 
     [Fact]
@@ -1375,6 +1426,23 @@ public partial class NativeAppHostTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    // AD-29: the user picks another Moonlight while MediaStation runs; the host asks for the client each time.
+    [Fact]
+    public async Task The_Moonlight_client_that_the_user_picked_later_is_not_adopted()
+    {
+        const string picked = @"C:\Test\Portable\Moonlight.exe";
+        var client = Program(picked);
+        var rig = new Rig(client);
+        rig.Port.SetRegistry(new SetAppRegistry(0) { Entries = [client, new MoonlightApp("moonlight", AppCategory.Game, "PC", "pc.png")] });
+        rig.Client = () => picked;
+        rig.Adoptable(700, picked);
+
+        await rig.ProbeAndSearch();
+
+        Assert.Empty(rig.Posted);
+        Assert.Empty(rig.Log.Entries);
+    }
+
     // BUG-04: a stop of the desktop would take the taskbar with it. Without a known desktop no explorer.exe is safe.
     [Theory]
     [InlineData(@"C:\Windows\explorer.exe", 700)]
@@ -1485,7 +1553,7 @@ public partial class NativeAppHostTests
             new(20, @"C:\Other.exe", @"C:\Other.exe"),
         ];
         KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, 1), new(10, 1), new(11, 10), new(12, 99), new(20, 1)];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => null);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, static () => null);
 
         var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
@@ -1497,7 +1565,7 @@ public partial class NativeAppHostTests
     public void Without_the_process_tree_there_are_no_roots()
     {
         ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\"")];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, static () => 3000);
 
         Assert.Equal([700], NativeAdoption.Roots(processes, [new(Rig.OwnPid, 1)], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
         Assert.Empty(NativeAdoption.Roots(processes, [], Exe, [], moonlightRegistered: false, foreign, Rig.Split));
@@ -1512,7 +1580,7 @@ public partial class NativeAppHostTests
     {
         ProcessCommandLine[] processes = [new(700, Exe, $"\"{Exe}\""), new(701, Exe, $"\"{Exe}\"")];
         KeyValuePair<int, int>[] parents = [new(Rig.OwnPid, foreignPid == Rig.OwnPid ? 700 : 1), new(3000, foreignPid == 3000 ? 700 : 1), new(701, 700)];
-        var foreign = new ForeignProcesses(Rig.ProfilesDir, Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
+        var foreign = new ForeignProcesses(Rig.ProfilesDir, static () => Rig.MoonlightClient, Rig.OwnPid, () => foreignPid == 700 ? 700 : 3000);
 
         var roots = NativeAdoption.Roots(processes, parents, Exe, [], moonlightRegistered: false, foreign, Rig.Split);
 
@@ -1558,7 +1626,7 @@ public partial class NativeAppHostTests
                 windowTimeout ?? HostWindow.Timeout(30),
                 stoppingTimeout ?? TimeSpan.FromSeconds(45),
                 line => SplitArguments(line),
-                new ForeignProcesses(ProfilesDir, MoonlightClient, OwnPid, () => DesktopShellPid),
+                new ForeignProcesses(ProfilesDir, () => Client(), OwnPid, () => DesktopShellPid),
                 exe => FindExe(exe),
                 pid => ReadElevated(pid),
                 Activate,
@@ -1568,6 +1636,9 @@ public partial class NativeAppHostTests
         }
 
         public SteppedTime Time { get; } = new(new DateTimeOffset(2026, 11, 24, 12, 0, 0, TimeSpan.Zero));
+
+        /// <summary>The effective Moonlight client; a test changes it while the host lives (ticket 3.8).</summary>
+        public Func<string> Client { get; set; } = static () => MoonlightClient;
 
         public DateTimeOffset Started { get; }
 
@@ -1910,6 +1981,9 @@ public partial class NativeAppHostTests
 
         public volatile bool IgnoreKill;
 
+        /// <summary>The close of the main window (a stop before the window is attached) does not end the process.</summary>
+        public volatile bool IgnoreMainClose;
+
         /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
         public Exception? KillThrows { get; set; }
 
@@ -1942,7 +2016,10 @@ public partial class NativeAppHostTests
         public void CloseMainWindow()
         {
             Interlocked.Increment(ref _closeCalls);
-            Exit();
+            if (!IgnoreMainClose)
+            {
+                Exit();
+            }
         }
 
         public void KillTree()

@@ -134,7 +134,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await evaluate(current, CUT), name('programs-loading')).toEqual([]);
       await shoot(current, name('programs-loading'), size);
 
-      await host(current, 'programs', { programs: PROGRAMS });
+      await host(current, 'programs', { programs: PROGRAMS, moonlightProgramKey: null });
       await settle(current, '.setting-row--focused .setting-row__chevron');
       expect(await focusedLabel(current)).toBe('7-Zip File Manager');
       expect(await textsOf(current, '.setting-row__sub')).toEqual(words.captions);
@@ -197,7 +197,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
       expect(await focusedLabel(current)).toBe(words.row);
       await press(current, 'ok', '.pane-note');
       await asked();
-      await host(current, 'programs', { programs: PROGRAMS.map((item) => (item.programKey === 'k-amp' ? { ...item, tileAppId: amp.appId } : item)) });
+      await host(current, 'programs', { programs: PROGRAMS.map((item) => (item.programKey === 'k-amp' ? { ...item, tileAppId: amp.appId } : item)), moonlightProgramKey: null });
       await settle(current, '.setting-row--focused');
       expect(await focusedLabel(current)).toBe('Amp');
       expect(await textsOf(current, '.setting-row--focused .setting-row__sub')).toEqual([words.thisTile]);
@@ -225,7 +225,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
     await press(current, 'ok', '.setting-row--focused');
     await press(current, 'ok', '.pane--wide .setting-row--focused');
     await press(current, 'ok', '.pane-note');
-    await host(current, 'programs', { programs: PROGRAMS });
+    await host(current, 'programs', { programs: PROGRAMS, moonlightProgramKey: null });
     await settle(current, '.setting-row--focused .setting-row__chevron');
     await press(current, 'ok', '.setting-row--focused');
     const sent = await current.waitMessage((message) => message.type === 'changeSetting');
@@ -256,7 +256,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
     for (let step = 0; step < 4; step++) await press(current, 'down', '.setting-row--focused');
     expect(await focusedLabel(current)).toBe(words.row);
     await press(current, 'ok', '.pane-note');
-    await host(current, 'programs', { programs: PROGRAMS });
+    await host(current, 'programs', { programs: PROGRAMS, moonlightProgramKey: null });
     const name = 'Bardzo długa nazwa programu do telewizji';
     await host(current, 'settingResult', { changeId: (sent.payload as { changeId: string }).changeId, ok: false, errorCode: 'appCloseFailed', args: { name } });
     await settle(current, '.settings-status');
@@ -282,7 +282,7 @@ describe('L3 Shell: the program list in the built Shell', () => {
     await press(current, 'ok', '.pane--wide .setting-row--focused');
 
     await click(current, '.pane--wide .setting-row:nth-child(1)', '.pane-note');
-    await host(current, 'programs', { programs: PROGRAMS });
+    await host(current, 'programs', { programs: PROGRAMS, moonlightProgramKey: null });
     await settle(current, '.setting-row--focused .setting-row__chevron');
     expect(await evaluate(current, clickScript('.pane__list .setting-row:nth-child(2)'))).toMatchObject({ onElement: true });
 

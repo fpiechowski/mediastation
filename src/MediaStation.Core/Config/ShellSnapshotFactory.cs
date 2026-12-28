@@ -38,11 +38,19 @@ public static class ShellSnapshotFactory
             return [];
         }
 
-        var apps = config.Apps.Apps
-            .Select(app => new AppSnapshot(
-                app.Id, app.Category, AppLifecycleState.NotRunning, config.Preferences.TitleOf(app.Id, app.Title), config.IconOf(app), AppEntry.AppTypeOf(app), null, null, null))
-            .ToList();
+        // The same rules as the Orchestrator for a missing Moonlight, so the first snapshot agrees with the next ones (AD-29).
+        var absent = config.MoonlightProgram?.State == MoonlightProgramState.Missing;
         var wholeApps = config.Apps.Apps.Where(static app => app is MoonlightApp { IsAppMode: true }).Select(static app => app.Id).ToHashSet(StringComparer.Ordinal);
+        var apps = config.Apps.Apps
+            .Where(app => !(absent && !config.MoonlightWasHere(config.Preferences) && wholeApps.Contains(app.Id) && (config.AppsBuiltIn || app.Id == config.InternalMoonlightAppId)))
+            .Select(app =>
+            {
+                var missing = absent && app is MoonlightApp;
+                return new AppSnapshot(
+                    app.Id, app.Category, missing ? AppLifecycleState.Unavailable : AppLifecycleState.NotRunning, config.Preferences.TitleOf(app.Id, app.Title), config.IconOf(app),
+                    AppEntry.AppTypeOf(app), null, missing ? UnavailableReason.MoonlightMissing : null, null);
+            })
+            .ToList();
 
         // A remembered computer is in the first snapshot: the start asks no computer and reads no store before it (AD-29).
         var tiles = TileLayout.Arrange(
@@ -50,7 +58,8 @@ public static class ShellSnapshotFactory
             // An entry of the registry keeps its id, as in the Orchestrator.
             [.. config.Computers.Where(computer => config.Apps.Apps.All(app => app.Id != computer.HostId))],
             computer => new AppSnapshot(
-                computer.HostId, AppCategory.Game, AppLifecycleState.NotRunning, computer.Name, null, AppType.Moonlight, null, null, new ComputerSnapshot(ComputerState.Checking, null)),
+                computer.HostId, AppCategory.Game, absent ? AppLifecycleState.Unavailable : AppLifecycleState.NotRunning, computer.Name, null, AppType.Moonlight, null,
+                absent ? UnavailableReason.MoonlightMissing : null, new ComputerSnapshot(ComputerState.Checking, null)),
             app => wholeApps.Contains(app.AppId),
             config.AppsBuiltIn);
 

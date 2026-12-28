@@ -10,9 +10,10 @@ namespace MediaStation.App.Hosts.Native;
 
 /// <summary>
 /// The processes that belong to somebody else than a program tile (ticket 2.11): the folder of the browser profiles of MediaStation, the Moonlight
-/// client, the MediaStation process and the process of the Windows desktop. <paramref name="DesktopShellPid"/> gives <c>null</c> when Windows names no desktop.
+/// client, the MediaStation process and the process of the Windows desktop. <paramref name="MoonlightClient"/> gives the program that MediaStation starts now
+/// (AD-29). <paramref name="DesktopShellPid"/> gives <c>null</c> when Windows names no desktop.
 /// </summary>
-internal sealed record ForeignProcesses(string ProfilesDir, string MoonlightClient, int OwnPid, Func<int?> DesktopShellPid);
+internal sealed record ForeignProcesses(string ProfilesDir, Func<string> MoonlightClient, int OwnPid, Func<int?> DesktopShellPid);
 
 /// <summary>The rule that says which live processes a <c>native</c> entry may adopt (AD-10), without any call to Windows.</summary>
 internal static class NativeAdoption
@@ -39,7 +40,7 @@ internal static class NativeAdoption
     {
         // Every candidate has the path and the arguments of the entry, so these three answers are the same for all of them.
         if (HasProfileIn(args, foreign.ProfilesDir)
-            || (moonlightRegistered && IsSamePath(foreign.MoonlightClient, exePath))
+            || (moonlightRegistered && IsSamePath(foreign.MoonlightClient(), exePath))
             || IsFileName(exePath, VersionFolder.ExeName))
         {
             return [];

@@ -19,6 +19,7 @@ using MediaStation.App.Platform.Audio;
 using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
+using MediaStation.App.Setup;
 using MediaStation.App.Shell;
 using MediaStation.App.Smoke;
 using MediaStation.App.Supervise;
@@ -30,6 +31,7 @@ using MediaStation.Core.Diagnostics;
 using MediaStation.Core.Input;
 using MediaStation.Core.Install;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Moonlight;
 using MediaStation.Core.Orchestrator;
 using MediaStation.Core.Ports;
 using MediaStation.Core.Supervise;
@@ -99,6 +101,14 @@ public static class CompositionRoot
             return;
         }
 
+        // AD-32: the setup modes work on an installation, also on a running one, and end here: no mutex, no window, no start of the app.
+        // `--register` does not ask for the data root, so it can repair a bad install.json.
+        if (StartDecision.TryGetSetup(args, out var setup))
+        {
+            app.Shutdown(SetupMode.Run(setup, AppContext.BaseDirectory, AppVersion(), ResolveDataRoot));
+            return;
+        }
+
         // AD-17: install.json beside the version folder is the only source of a data root other than the default. An invalid
         // file ends the process before any log entry or mutex (there is no data root to write to), and the supervisor does
         // not restart it. Supervisor and child both go through this path.
@@ -146,6 +156,13 @@ public static class CompositionRoot
             return;
         }
 
+        if (decision is StartDecision.Register or StartDecision.Shutdown or StartDecision.Launch)
+        {
+            // Not reached in practice: TryGetSetup ends these modes before the data root is resolved. The arm keeps them out of StartRun.
+            app.Shutdown((int)ExitCode.InvalidArguments);
+            return;
+        }
+
         if (decision is StartDecision.Supervise supervise)
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
@@ -179,6 +196,13 @@ public static class CompositionRoot
 
         StartRun(app, log, time);
         AttachStopLogging(app, log);
+
+        // AD-32: `--shutdown` ends the running app through this event, with or without a supervisor.
+        var shutdownListener = new ShutdownListener(
+            InstallDefaults.ShutdownEventName,
+            () => app.Dispatcher.BeginInvoke(() => app.Shutdown((int)ExitCode.Ok)),
+            log);
+        app.Exit += (_, _) => shutdownListener.Dispose();
 
         // Zawieszenie UI na żądanie (S10) dopiero po pierwszym renderze: ApplicationIdle jest niżej niż Render,
         // więc okno istnieje i jest widoczne, a blokada nie zatrzymuje InputHubu ani pompy Actions.
@@ -312,7 +336,30 @@ public static class CompositionRoot
         var moonlightMemory = result.Config is null ? CatalogMemory.Empty : MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log);
         if (result.Config is { } withoutComputers)
         {
-            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))] } };
+            result = result with
+            {
+                Config = withoutComputers with
+                {
+                    Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))],
+                    MoonlightSeen = moonlightMemory.EverListed,
+                },
+            };
+            Config = result.Config;
+        }
+
+        // AD-29: the search for Moonlight starts before the first snapshot, so a missing program does not show as ready. It waits one second at most (INV-4).
+        var moonlightFiles = new WindowsMoonlightFiles();
+        var defaultMoonlight = MoonlightCli.DefaultExecutable(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles));
+        if (result.Config is { } unsearched
+            && MoonlightProgramPort.FindNow(
+                moonlightFiles,
+                unsearched.Settings.MoonlightExe,
+                defaultMoonlight,
+                unsearched.Preferences.MoonlightProgram,
+                log,
+                MoonlightProgramRules.FirstReadLimit) is { } program)
+        {
+            result = result with { Config = unsearched with { MoonlightProgram = program } };
             Config = result.Config;
         }
 
@@ -416,13 +463,19 @@ public static class CompositionRoot
             bridge.PublishSettingResult,
             bridge.PublishText,
             bridge.PublishPrograms,
-            bridge.PublishMoonlight);
+            bridge.PublishMoonlight,
+            bridge.PublishLearning);
         postsTo = loop;
+
+        // AD-29: the program of the Moonlight hosts is the one that the Orchestrator gave to the port, else the one of settings.json or of the default folder.
+        var moonlightProgram = new MoonlightProgramPort(moonlightFiles, config.Settings.MoonlightExe, defaultMoonlight, loop.Post, log);
+        app.Exit += (_, _) => moonlightProgram.Dispose();
+        Func<string?> moonlightExe = () => moonlightProgram.Effective ?? config.Preferences.MoonlightProgram ?? config.Settings.MoonlightExe;
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
             () => CreateWebHost(log, config, time, loop.Post),
-            () => CreateMoonlightHost(log, config, time, loop.Post),
-            () => CreateNativeHost(log, config, time, loop.Post),
+            () => CreateMoonlightHost(log, config, time, loop.Post, moonlightExe),
+            () => CreateNativeHost(log, config, time, loop.Post, moonlightExe),
             () => new MissingHostPort(log, loop.Post));
 
         // Scheduler timerów liczy termin na tym samym zegarze co log i power.
@@ -431,6 +484,10 @@ public static class CompositionRoot
         // Jedna kopia routingu dla portu (wątek Orchestratora) i polityki (wątek Input): key-down czyta ją bez
         // czekania na Orchestrator (AD-8), a port odrzuca `epoch` równy i starszy.
         var routing = new InputRoutingState();
+
+        // The start map with the learned buttons, so the first key needs no command (AD-28). On the config error screen they come from a readable
+        // preferences.json; the built-in values have none.
+        var inputMap = new InputMapState(config.Input, configError ? load.FileLearned : config.Preferences.Learned);
 
         // One queue and one thread (input-injection) call SendInput for both keyboard routes (ticket 10.9, DW-247, DW-251): a SendKey of the Orchestrator and a
         // character of the on-screen keyboard leave in the order of the calls, at least a gap apart. It is built and started before its two producers.
@@ -567,7 +624,7 @@ public static class CompositionRoot
             hosts,
             windowManager,
             audioRouter,
-            new InputHubRoutingPort(routing, log, managedWindows),
+            new InputHubRoutingPort(routing, log, managedWindows, inputMap),
             keyInjection,
             timers,
             oskPort,
@@ -595,10 +652,16 @@ public static class CompositionRoot
                     recovery.Copies,
                     loop.Post,
                     code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
-                    log));
+                    log),
+            moonlightProgram);
 
         loop.Start();
-        readinessGate.Attach(preferences.OpenWrites, loop.Post);
+        readinessGate.Attach(
+            preferences.OpenWrites,
+            loop.Post,
+            // AD-32: after a self-update the "Apps" entry and the shortcut still name the old version folder. Only an installed child of a
+            // supervisor repairs them, after it is ready.
+            _install is { } installed && supervisorPid is not null ? () => SetupMode.RefreshInstallEntry(installed, log) : null);
 
         // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
         if (!configError && _install is not null && supervisorPid is not null)
@@ -684,7 +747,7 @@ public static class CompositionRoot
                     ["pid"] = window?.Pid,
                     ["managed"] = managed,
                 }));
-            var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe);
+            var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe, inputMap);
             var traceInput = Environment.GetEnvironmentVariable("MS_INPUT_TRACE") == "1";
             IInputTarget inputTarget = traceInput ? new TracingInputTarget(inputPolicy, log, routing) : inputPolicy;
             inputHub = new InputHub(inputTarget, actionPump.Queue, actionSink, time, routing, traceInput ? log : null, foregroundProbe, log);
@@ -737,7 +800,7 @@ public static class CompositionRoot
     /// A client that still streams after a MediaStation restart is adopted by path and command line (ticket 10.7): the WMI list and
     /// <see cref="SystemHostProcess.Open"/> are the seams of that search.
     /// </summary>
-    private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
+    private static IAppHostPort CreateMoonlightHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post, Func<string?> moonlightExe)
     {
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         log.Info(Src, "moonlightHostEnabled", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));
@@ -746,7 +809,7 @@ public static class CompositionRoot
             post,
             new Win32WindowApi(),
             Win32ProcessSnapshot.ParentMap,
-            () => config.Settings.MoonlightExe,
+            moonlightExe,
             programFiles,
             File.Exists,
             () => Environment.GetEnvironmentVariables().Keys.Cast<string>().ToList(),
@@ -766,7 +829,7 @@ public static class CompositionRoot
     /// A live process is adopted by path and arguments, and never when it belongs to somebody else (ticket 2.11): the WMI list, the split of its command line
     /// and <see cref="ForeignProcesses"/> are the seams of that search.
     /// </summary>
-    private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post)
+    private static IAppHostPort CreateNativeHost(ILog log, LoadedConfig config, TimeProvider time, Action<IOrchestratorMessage> post, Func<string?> moonlightExe)
     {
         var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
         return new NativeAppHost(
@@ -782,7 +845,7 @@ public static class CompositionRoot
             HostWindow.Timeout(config.Settings.StartingTimeout),
             TimeSpan.FromSeconds(config.Settings.StoppingTimeout),
             WindowsCommandLine.Arguments,
-            new ForeignProcesses(Paths.Profiles, config.Settings.MoonlightExe ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
+            new ForeignProcesses(Paths.Profiles, () => moonlightExe() ?? MoonlightCli.DefaultExecutable(programFiles), Environment.ProcessId, DesktopShell.ProcessId),
             NativeExe.Find,
             ProcessElevation.Read,
             StoreApps.Activate,

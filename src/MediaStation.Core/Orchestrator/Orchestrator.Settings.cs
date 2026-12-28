@@ -41,6 +41,8 @@ public sealed partial class Orchestrator
             RemoveTile tile => OnRemoveTile(request.ChangeId, tile),
             AddProgram program => OnAddProgram(request.ChangeId, program),
             SetProgram program => OnSetProgram(request.ChangeId, program),
+            SetMoonlightProgram program => OnSetMoonlightProgram(request.ChangeId, program),
+            ResetRemote => OnResetRemote(request.ChangeId),
             _ => OrchestratorResult.None,
         };
     }
@@ -50,7 +52,7 @@ public sealed partial class Orchestrator
         // A computer has no process, so its value goes to the disk at once.
         _appsById.TryGetValue(change.AppId, out var app);
         var appId = change.AppId;
-        if ((app is null && !IsComputer(appId)) || IsRemoving(appId))
+        if ((app is null && !IsComputer(appId)) || (app is not null && app == _link) || IsRemoving(appId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -210,7 +212,7 @@ public sealed partial class Orchestrator
     // While a write of this address runs, the value on disk is not yet known, so the request writes (as the order of a tab).
     private OrchestratorResult OnSetWebsiteUrl(string changeId, SetWebsiteUrl change)
     {
-        if (!_appsById.TryGetValue(change.AppId, out var app) || app.Type != AppType.Website || IsRemoving(app.AppId))
+        if (!_appsById.TryGetValue(change.AppId, out var app) || app.Type != AppType.Website || app == _link || IsRemoving(app.AppId))
         {
             return Answer(changeId, SettingErrorCode.UnknownTile);
         }
@@ -349,6 +351,11 @@ public sealed partial class Orchestrator
 
     private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed)
     {
+        if (OnLearningWriteFailed(failed.CmdId))
+        {
+            return OrchestratorResult.None;
+        }
+
         if (!_settingWrites.Remove(failed.CmdId, out var write))
         {
             return null;
@@ -369,7 +376,8 @@ public sealed partial class Orchestrator
             _clock,
             _autostart,
             [.. Ordered(_preferences).Select(SettingsTileOf)],
-            _preferences.UserName);
+            _preferences.UserName,
+            RemoteButtons());
 
     // A computer has its own name and no choice but hidden and its place (AD-29).
     private SettingsTile SettingsTileOf(Tile tile) =>

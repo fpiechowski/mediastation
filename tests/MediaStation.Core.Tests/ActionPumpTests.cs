@@ -43,6 +43,21 @@ public class ActionPumpTests
     }
 
     [Fact]
+    public void A_button_of_the_learning_goes_to_observe_and_not_to_deliver()
+    {
+        var sink = new RecordingSink();
+        var pump = new ActionPump(sink, new RecordingErrorSink());
+        var button = new RawButtonObserved(1, ButtonSource.Key, null, ButtonPress.Short, false) { Code = 0xB3 };
+        pump.Queue.Enqueue(button);
+        pump.Queue.Enqueue(Message(2));
+
+        pump.Dispose();
+
+        Assert.Equal([button], sink.Observed);
+        Assert.Equal([2L], sink.Delivered.Select(action => action.TsMono));
+    }
+
+    [Fact]
     public void Dispose_delivers_actions_left_in_the_queue()
     {
         var sink = new RecordingSink();
@@ -172,6 +187,27 @@ public class ActionPumpTests
         public int ThrowOnAttempt { get; init; } = -1;
 
         public Thread? DeliveryThread { get; private set; }
+
+        private readonly List<RawButtonObserved> _observed = [];
+
+        public IReadOnlyList<RawButtonObserved> Observed
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _observed.ToArray();
+                }
+            }
+        }
+
+        public void Observe(RawButtonObserved button)
+        {
+            lock (_gate)
+            {
+                _observed.Add(button);
+            }
+        }
 
         public IReadOnlyList<ActionMessage> Delivered
         {

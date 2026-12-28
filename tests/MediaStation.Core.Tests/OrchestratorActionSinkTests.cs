@@ -73,6 +73,20 @@ public class OrchestratorActionSinkTests
     }
 
     [Fact]
+    public void A_button_of_the_learning_is_posted_once_and_leaves_no_entry()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var sink = new OrchestratorActionSink(log, posted.Add, new InputRoutingState());
+        var button = new RawButtonObserved(1, ButtonSource.Key, null, ButtonPress.Short, false) { Code = 0xB3 };
+
+        sink.Observe(button);
+
+        Assert.Same(button, Assert.Single(posted));
+        Assert.Empty(log.Entries);
+    }
+
+    [Fact]
     public void Report_logs_the_hub_error_and_posts_nothing()
     {
         var log = new RecordingLog();

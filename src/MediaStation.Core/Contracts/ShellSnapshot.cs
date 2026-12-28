@@ -34,6 +34,9 @@ public enum UnavailableReason
 
     /// <summary>Microsoft Edge is not installed, for a <c>web</c> or <c>website</c> tile.</summary>
     EdgeMissing,
+
+    /// <summary>Moonlight was there and is gone, for a tile of Moonlight or of a computer (AD-29, "Brak Moonlight").</summary>
+    MoonlightMissing,
 }
 
 /// <summary>The state of a computer of Moonlight as its tile shows it (AD-29).</summary>

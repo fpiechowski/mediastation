@@ -3,6 +3,7 @@ using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
 
@@ -283,6 +284,19 @@ public class CommandRouterTests
         router.Dispatch([routing]);
 
         Assert.Equal([routing], input.Executed);
+    }
+
+    [Fact]
+    public void The_input_map_goes_to_input_port()
+    {
+        var (router, _, window, input, _, _, _, _) = CreateRouter();
+        var map = new SetInputMap(8) { Learned = [new LearnedButton(ActionKind.Home, ButtonSource.Key, 0xB3)] };
+
+        router.Dispatch([map]);
+
+        Assert.Equal([map], input.Maps);
+        Assert.Empty(input.Executed);
+        Assert.Empty(window.Executed);
     }
 
     [Fact]
@@ -740,6 +754,48 @@ public class CommandRouterTests
         Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
     }
 
+    // AD-29: the commands of the Moonlight program have no app, so they go to the port also with an empty registry.
+    [Fact]
+    public void The_program_commands_go_to_the_moonlight_program_port_and_without_it_are_warnings()
+    {
+        var port = new FakeMoonlightProgramPort();
+        var log = new RecordingLog();
+        CommandRouter Router(IMoonlightProgramPort? program) => new(
+            new Dictionary<AppType, IAppHostPort>(),
+            new FakeWindowManager(),
+            new FakeAudioRouter(),
+            new FakeInputRouting(),
+            new FakeKeyInjection(),
+            new FakeTimerPort(),
+            new FakeOskPort(),
+            log,
+            moonlightProgram: program);
+        var find = new FindMoonlightProgram(3);
+        var inspect = new InspectMoonlightProgram(4) { Exe = @"C:\Test\Moonlight.exe" };
+        var use = new UseMoonlightProgram(5);
+
+        Router(port).Dispatch([find, inspect, use]);
+
+        Assert.Equal<Command>([find, inspect, use], port.Commands);
+        Assert.Empty(log.Entries);
+
+        Router(null).Dispatch([find, inspect, use]);
+
+        Assert.Equal(3, log.Entries.Count);
+        Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
+    }
+
+    private sealed class FakeMoonlightProgramPort : IMoonlightProgramPort
+    {
+        public List<Command> Commands { get; } = [];
+
+        public void Find(FindMoonlightProgram command) => Commands.Add(command);
+
+        public void Inspect(InspectMoonlightProgram command) => Commands.Add(command);
+
+        public void Use(UseMoonlightProgram command) => Commands.Add(command);
+    }
+
     private sealed class FakeMoonlightCatalog : IMoonlightCatalog
     {
         public List<ReadMoonlightStore> StoreReads { get; } = [];
@@ -935,6 +991,10 @@ public class CommandRouterTests
         public List<SetInputRouting> Executed { get; } = [];
 
         public List<SetManagedWindows> Managed { get; } = [];
+
+        public List<SetInputMap> Maps { get; } = [];
+
+        public void Execute(SetInputMap command) => Maps.Add(command);
 
         public void Execute(SetInputRouting command) => Executed.Add(command);
 
