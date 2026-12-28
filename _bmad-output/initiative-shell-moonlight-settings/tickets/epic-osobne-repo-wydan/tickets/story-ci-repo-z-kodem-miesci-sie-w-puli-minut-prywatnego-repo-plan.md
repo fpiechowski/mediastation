@@ -29,9 +29,9 @@ deferred:
       tools/run-gates.ps1 ($stepTable, -MutexWaitMinutes)
     severity: medium
   - summary: >-
-      DW-NEW-5.2-2: z szacunkiem ok. 127 min na bieg 1200 minut Windows prywatnego repo mieści ok. 9 pełnych biegów ci.yml, mniej niż 13 biegów z grudnia 2026.
+      DW-NEW-5.2-2: z szacunkiem ok. 138 min na bieg 1200 minut Windows prywatnego repo mieści ok. 8 pełnych biegów ci.yml, mniej niż 13 biegów z grudnia 2026.
     evidence: |-
-      Suma kroków szacunku to 7527,4 s (docs/release.md, "Gate time on two cores"). AD-33 zakłada 45-90 min bramki na 2 vCPU i 420-780 min na miesiąc.
+      Suma kroków szacunku to 8224 s (docs/release.md, "Gate time on two cores"). AD-33 zakłada 45-90 min bramki na 2 vCPU i 420-780 min na miesiąc.
     location: >-
       docs/release.md, AD-33 ("CI w prywatnym repo")
     severity: medium
@@ -208,8 +208,8 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 - verdicts: 27 findings — high 0, medium 5, low 19, false 3, maybe-false 0
 - Diff dla soczewek: `git diff master...HEAD` bez pliku planu.
 - findings:
-  - `[medium]` `[defer]` Blind: przy ok. 127 min na bieg 1200 minut mieści ok. 9 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-NEW-5.2-2`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.
-  - `[low]` `[patch]` Blind: AD-20 ma dalej stare wartości obok nowych — poprawione wartości („90 min”, „najwyżej 60”); reguły (`push: ['**']`, „najwyżej 30 min”, „do zbudowania”, „pomiar”) idą do Winstona pod `Open`; zgodę Program Leada na 270 min daje scalenie.
+  - `[medium]` `[defer]` Blind: przy ok. 138 min na bieg 1200 minut mieści ok. 8 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-NEW-5.2-2`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.
+  - `[low]` `[patch]` Blind: AD-20 ma dalej stare wartości obok nowych — poprawione wartości („90 min”, „najwyżej 60”); reguły (`push: ['**']`, „najwyżej 30 min”, „do zbudowania”, „pomiar”) idą do Winstona pod `Open`; zgodę Program Leada na nową wartość daje scalenie.
   - `[low]` `[patch]` Blind: DW-526 i DW-410 nieaktualne — DW-526 zamknięty, DW-410 z linią Update; numer `DW-NEW-5.2-1` nadaje scalenie (reguła DW), więc zostaje.
   - `[low]` `[patch]` Blind: nic nie sprawdza odczytów kroków `tools/` pod pominiętymi ścieżkami — reguła `Filter` czyta teraz `tools/*.test.mjs` z wierszem testu; wcześniejsze uzasadnienie (pomiar w klonie bez plików) odpadło razem z pomiarem; self-testy PowerShell zostają poza regułą (napisane w `docs/release.md`).
   - `[low]` `[reject]` Blind: wyjątki `NotReads` obejmują całe pliki — carried (2026-12-27): to dane reguły i repo tymczasowe.
@@ -234,7 +234,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[patch]` Intent: tabela nie pokazuje czasów wejściowych ani logów ALDER — `docs/release.md` mówi, że czas w tabeli to 2 razy najdłuższy czas, który bieg go dał, i wymienia bramki scalenia.
   - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-NEW-5.2-1`).
   - `[low]` `[patch]` Intent: AD-20 nie zgadza się sam ze sobą — jak wiersz Blind o AD-20.
-  - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o 9 biegach (`DW-NEW-5.2-2`).
+  - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o liczbie biegów (`DW-NEW-5.2-2`).
 
 ## Earlier dev attempt 1
 

@@ -266,9 +266,16 @@ The estimate:
 
 - **Base:** the longest time of each step in these runs:
   - the `ci.yml` runs 49750872416 (2026-12-16), 51779111288 (2026-12-25), 51861799793 (2026-12-25), 52159626217 (2026-12-27, a
-    red run) and 52231283453 (2026-12-28), on the runners of the public repository (4 vCPU);
-  - the gates of the ticket merges on ALDER from 2026-12-26 to 2026-12-28 (20 logical processors). No step was longer there than
-    in the runs of `ci.yml`.
+    red run) and 52231283453 (2026-12-28, a red run), on the runners of the public repository (4 vCPU);
+  - the gates of the ticket merges of 2.7, 2.8, 3.2, 3.3, 3.4, 4.4, 5.1, 6.1, backlog-63, backlog-64 and backlog-66 on ALDER,
+    from 2026-12-26 to 2026-12-28 (20 logical processors). No step was longer there than in the runs of `ci.yml`.
+
+  The longest times are from these runs:
+  - 52231283453: `dotnet-test`, `npm-contracts`, `npm-typecheck`, `npm-test`, `npm-test-edge` and `selftests`. In this run the
+    limit of 30 min stopped `selftests`, so its 1801 s is the lowest possible value;
+  - 52159626217: `check-checks-module`, `check-run-entries`, `check-dpad-verdict` and `check-watch-keys-prompt [7]`;
+  - 51861799793: `npm-build-shell`;
+  - 49750872416: the other steps.
 - **Factor for 2 cores: 2.** A step that uses all the cores takes at most 2 times as long on half the cores, and work on one core
   does not become slower. So 2 is the high end for the processor. The factor does not include the smaller memory of the private
   runner (8 GB, not 16 GB). On 2 cores the gate can also become red, not only slower, when a test waits for a fixed time.
@@ -287,15 +294,15 @@ The rules of the limits:
 
 | Step | Time on two cores, estimate (s) | Limit (min) |
 |------|---------------------------------|-------------|
-| dotnet-test | 1167 | 40 |
+| dotnet-test | 1421.8 | 50 |
 | dotnet-list-desktop | 6.8 | 5 |
 | npm-ci | 28.2 | 5 |
-| npm-contracts | 11 | 5 |
+| npm-contracts | 12 | 5 |
 | npm-build-shell | 18 | 5 |
-| npm-typecheck | 13 | 5 |
-| npm-test | 113.4 | 5 |
-| npm-test-edge | 1117 | 40 |
-| selftests | 3320.6 | 115 |
+| npm-typecheck | 14.2 | 5 |
+| npm-test | 124.8 | 5 |
+| npm-test-edge | 1263.8 | 45 |
+| selftests | 3602 | 125 |
 | check-checks-module [5.1] | 480.4 | 20 |
 | check-checks-module [7] | 385.4 | 20 |
 | check-run-entries [5.1] | 84.2 | 5 |
@@ -311,11 +318,11 @@ The rules of the limits:
 | check-log-append [5.1] | 21.4 | 5 |
 | check-log-append [7] | 13 | 5 |
 | coverage-map | 17.8 | 5 |
-| job (sum of the steps) | 7527.4 | 270 |
+| job (sum of the steps) | 8224 | 290 |
 
-The job limit is 2 × 7527.4 s + 15 min = 265.9 min, rounded up to 270 min. With these estimates one `ci.yml` run takes about
-127 minutes (the sum of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 9
-such runs.
+Each time in the table is 2 times the longest time of the step, so half of it is the time of the run. The job limit is
+2 × 8224 s + 15 min = 289.1 min, rounded up to 290 min. With these estimates one `ci.yml` run takes about 138 minutes (the sum
+of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 8 such runs.
 
 ## Publish without the workflow
 

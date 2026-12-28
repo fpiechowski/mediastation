@@ -4533,7 +4533,7 @@ Update 2026-12-03 (auto), Winston (architektura po epic-bramka-i-ci), ran on ALD
 Update 2026-12-12 (auto), Dev backlog-37, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zawężone przez backlog-37. Każdy krok bramki ma własny limit (5 do 25 min, najwyżej `-StepTimeoutMinutes`, który domyślnie jest 30 = `timeout-minutes` minus 30), więc jeden zawieszony krok daje `FAIL <krok>` z nazwą i raport przed limitem joba (na runnerze z biegu 48989339342 najwyżej ok. 51 min). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`) i `timeout-minutes` = budżet plus 10: dwa zawieszone kroki (`selftests` i `dotnet-test`) dają ok. 62,1 min i nie mieszczą się w 60 min (zob. DW-493).
 Update 2026-12-13 (auto), Dev backlog-38, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): decyzja użytkownika 2026-12-13 (user): `timeout-minutes` = 90 w obu workflowach; `-StepTimeoutMinutes` zostaje 30 (reguła dopuszcza teraz do 60). Wzorem DW-493 mieści się 6 zawieszonych kroków w najgorszej kolejności (5102,6 s), 7 nie (5417,6 s). Wpis zostaje `open` dla budżetu całej bramki (`-GateBudgetMinutes`); tekst AD-20 (60 min) aktualizuje Winston.
 Update 2026-12-26 (auto), Sofia (zamknięcie initiative-headless-tests), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): właściciel → `backlog`. Epika jest zamknięta. Status bez zmian.
-Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): od ticketu 5.2 `timeout-minutes` obu workflowów to 270 min, a `-StepTimeoutMinutes` 115 min; zawieszony krok kończy bramkę przed limitem joba (`RunGatesScriptTests`). Budżet całego biegu zostaje otwarty.
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): od ticketu 5.2 `timeout-minutes` obu workflowów to 290 min, a `-StepTimeoutMinutes` 125 min; zawieszony krok kończy bramkę przed limitem joba (`RunGatesScriptTests`). Budżet całego biegu zostaje otwarty.
 
 ### DW-411: Testy `MediaStation.App.Tests` bez cechy `Desktop`, które tworzą obiekty Win32 (okno message-only, `RegisterPowerSettingNotification`, `SystemEvents`), biegną w `ci.yml` na `windows-latest` i, od ticketu 2.9 (`94dfe47`), także w `release.yml`.
 origin: niezależny review ticketu 2.8, 2026-12-03 (auto), Review 2.8; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5343,10 +5343,11 @@ Update 2026-12-24 (auto), bmad-build-auto (etap dev), ran on ALDER (B760 Pro RS/
 origin: ticket 6.4 (Dev, bieg 2 `dotnet test`), 2026-12-12 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1:283` (`ReadAllText` pliku `npm-test.out.tmp`); test `MediaStation.Core.Tests.RunGatesSelfTestPart3Tests.The_part_of_the_self_test_of_the_gate_exits_0_and_runs_each_of_its_cases_once`, przypadek `step-timeout`
 source_spec: `_bmad-output/initiative-headless-tests/tickets/epic-zywy-bieg-raz-na-epike/tickets/story-mapa-pokrycia-pole-run-jako-lista-wywoan-schemat-i-test-mapy.md`
-severity: low
+severity: medium
 reason: Log `6.4-dev-test-2.log`: `FAIL selftest step-timeout: exit 1 ... 'run-gates-selftest-...\step-timeout\gate\npm-test.out.tmp' because it is being used by another process`. Po przekroczeniu czasu bramka zatrzymuje drzewo procesów i od razu czyta plik wyjścia; proces może go jeszcze trzymać. Ticket 6.4 nie zmienia `tools/run-gates.ps1` ani tego testu (zmienia tylko `tools/test-coverage-map.ps1` i `tools/coverage-map.schema.md`), więc to nie jego regres. Chwiejność pod obciążeniem. Naprawa: czytać plik z ponowieniem albo po `WaitForExit` procesów drzewa.
 owner: backlog
 status: open
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ten sam odczyt zatrzymał całą bramkę w CI. W biegu 52231283453 limit 30 min zatrzymał `selftests`, a `Read-LogText` (`tools/run-gates.ps1:289`) nie mógł czytać `selftests.out.tmp`, bo trzymał go inny proces. Bramka skończyła się wyjątkiem: bez linii `FAIL selftests`, bez raportu i bez `GATE FAIL`. Waga rośnie do medium.
 
 ### DW-495: Kody powodów `lock`, `busy`, `not-selected` i `no-profile` znaczą w części checków coś innego niż w AD-22
 origin: ticket 6.22 (Review, niezależny przegląd), 2026-12-13 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -5799,7 +5800,7 @@ status: done 2026-12-28
 Update 2026-12-22 (auto), Sofia (właściciele po epic-zywy-bieg-raz-na-epike), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): priorytet średni (P2), właściciel `backlog` bez zmiany, po DW-525 i po następnym biegu `ci.yml` na pushowanym `master` (push robi Program Lead). Powód: AD-20 („limit `selftests`”) daje kolejność: najpierw DW-525; zmiana limitu albo podział kroku zależy od czasu kroku `selftests` na runnerze po DW-525. Wyjątek: gdy ten bieg CI da `FAIL selftests` na limicie (zielony krok zatrzymany), wpis dostaje priorytet wysoki (P1) i ticket przed DW-525 (`LimitMinutes` kroku `selftests` do 30 min, AD-20).
 Update 2026-12-24 (auto), Sofia, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): ticket backlog-61 (MED-176, DW-535) podnosi limit kroku `selftests` do 30 min. Wpis zostaje otwarty, bo jego dowód to czas kroku w biegu `ci.yml` po pushu `master`.
 Update 2026-12-24 (auto), dev backlog-61, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): commit `fecb0458` ustawia `LimitMinutes = 30` w kroku `selftests` (`tools/run-gates.ps1`). Jeden zawieszony krok kończy teraz bramkę na runnerze po ok. 56 min, dwa po ok. 67 min. Wpis zostaje otwarty.
-Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bilet 5.2 ustawił limit kroku `selftests` na 115 min (ok. 4 razy najdłuższy czas na runnerze, 1660,3 s w biegu 52159626217), `-StepTimeoutMinutes` 115 i `timeout-minutes: 270`.
+Update 2026-12-28 (auto), Dev 5.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bilet 5.2 ustawił limit kroku `selftests` na 125 min, `-StepTimeoutMinutes` 125 i `timeout-minutes: 290`. Ryzyko tego wpisu się spełniło: w biegu 52231283453 (2026-12-28) limit 30 min zatrzymał `selftests` na runnerze.
 
 ### DW-527: `tools/live-run.ps1 -SelfTest` wymaga buildu projektów testów od 6.24, a opis `-SelfTest` mówi, że nie biegnie żadne prawdziwe `dotnet test`
 origin: Sofia (właściciele po epic-zywy-bieg-raz-na-epike), 2026-12-22 (auto), z planu odbioru epic-zywy-bieg-raz-na-epike (P3, Q3) i briefu Initiative Leada initiative-headless-tests; ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6862,15 +6863,15 @@ origin: przegląd etapu dev biletu 5.2, 2026-12-27 (auto); ran on ALDER (B760 Pr
 location: `tools/run-gates.ps1` (`$stepTable`, `$pureCheckTable`, `-MutexWaitMinutes`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
-reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 115 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Gdy limit jest bliski 120 min, druga bramka kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `_bmad/custom/bmad-build-auto.toml`, `fp-ticket-lead`) mówią o limicie tła „60 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
+reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 125 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Limit `selftests` (125 min) jest dłuższy niż czekanie drugiej bramki na mutex, więc ta kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `_bmad/custom/bmad-build-auto.toml`, `fp-ticket-lead`) mówią o limicie tła „60 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
 owner: backlog
 status: open
 
-### DW-NEW-5.2-2: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 9 razy w miesiącu
+### DW-NEW-5.2-2: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 8 razy w miesiącu
 origin: przegląd etapu dev #2 biletu 5.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym repo”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
 severity: medium
-reason: Szacunek z biletu 5.2 to ok. 127 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 9 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33.
+reason: Szacunek z biletu 5.2 to ok. 138 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 8 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33.
 owner: backlog
 status: open
