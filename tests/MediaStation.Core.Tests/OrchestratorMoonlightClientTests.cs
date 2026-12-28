@@ -86,6 +86,66 @@ public class OrchestratorMoonlightClientTests
         Assert.True(Assert.Single(ended.GameResults).Ok);
     }
 
+    // `quit` of "End the game" can end the stream of a new client, so a tile of Moonlight waits for its result.
+    [Theory]
+    [InlineData("no client")]
+    [InlineData("session")]
+    [InlineData("tile waits before the end")]
+    [InlineData("restart")]
+    public void A_moonlight_tile_starts_only_after_the_end_of_the_game(string before)
+    {
+        Ready();
+        if (before == "restart")
+        {
+            Running(Program);
+        }
+        else if (before != "no client")
+        {
+            Running(Game);
+        }
+
+        if (before == "tile waits before the end")
+        {
+            AssertDisconnect(Start(Program), Session);
+        }
+
+        var quit = Assert.Single(Step(new EndGame("e-1", A, null)).Commands.OfType<QuitGame>());
+        var started = before switch
+        {
+            "tile waits before the end" => Exit(Session),
+            "restart" => Step(new RestartApp(Program)),
+            _ => Start(Program),
+        };
+
+        Assert.DoesNotContain(started.Commands, command => command is StartApp);
+        if (before == "session")
+        {
+            AssertDisconnect(started, Session);
+            Assert.DoesNotContain(Exit(Session).Commands, command => command is StartApp);
+        }
+        else if (before == "restart")
+        {
+            Assert.DoesNotContain(Exit(Program).Commands, command => command is StartApp);
+        }
+
+        var ended = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, 0))), RunningGame.None);
+
+        Assert.Equal(Program, Assert.Single(ended.Commands.OfType<StartApp>()).AppId);
+        Assert.True(Assert.Single(ended.GameResults).Ok);
+    }
+
+    [Fact]
+    public void End_the_game_while_the_client_of_a_tile_starts_is_busy()
+    {
+        Ready();
+        Assert.Single(Start(Program).Commands.OfType<StartApp>());
+
+        var end = Step(new EndGame("e-1", A, null));
+
+        Assert.Empty(end.Commands.OfType<QuitGame>());
+        Assert.Equal(GameErrorCode.Busy, Assert.Single(end.GameResults).ErrorCode);
+    }
+
     [Theory]
     [InlineData("conflict")]
     [InlineData("off")]

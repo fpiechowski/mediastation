@@ -47,7 +47,9 @@ public sealed partial class Orchestrator
             return Refused(end.RequestId, GameErrorCode.UnknownGame, GameAction.End);
         }
 
-        if (_request is not null || _ending is not null || _end is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground)
+        // No `quit` while a client starts, also the one of a tile: it can end the stream of that client.
+        if (_request is not null || _ending is not null || _end is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground
+            || _apps.Exists(app => app.State == AppLifecycleState.Starting && HasLiveClient(app)))
         {
             return Refused(end.RequestId, GameErrorCode.Busy, GameAction.End);
         }

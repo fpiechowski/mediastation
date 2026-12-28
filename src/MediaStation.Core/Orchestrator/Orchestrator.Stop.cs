@@ -136,7 +136,7 @@ public sealed partial class Orchestrator
         // A restart of a client follows the one client rule (AD-30): a newer start of Moonlight wins, and another client ends before it.
         var client = stop.Restart && StartsClient(app);
         var superseded = client && (_request is not null || _clientStart is not null);
-        var waits = client && !superseded && _apps.Exists(other => !ReferenceEquals(other, app) && HasLiveClient(other));
+        var waits = client && !superseded && (_ending is not null || _apps.Exists(other => !ReferenceEquals(other, app) && HasLiveClient(other)));
         if (!stop.Restart || superseded || waits || AnotherAppIsActive(app))
         {
             app.State = AppLifecycleState.NotRunning;

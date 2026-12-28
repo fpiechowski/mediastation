@@ -7175,3 +7175,13 @@ evidence: `unknownGame` i `busy` nic nie pokazują. Dwa przypadki: „Wróć do 
 reason: UX nie ma tekstu dla tych odmów. Naprawa wymaga decyzji UX: linia pod nazwą komputera albo ukrycie opcji, która nie zadziała.
 owner: backlog
 status: open
+
+### DW-NEW-3.7-3: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry
+origin: przegląd scalenia `master` w 3.7 (soczewka Adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs` (`CloseSecondClient`, `DisconnectClient`), `Orchestrator.MoonlightSession.cs` (`OnAdoptSession`, `RememberOwnGame`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
+severity: low
+evidence: `OnAdoptSession` ustawia `_windowShown = false`, a `CloseSecondClient` zamyka sesję w tym samym kroku. `RememberOwnGame` zapisuje grę tylko przy `_windowShown`, więc `OwnGame` komputera zostaje pusty. Gra na komputerze działa dalej. Komputer, który nie daje pewnej odpowiedzi (`unknown`), nie pokazuje jej. Kod istnieje w 3.12; scalenie go nie zmienia.
+reason: Wymaga dwóch klientów po restarcie i komputera bez pewnej odpowiedzi. Naprawa: przy adopcji sesji jako drugiego klienta zapisać `OwnGame` komputera, bo adopcja już dowodzi okna strumienia.
+owner: backlog
+status: open
