@@ -464,12 +464,25 @@ public sealed class MoonlightCatalogTests : IDisposable
         const string newer = "{\"schemaVersion\":2,\"everListed\":true,\"computers\":[]}";
         Directory.CreateDirectory(Path.GetDirectoryName(Memory)!);
         File.WriteAllText(Memory, newer);
+        // An earlier change of version left a file under the same name.
+        File.WriteAllText(SetAside, "older");
         var catalog = Catalog(memory: MoonlightCatalogFile.Load(Memory, _log));
 
         Read(catalog, Stored(Uuid1, 1));
 
         Assert.Equal(newer, File.ReadAllText(SetAside));
         Assert.Equal(Uuid1, Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).Uuid);
+    }
+
+    [Fact]
+    public void A_memory_file_of_this_schema_version_stays_under_its_name()
+    {
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+
+        Read(catalog, Stored(Uuid1, 1));
+        Read(catalog, Stored(Uuid1, 1), Stored(Uuid2, 2));
+
+        Assert.Equal([Memory], Directory.GetFiles(Path.GetDirectoryName(Memory)!));
     }
 
     // M2 (DW-617): with no place for the old file there is no write; the next read of the store tries again.

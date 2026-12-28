@@ -434,13 +434,22 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         AssertUnreadable(MoonlightStoreError.UnknownFormat, Read());
     }
 
-    // S1
-    [Fact]
-    public void While_moonlight_saves_the_computers_come_from_the_backup_without_games()
+    // S1: Moonlight removes the array and writes it again, with its size last.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void While_moonlight_saves_the_computers_come_from_the_backup_without_games(bool removed)
     {
         Set("hostsbackup", "size", 1L, RegistryValueKind.QWord);
         CopyComputer(Host1, @"hostsbackup\1");
-        Delete("hosts", "size");
+        if (removed)
+        {
+            Root.DeleteSubKeyTree(Full("hosts"));
+        }
+        else
+        {
+            Delete("hosts", "size");
+        }
 
         var read = Read();
 
@@ -449,6 +458,15 @@ public sealed class MoonlightStoreReaderTests : IDisposable
         Assert.Equal((MoonlightStoreFixture.Uuid, MoonlightStoreFixture.Name), (computer.Uuid, computer.Name));
         Assert.Empty(computer.Games);
         Assert.Empty(_time.Pauses);
+    }
+
+    // A backup with no computers never wins over the array: an empty list would drop every remembered computer.
+    [Fact]
+    public void A_backup_of_size_0_leaves_the_array()
+    {
+        Set("hostsbackup", "size", 0L, RegistryValueKind.QWord);
+
+        AssertFixtureComputer(Read());
     }
 
     // S2
@@ -519,7 +537,9 @@ public sealed class MoonlightStoreReaderTests : IDisposable
             Line(_client.Certificate), Line(_client.Key), Line(_server.Certificate),
         ];
         Assert.NotEmpty(_log.Entries);
-        foreach (var secret in secrets)
+
+        // JSON writes "+" of a PEM line as an escape.
+        foreach (var secret in secrets.Concat(secrets.Select(secret => secret.Replace("+", "\\u002B", StringComparison.Ordinal))))
         {
             Assert.All(texts, text => Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase));
         }

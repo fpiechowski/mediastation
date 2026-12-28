@@ -14,7 +14,7 @@ namespace MediaStation.App.Tests;
 
 /// <summary>
 /// The real reader of the store of Moonlight behind the real catalog (ticket 3.10): a private registry hive with the fixture of the shape of the probe report,
-/// and a computer on the loopback over HTTP and HTTPS. No data folder and no log entry of these tests holds a certificate or a key.
+/// and a computer on the loopback over HTTP and HTTPS.
 /// </summary>
 public sealed class MoonlightStoreCatalogTests : IAsyncDisposable
 {
@@ -163,7 +163,10 @@ public sealed class MoonlightStoreCatalogTests : IAsyncDisposable
 
     private void AssertNoSecretInTheDataFolderOrTheLog()
     {
-        string[] keys = [Line(_client.Key), Line(_client.Certificate), Line(_server.Certificate), "PRIVATE KEY", "BEGIN CERTIFICATE"];
+        string[] lines = [Line(_client.Key), Line(_client.Certificate), Line(_server.Certificate)];
+
+        // JSON writes "+" of a PEM line as an escape.
+        string[] keys = [.. lines, .. lines.Select(line => line.Replace("+", "\\u002B", StringComparison.Ordinal)), "PRIVATE KEY", "BEGIN CERTIFICATE"];
         foreach (var file in Directory.EnumerateFiles(Data, "*", SearchOption.AllDirectories))
         {
             var content = File.ReadAllText(file);
