@@ -3,7 +3,7 @@ title: 'Pełna bramka trwa dużo krócej, z tymi samymi testami'
 type: refactor
 ticket: '67'
 created: '2026-12-28'
-status: ready-for-dev
+status: in-progress
 baseline_revision: 'bdefa502d3cc0194f1c7b9b8448785f8f152ac4a'
 route: full
 route_source: pinned
