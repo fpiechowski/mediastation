@@ -7087,7 +7087,7 @@ reason: Klient starego programu może przeżyć stop (ticket 2.12), a użytkowni
 owner: backlog
 status: open
 
-### DW-NEW-backlog-67-1: Dev i review nie mają reguły na zmianę `tools/process-pool.ps1`, a czas bramki w `AGENTS.md` jest nieaktualny
+### DW-664: Dev i review nie mają reguły na zmianę `tools/process-pool.ps1`, a czas bramki w `AGENTS.md` jest nieaktualny
 origin: Dev backlog-67 (bmad-build-auto), przegląd (lens blind-hunter), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `_bmad/custom/bmad-build-auto.toml` (reguły checków zmienionych ścieżek, `tools/`), `AGENTS.md` („Acceptance and verification”, czas `tools/run-gates.ps1`), `tools/run-pure-checks.ps1`
 source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
@@ -7097,7 +7097,7 @@ reason: to pliki kontekstu agentów; zmienia je tylko Process Lead. Naprawa: reg
 owner: backlog
 status: open
 
-### DW-NEW-backlog-67-2: progi zegarowe `ring-back` i `fetch-interceptor` biegną pod obciążeniem puli (unverified)
+### DW-665: progi zegarowe `ring-back` i `fetch-interceptor` biegną pod obciążeniem puli (unverified)
 origin: niezależny przegląd backlog-67 (A9, A10), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-dpad-title-steps.ps1` (`ring-back`, `$elapsed -lt $RingGapMs`), `tools/check-checks-module.ps1` (przypadki `fetch-interceptor-refuses-blank-and-a-service-page` i `fetch-interceptor-refuses-no-page`)
 source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
@@ -7107,7 +7107,7 @@ reason: czerwień nie wystąpiła. Przy pierwszej czerwieni tych przypadków bez
 owner: backlog
 status: open
 
-### DW-NEW-backlog-67-3: self-test `run-gates.ps1` wypisuje `SELFTEST PASS`, gdy błąd przerywa pętlę przypadków
+### DW-666: self-test `run-gates.ps1` wypisuje `SELFTEST PASS`, gdy błąd przerywa pętlę przypadków
 origin: Dev backlog-67 (bmad-build-auto), bieg starego kodu REQ-10, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (`Invoke-SelfTest`, pętla po przypadkach i linia `SELFTEST`)
 source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
@@ -7117,7 +7117,7 @@ reason: wada sprzed ticketu, poza jego celem. Naprawa: liczyć wykonane przypadk
 owner: backlog
 status: open
 
-### DW-NEW-backlog-67-4: przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7
+### DW-667: przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7
 origin: niezależny przegląd backlog-67 (V2), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` (`Run` uruchamia tylko `pwsh`), `tools/run-gates.ps1` (przypadki `step-timeout`, `step-timeout-orphan`, `step-output-held`, `pure-timeout`)
 source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`

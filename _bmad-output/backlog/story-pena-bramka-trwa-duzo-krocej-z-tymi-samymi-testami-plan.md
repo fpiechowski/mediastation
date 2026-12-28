@@ -19,7 +19,7 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-67-1: Dev i review nie mają reguły na zmianę tools/process-pool.ps1, a czas bramki w AGENTS.md jest nieaktualny.
+      DW-664: Dev i review nie mają reguły na zmianę tools/process-pool.ps1, a czas bramki w AGENTS.md jest nieaktualny.
     evidence: |-
       Reguła tools/ w _bmad/custom/bmad-build-auto.toml nie wymienia process-pool.ps1 ani run-pure-checks.ps1. AGENTS.md podaje czas bramki sprzed puli. To pliki kontekstu agentów (Process Lead).
   - summary: >-
@@ -27,15 +27,15 @@ deferred:
     evidence: |-
       Lens intent-alignment przeglądu backlog-67. Biegi tego etapu są w ## Verification; przypadki z wpisu nie były czerwone w żadnym biegu, który skończył się przed handoffem.
   - summary: >-
-      DW-NEW-backlog-67-2: Progi zegarowe ring-back (1250 ms) i fetch-interceptor (check-checks-module) biegną teraz pod obciążeniem puli (unverified).
+      DW-665: Progi zegarowe ring-back (1250 ms) i fetch-interceptor (check-checks-module) biegną teraz pod obciążeniem puli (unverified).
     evidence: |-
       Niezależny review backlog-67 (A9, A10). Trzy biegi czystych checków i trzy biegi self-testów w puli były zielone.
   - summary: >-
-      DW-NEW-backlog-67-3: Self-test run-gates.ps1 wypisuje SELFTEST PASS, gdy błąd przerywa pętlę przypadków.
+      DW-666: Self-test run-gates.ps1 wypisuje SELFTEST PASS, gdy błąd przerywa pętlę przypadków.
     evidence: |-
       Zdarzenie w biegu starego kodu REQ-10 (backlog-67-dev-test-19.log): 3 linie przypadków zamiast 10 i PASS z kodem 0. Klasa xUnit self-testu liczy linie, więc bramka to łapie.
   - summary: >-
-      DW-NEW-backlog-67-4: Przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7.
+      DW-667: Przypadki limitu czasu całej bramki biegną automatycznie tylko w pwsh 7.
     evidence: |-
       Niezależny review backlog-67 (V2). Klasy xUnit uruchamiają self-test bramki tylko przez pwsh; w 5.1 dowodzi go ręczny -SelfTest (backlog-67-dev-test-2..5.log, obie edycje zielone).
 ---
@@ -201,7 +201,7 @@ Siedem brakujących nazw `dotnet` (`RunGatesScriptTests` 4, `CiWorkflowTests` 2,
 - `[medium]` `[patch]` Runner self-testów nie drukował nic do końca puli — dodana linia `ended <check> [ed] <s> s` po każdym biegu (`OnEnd` puli); test klasy `ProcessPoolScriptTests` sprawdza te linie.
 - `[medium]` `[reject]` `check-checks-module [5.1]` ma w puli 219 s przy limicie 300 s — limity należą do ticketu 5.2; sprawdzić po scaleniu `master` z 5.2 (zapisane pod `Open` w handoffie).
 - `[low]` `[reject]` `run-pure-checks.ps1` nie ma testu — narzędzie dla dev; zmiana funkcji lub tabel bramki daje w nim głośny błąd, a test to więcej niż prosta poprawka.
-- `[medium]` `[defer]` Dev i review nie mają reguły, która prowadzi do `run-pure-checks.ps1`; zmiana samego `process-pool.ps1` nie wymaga żadnego checku w `_bmad/custom/bmad-build-auto.toml`; czas bramki w `AGENTS.md` jest nieaktualny — to pliki kontekstu agentów (Process Lead); DW-NEW-backlog-67-1.
+- `[medium]` `[defer]` Dev i review nie mają reguły, która prowadzi do `run-pure-checks.ps1`; zmiana samego `process-pool.ps1` nie wymaga żadnego checku w `_bmad/custom/bmad-build-auto.toml`; czas bramki w `AGENTS.md` jest nieaktualny — to pliki kontekstu agentów (Process Lead); DW-664.
 - `[low]` `[reject]` Po limicie CIM jest czytany przed zatrzymaniem Job Object — błędy CIM nie przerywają skryptu, więc zatrzymanie i tak następuje; odwrócenie kolejności psuje drogę zapasową.
 - `[low]` `[reject]` Błąd Job Object jest cichy — zostaje raport dzięki odczytowi współdzielonemu; linia ostrzeżenia zmieniałaby format raportu (REQ-08).
 - `[low]` `[reject]` Zabicie bramki z zewnątrz zostawia więcej dzieci — brak `KILL_ON_JOB_CLOSE` jest celowy (serwery kompilacji żyją dalej, D2).
@@ -254,9 +254,9 @@ Poprawka ujemnego czasu biegu (`fd70bee1`) jest prawidłowa.
 
 **Defer.**
 - D2 (A8, E8): limit 6 s w `process-runner-call-limit` self-testu `live-run`; DW-552.
-- D3 (A9, A10): progi 9 s i 1250 ms w czystych checkach; DW-NEW-backlog-67-2.
-- D4 (V2): przypadki limitu całej bramki biegną automatycznie tylko w pwsh 7; DW-NEW-backlog-67-4.
-- Z części 2: self-test bramki wypisuje `SELFTEST PASS`, gdy wyjątek przerywa pętlę przypadków. Wada jest starsza niż ticket; DW-NEW-backlog-67-3.
+- D3 (A9, A10): progi 9 s i 1250 ms w czystych checkach; DW-665.
+- D4 (V2): przypadki limitu całej bramki biegną automatycznie tylko w pwsh 7; DW-667.
+- Z części 2: self-test bramki wypisuje `SELFTEST PASS`, gdy wyjątek przerywa pętlę przypadków. Wada jest starsza niż ticket; DW-666.
 
 **Reject.**
 - A5: brak Job Object jest cichy. Plan zostawia wtedy listę procesów, a P3 i P9 zamykają skutek.
@@ -267,7 +267,7 @@ Poprawka ujemnego czasu biegu (`fd70bee1`) jest prawidłowa.
 
 **Dowody.**
 - Nazwy przypadków, porównanie z backlog-66: `selftest`, `check`, `vitest`, `vitest-edge` i cztery skrypty spoza inwentarza mają 0 brakujących. Brakuje 7 nazw `dotnet` i 1 nazwy `node`. Nie ma ich też w scalonym `master` (`cfabc55f`), a gałąź nie zmienia tych plików. Ten ticket nie usuwa żadnego przypadku.
-- Ręczne biegi `-SelfTest` (logi 2-5) mają po 30 linii `PASS selftest` na 30 przypadków części, więc wada DW-NEW-backlog-67-3 ich nie dotyczy.
+- Ręczne biegi `-SelfTest` (logi 2-5) mają po 30 linii `PASS selftest` na 30 przypadków części, więc wada DW-666 ich nie dotyczy.
 - REQ-10 na starym kodzie: `step-output-held` jest czerwony w obu edycjach. `step-timeout-orphan` nie jest pokazany jako czerwony; logi 19 i 21 pokazują tylko wyjątek odczytu w harnessie.
 
 **Decyzja (Ticket Lead, 2026-12-28 (auto)).** Trzy zielone biegi self-testów i czystych checków są na `2fc0e1eb`. Po poprawce czasu `fd70bee1` każdy z tych kroków ma jeden zielony bieg z `MS_GATE_PARALLEL=2`, a klasa `ProcessPoolScriptTests` ma 32/32. Pełny `dotnet test` i `run-gates.ps1 -SelfTest` nie biegły po tej poprawce. Lead przyjmuje ten stan: poprawka zmienia tylko pomiar czasu i czekanie na koniec procesu, a całość uruchamia bramka scalenia.
@@ -444,6 +444,6 @@ Status: built
 
 **Review.** Review w przebiegu: 29 ustaleń, 15 patch, 2 defer, 12 reject (`## Review Triage Log`). Niezależny review, część 1: P1-P11 zastosowane (`## Implementation Notes`). Część 2 sprawdziła te poprawki i nie wymaga dalszych (`## Independent review`), więc `followup_review_recommended: false`.
 
-**Ryzyka pozostałe.** Czas całej bramki i runner CI nie są zmierzone. `step-timeout-orphan` nie jest pokazany jako czerwony na starym kodzie. Progi zegarowe pod obciążeniem puli (DW-552, DW-NEW-backlog-67-2).
+**Ryzyka pozostałe.** Czas całej bramki i runner CI nie są zmierzone. `step-timeout-orphan` nie jest pokazany jako czerwony na starym kodzie. Progi zegarowe pod obciążeniem puli (DW-552, DW-665).
 
 `bmad-build-auto` jest przestarzały na rzecz `bmad-agent-dev` w trybie auto.
