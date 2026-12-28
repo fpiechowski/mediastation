@@ -6851,7 +6851,7 @@ origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro R
 location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: medium
-reason: `StopCoreAsync` wyjmuje sesję z mapy przed stopem, a po nieudanym stopie oddaje ją dopiero na końcu. Drugi `StopApp` w tym czasie nie widzi sesji i wysyła `ProcessExited` oraz `CommandCompleted`, więc usunięcie albo ukrycie kafelka się uda, choć program może działać. Orchestrator wysyła taki stop dopiero po terminie `Stopping`, więc trzeba do tego stopu dłuższego niż termin (krótki `stoppingTimeout`, DW-614). Układ jest starszy niż 2.12. Wniosek jest z kodu; nikt tego nie uruchomił. Naprawa: pamiętać trwający stop aplikacji i odpowiadać drugiemu jego wynikiem.
+reason: `StopCoreAsync` wyjmuje sesję z mapy przed stopem, a po nieudanym stopie oddaje ją dopiero na końcu. Drugi `StopApp` w tym czasie nie widzi sesji i wysyła `ProcessExited` oraz `CommandCompleted`, więc usunięcie albo ukrycie kafelka się uda, choć program może działać. Orchestrator wysyła taki stop dopiero po terminie `Stopping`, więc trzeba do tego stopu dłuższego niż termin (krótki `stoppingTimeout`, DW-614). Układ jest starszy niż 2.12. Wniosek jest z kodu; nikt tego nie uruchomił. Naprawa: pamiętać trwający stop aplikacji i odpowiadać drugiemu jego wynikiem. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał dwa układy z tej samej przyczyny. Stop, który przyjdzie, gdy start zamyka poprzedni proces (`RegisterForStartAsync`), bierze nową sesję bez procesu i zgłasza koniec. Gdy w czasie nieudanego stopu nowy start zarejestruje swoją sesję, `Retain` zapomina stary proces bez wpisu w logu.
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
@@ -6861,7 +6861,7 @@ origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro R
 location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`Open`), `src/MediaStation.App/Hosts/Native/NativeAdoption.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: medium (unverified)
-reason: pamięć o programie, który przeżył stop, ginie po restarcie MediaStation. Gdy przejęcie (2.11) nie znajdzie albo nie otworzy takiego programu, usunięcie kafelka się uda, choć program działa. Nie wiadomo, czy przejęcie odczytuje program z prawami administratora. Rozstrzygnie to próba na UM760: uruchom program jako administrator z kafelka, uruchom MediaStation od nowa i usuń kafelek.
+reason: pamięć o programie, który przeżył stop, ginie po restarcie MediaStation. Gdy przejęcie (2.11) nie znajdzie albo nie otworzy takiego programu, usunięcie kafelka się uda, choć program działa. Niezależny przegląd 2.12 (2026-12-28 (auto), ran on ALDER) sprawdził proces, który daje tylko odczyt stanu: WMI (`ProcessCommandLines.All`) nie podaje jego ścieżki ani linii poleceń, więc przejęcie go pomija. Tak samo wyglądają `ctfmon` i `uihost`. Próba z prawdziwym programem administratora na UM760: uruchom go ręcznie jako administrator, uruchom MediaStation od nowa i usuń jego kafelek.
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
@@ -6871,7 +6871,26 @@ origin: przegląd w etapie dev 2.12, 2026-12-27 (auto); ran on ALDER (B760 Pro R
 location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `WaitOrReadExitAsync`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: medium (unverified)
-reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Rozstrzygnie to akceptacja na UM760 (kroki `Live` w planie 2.12).
+reason: testy udają odmowę zabicia i czekania. To, że program z podniesionym tokenem tego samego użytkownika pozwala na odczyt, a odmawia czekania, jest wnioskiem z pomiaru `ctfmon` i `uihost` na ALDER. Niezależny przegląd 2.12 (2026-12-28 (auto)) dodał test `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, któremu Windows zostawia tylko odczyt stanu, idzie przez prawdziwy `SystemHostProcess` i `NativeAppHost`. Został sam program z podniesionym tokenem. Kroku `Live` z planu nie da się wykonać z programem, który wymaga administratora: `Process.Start` bez powłoki daje błąd 740 (sprawdzone na ALDER), więc start z kafelka pada, a przejęcie takiego programu nie widzi (DW-NEW-2.12-2). Dostępna próba to program, który sam uruchamia swoją kopię z prawami (DW-NEW-2.12-5).
+breaks: E02-REQ-13 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-NEW-2.12-4: host czyta koniec obcego procesu po numerze PID, bez własnego uchwytu
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/SystemHostProcess.cs` (`HasExited`, `ExitCode`, `WaitOrReadExitAsync`, `KillTree`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: low
+reason: gdy Windows odmawia pełnych praw, .NET nie trzyma uchwytu i przy każdym odczycie otwiera proces po numerze PID. Są trzy skutki. Gdy Windows użyje numeru ponownie między dwoma odczytami (250 ms), host nie zobaczy końca, a następny stop może trafić w obcy proces. Kodu wyjścia nie da się odczytać (`null`, sprawdzone na ALDER), więc zwykłe zamknięcie takiego programu na pierwszym planie daje `Failed`, zgodnie z AD-10. Na .NET 11.0.1 `Process.HasExited` daje `true` przy odmowie odczytu, a na .NET 10 rzuca wyjątek, więc po zmianie wersji nieznany stan znów byłby końcem. Naprawa: otworzyć raz uchwyt z `PROCESS_QUERY_LIMITED_INFORMATION` i `SYNCHRONIZE`, trzymać go do końca sesji, na nim czekać i z niego czytać kod.
+owner: backlog
+status: open
+
+### DW-NEW-2.12-5: stop mówi o końcu programu, gdy przeżyła go kopia z prawami administratora
+origin: niezależny przegląd 2.12, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/ProcessAppHost.cs` (`StopCoreAsync`, `RegisterForStartAsync`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
+severity: medium
+reason: o wyniku stopu decyduje tylko proces korzenia sesji (BUG-09 biletu 2.12). Gdy korzeń bez praw uruchomi swoją kopię z prawami administratora i dalej działa, stop zabija korzeń, a Windows odmawia zabicia kopii. Host wysyła wtedy `ProcessExited`, więc ukrycie albo usunięcie kafelka się udaje, choć okno programu zostaje. To główna droga do programu z prawami administratora: programu, który sam ich wymaga, MediaStation nie uruchomi (błąd 740), a przejęcie go nie znajdzie (DW-NEW-2.12-2). Objaw z DW-608 zostaje więc w tym przypadku. Bilet 2.12 wyłączył go ze swojego zakresu razem z DW-609. Wniosek jest z kodu; nikt nie uruchomił tego na żywo. Naprawa, najlepiej razem z DW-609: po zabiciu sprawdzić, czy żyje proces okna sesji, i pominąć `ApplicationFrameHost`.
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: backlog
 status: open
