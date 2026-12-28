@@ -6,6 +6,9 @@ public enum InputMode
     Shell,
     App,
     Osk,
+
+    /// <summary>A step of the learning of the remote (AD-28): no Actions, each button comes as <see cref="RawButtonObserved"/>.</summary>
+    Learning,
 }
 
 /// <summary>Typ aplikacji z <c>apps.json</c> (AD-11); wyznacza wiersz tabeli routingu (AD-8).</summary>
@@ -38,11 +41,13 @@ public enum PointerPolicy
 /// <c>null</c> albo <c>0</c> znaczy brak ograniczenia. Opcjonalny na końcu, żeby kod epiki 2 kompilował się
 /// bez zmian; wysyła go dopiero epic-osk.
 /// </param>
+/// <param name="LearnId">The learning of the step, only in the <see cref="InputMode.Learning"/> mode; the Events carry it back.</param>
 public sealed record SetInputRouting(
     long CmdId,
     InputMode Mode,
     AppType? AppType,
     PointerPolicy Pointer,
     long Epoch,
-    long? ClipHwnd = null)
+    long? ClipHwnd = null,
+    long? LearnId = null)
     : Command(CmdId);

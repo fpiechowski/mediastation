@@ -33,6 +33,23 @@ public class ShellOutboxTests
     }
 
     [Fact]
+    public void The_learning_is_latest_wins_and_goes_before_the_actions()
+    {
+        var outbox = Ready(() => 100);
+        var action = Act(100);
+        var latest = new ShellLearning(2, 1, LearningStage.Trial, ActionKind.Home, 20, null, null);
+
+        outbox.PublishLearning(new ShellLearning(1, 1, LearningStage.Step, ActionKind.Home, 10, null, null));
+        outbox.PublishAction(action);
+        outbox.PublishLearning(latest);
+
+        Assert.Equal(
+            [new ShellDelivery.LearningDelivery(latest), new ShellDelivery.ActionDelivery(action)],
+            outbox.Drain());
+        Assert.Equal(latest, outbox.LatestLearning);
+    }
+
+    [Fact]
     public void Snapshot_is_latest_wins_and_actions_keep_fifo_order()
     {
         var outbox = Ready(() => 100);

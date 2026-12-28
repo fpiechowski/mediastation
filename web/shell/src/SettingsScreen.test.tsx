@@ -15,6 +15,7 @@ const values: ShellSettings = {
     { appId: 'moonlight', category: 'game', kind: 'moonlightApp', title: 'Moonlight', hidden: false, url: null, own: false, programName: null, elevated: false },
   ],
   userName: '',
+  remote: [],
 };
 
 const open = openSettings(initialSettingsNav);

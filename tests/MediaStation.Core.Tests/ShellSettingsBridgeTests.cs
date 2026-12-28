@@ -13,7 +13,7 @@ public class ShellSettingsBridgeTests
     private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false, null);
 
     private static ShellSettings Values(long rev) =>
-        new(rev, SettingsLanguage.Pl, UiLanguage.Pl, SettingsLanguage.Pl, ClockFormat.H24, new AutostartSettings(true, null), [], "");
+        new(rev, SettingsLanguage.Pl, UiLanguage.Pl, SettingsLanguage.Pl, ClockFormat.H24, new AutostartSettings(true, null), [], "", []);
 
     private static ShellMoonlight Computers(long rev) => new(rev, null, null, [], false, null, null);
 
@@ -252,6 +252,20 @@ public class ShellSettingsBridgeTests
 
         Assert.Equal(["snapshot", "settings", "snapshot", "settings"], Types(view));
         Assert.Contains("\"rev\":7", view.Sent[3], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_page_that_loads_again_gets_the_trial_back_after_the_settings()
+    {
+        var (bridge, view, _) = Bridge();
+        bridge.PublishSettings(Values(7));
+        bridge.PublishLearning(new ShellLearning(2, 1, LearningStage.Trial, ActionKind.Home, 12, null, null));
+
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+
+        Assert.Equal(["snapshot", "settings", "learning", "snapshot", "settings", "learning"], Types(view));
+        Assert.Contains("\"stage\":\"trial\"", view.Sent[5], StringComparison.Ordinal);
     }
 
     [Fact]

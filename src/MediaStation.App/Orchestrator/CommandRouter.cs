@@ -188,6 +188,9 @@ public sealed class CommandRouter
                 case SetInputRouting routing:
                     _inputRouting.Execute(routing);
                     break;
+                case SetInputMap map:
+                    _inputRouting.Execute(map);
+                    break;
                 case SetManagedWindows managed:
                     _inputRouting.Execute(managed);
                     break;

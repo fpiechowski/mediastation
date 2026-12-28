@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MediaStation.App.Platform.Input;
+using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
@@ -38,6 +39,24 @@ public class InputHubRoutingPortTests
         Assert.Equal("blocked", data.GetProperty("pointer").GetString());
         Assert.Equal(1, data.GetProperty("epoch").GetInt64());
         Assert.False(data.TryGetProperty("appType", out _));
+    }
+
+    [Fact]
+    public void The_input_map_swaps_the_learned_buttons_and_logs_their_number_only()
+    {
+        var log = new RecordingLog();
+        var map = new InputMapState(new InputConfig([], []), []);
+        var port = new InputHubRoutingPort(new InputRoutingState(), log, null, map);
+
+        port.Execute(new SetInputMap(7) { Learned = [new LearnedButton(ActionKind.Home, ButtonSource.Key, 0xF7)] });
+
+        Assert.True(map.Current.TryGetKey(0xF7, out var kind));
+        Assert.Equal(ActionKind.Home, kind);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal((LogLevel.Info, "inputMap"), (entry.Level, entry.Msg));
+        var data = FormatData(entry);
+        Assert.Equal(["cmdId", "learned"], data.EnumerateObject().Select(property => property.Name).ToArray());
+        Assert.Equal(1, data.GetProperty("learned").GetInt32());
     }
 
     [Fact]

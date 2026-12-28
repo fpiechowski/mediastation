@@ -699,6 +699,7 @@ public class OrchestratorSettingsTests
             new AddProgram("k"),
             new SetProgram("plex", "k"),
             new SetMoonlightProgram("k"),
+            new ResetRemote(),
         };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));

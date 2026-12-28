@@ -3,6 +3,7 @@ using MediaStation.App.Platform.Window;
 using MediaStation.App.Shell;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 using MediaStation.Core.Ports;
 
@@ -283,6 +284,19 @@ public class CommandRouterTests
         router.Dispatch([routing]);
 
         Assert.Equal([routing], input.Executed);
+    }
+
+    [Fact]
+    public void The_input_map_goes_to_input_port()
+    {
+        var (router, _, window, input, _, _, _, _) = CreateRouter();
+        var map = new SetInputMap(8) { Learned = [new LearnedButton(ActionKind.Home, ButtonSource.Key, 0xB3)] };
+
+        router.Dispatch([map]);
+
+        Assert.Equal([map], input.Maps);
+        Assert.Empty(input.Executed);
+        Assert.Empty(window.Executed);
     }
 
     [Fact]
@@ -977,6 +991,10 @@ public class CommandRouterTests
         public List<SetInputRouting> Executed { get; } = [];
 
         public List<SetManagedWindows> Managed { get; } = [];
+
+        public List<SetInputMap> Maps { get; } = [];
+
+        public void Execute(SetInputMap command) => Maps.Add(command);
 
         public void Execute(SetInputRouting command) => Executed.Add(command);
 

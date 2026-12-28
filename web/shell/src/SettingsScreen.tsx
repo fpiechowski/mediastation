@@ -13,7 +13,8 @@ import { formatClock } from './headerInfo';
 import { focusedRow as focusedMoonlightRow, openFailureOf } from './moonlightRows';
 import { MoonlightSection } from './MoonlightSection';
 import { fieldShift, listOffset, NOTE_HEIGHT, PANE_HEIGHT, PANE_TOP, ROW_GAP, ROW_HEIGHT, rowsOffset } from './layout';
-import { SettingRow } from './SettingRow';
+import { RemotePane } from './RemotePane';
+import { Chevron, SettingRow } from './SettingRow';
 import {
   autostartActive,
   formName,
@@ -42,7 +43,7 @@ import { text, type Language } from './text';
 import type { FieldText } from './textField';
 import { TextRow } from './TextRow';
 
-const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', moonlight: 'sports_esports', general: 'tune', home: 'arrow_back' };
+const SECTION_ICONS: Record<Section, string> = { tiles: 'grid_view', moonlight: 'sports_esports', remote: 'remote_gen', general: 'tune', home: 'arrow_back' };
 
 const KIND_ICONS: Record<SettingsTileKind, string> = {
   service: 'web_asset',
@@ -83,6 +84,7 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
   const choice = nav.dialog?.kind === 'language' ? nav.dialog : null;
   const tabChoice = nav.dialog?.kind === 'tab' ? nav.dialog : null;
   const known = nav.dialog?.kind === 'knownService' ? nav.dialog : null;
+  const reset = nav.dialog?.kind === 'resetRemote' ? nav.dialog : null;
   const form = nav.view === 'website' ? nav.form : null;
   const picker = nav.view === 'programs' ? nav.picker : null;
   // The tab that the dialog marks: of the form, or of the own tile of the page.
@@ -133,7 +135,9 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
             <span className="update-status settings-status" role="status">
               {nav.notice.kind === 'closeFailed'
                 ? text(language, 'settings.closeFailed', { name: nav.notice.name })
-                : text(language, nav.notice.kind === 'notMoonlight' ? 'moonlight.program.notMoonlight' : `settings.${nav.notice.kind}`)}
+                : nav.notice.kind === 'learning'
+                  ? text(language, `learning.result.${nav.notice.result}`)
+                  : text(language, nav.notice.kind === 'notMoonlight' ? 'moonlight.program.notMoonlight' : `settings.${nav.notice.kind}`)}
             </span>
           )}
         </div>
@@ -355,6 +359,15 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
               onRow={(row) => onClick?.({ kind: 'moonlightRow', row })}
             />
           )}
+          {nav.section === 'remote' && values && (
+            <RemotePane
+              language={language}
+              buttons={values.remote}
+              row={nav.remoteRow}
+              focused={focus && nav.view === 'pane'}
+              onClick={(row) => onClick?.({ kind: 'remoteRow', row })}
+            />
+          )}
           {nav.section === 'tiles' && (
             <TileList
               language={language}
@@ -368,6 +381,15 @@ export function SettingsScreen({ language, values, nav, moonlight = null, shellO
         </>
       )}
 
+      {reset && (
+        <Dialog
+          title={text(language, 'dialog.resetRemote.title')}
+          body={text(language, 'dialog.resetRemote.body')}
+          options={(['cancel', 'confirm'] as const).map((id) => ({ id, label: text(language, `dialog.resetRemote.${id}`) }))}
+          focused={shellOsk ? null : reset.button}
+          onClick={(button) => onClick?.({ kind: 'dialogButton', button })}
+        />
+      )}
       {hide && asked && (
         <Dialog
           title={text(language, 'dialog.hide.title')}
@@ -653,12 +675,3 @@ const ProgramRow = memo(function ProgramRow({ program, sub, disabled, focused, o
     </SettingRow>
   );
 });
-
-/** The arrow of a row that OK opens. */
-function Chevron() {
-  return (
-    <span className="material-symbols setting-row__chevron" aria-hidden="true">
-      chevron_right
-    </span>
-  );
-}

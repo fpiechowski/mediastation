@@ -12,6 +12,9 @@ public abstract record ShellDelivery
     /// <summary>The settings values to send (latest wins, AD-26).</summary>
     public sealed record SettingsDelivery(ShellSettings Settings) : ShellDelivery;
 
+    /// <summary>The state of the learning of the remote to send, after the settings (latest wins, AD-28).</summary>
+    public sealed record LearningDelivery(ShellLearning Learning) : ShellDelivery;
+
     /// <summary>The computers of Moonlight and their games (latest wins), after the settings (AD-26, AD-29).</summary>
     public sealed record MoonlightDelivery(ShellMoonlight Moonlight) : ShellDelivery;
 
@@ -75,6 +78,8 @@ public sealed class ShellOutbox
     private readonly Queue<TextFieldMessage> _texts = new();
     private ShellSettings? _settings;
     private bool _settingsPending;
+    private ShellLearning? _learning;
+    private bool _learningPending;
     private ShellPrograms? _programs;
     private ShellMoonlight? _moonlight;
     private bool _moonlightPending;
@@ -136,6 +141,31 @@ public sealed class ShellOutbox
         {
             _settings = settings;
             _settingsPending = true;
+            return ScheduleLocked();
+        }
+    }
+
+    /// <summary>The latest <c>learning</c> message, or <c>null</c> before the first; the answer to <c>ready</c> after the settings.</summary>
+    public ShellLearning? LatestLearning
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _learning;
+            }
+        }
+    }
+
+    /// <summary>Keeps the latest <c>learning</c> message; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishLearning(ShellLearning learning)
+    {
+        ArgumentNullException.ThrowIfNull(learning);
+
+        lock (_gate)
+        {
+            _learning = learning;
+            _learningPending = true;
             return ScheduleLocked();
         }
     }
@@ -236,6 +266,7 @@ public sealed class ShellOutbox
         {
             _ready = true;
             _settingsPending = false;
+            _learningPending = false;
             _moonlightPending = false;
             _slot.TakePending();
             return _slot.Latest;
@@ -266,6 +297,7 @@ public sealed class ShellOutbox
         GameResult[] gameResults;
         bool ready;
         ShellSettings? settings = null;
+        ShellLearning? learning = null;
         ShellMoonlight? moonlight = null;
         ShellSnapshot? snapshot = null;
         ShellPrograms? programs;
@@ -291,6 +323,12 @@ public sealed class ShellOutbox
                     _settingsPending = false;
                 }
 
+                if (_learningPending)
+                {
+                    learning = _learning;
+                    _learningPending = false;
+                }
+
                 if (_moonlightPending)
                 {
                     moonlight = _moonlight;
@@ -310,6 +348,11 @@ public sealed class ShellOutbox
         if (settings is not null)
         {
             deliveries.Add(new ShellDelivery.SettingsDelivery(settings));
+        }
+
+        if (learning is not null)
+        {
+            deliveries.Add(new ShellDelivery.LearningDelivery(learning));
         }
 
         if (moonlight is not null)

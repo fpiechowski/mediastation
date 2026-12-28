@@ -98,7 +98,7 @@ const EXPECTED: Record<Language, Record<(typeof PAGES)[number]['name'], { chips:
 
 /** The fake `window.chrome.webview`: `ready` gets the first snapshot and the settings; `window.__host` sends one more message of the host. */
 function bridgeScript(language: Language): string {
-  const settings = { rev: 1, language, languageChoice: language, windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [], userName: 'Ola' };
+  const settings = { rev: 1, language, languageChoice: language, windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [], userName: 'Ola', remote: [] };
   return `(() => {
   const listeners = [];
   window.__host = (type, payload) => listeners.forEach((listener) => listener({ data: { v: 1, type, payload } }));

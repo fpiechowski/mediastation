@@ -17,10 +17,11 @@ import type { TextOpen } from '../../contracts/generated/text-open';
 import type { TextResult } from '../../contracts/generated/text-result';
 import { BLOCK_MS } from './computerNav';
 import { failureSeq, focusedRow, hostOfRow, moonlightRows, neighbourRow, type MoonlightRow, type OpenedWindow } from './moonlightRows';
+import { remoteRows, type LearningEnd, type RemoteFunction, type RemoteRow } from './learningNav';
 import { deleteBackward, insertText, TEXT_LIMITS, textAtEnd, textElements, withinLimit, type FieldText } from './textField';
 
 /** The entries of the section list, in order. `home` is not a section with content: OK on it leaves the settings. */
-export const SECTIONS = ['tiles', 'moonlight', 'general', 'home'] as const;
+export const SECTIONS = ['tiles', 'moonlight', 'remote', 'general', 'home'] as const;
 export type Section = (typeof SECTIONS)[number];
 
 /** The groups of the tile list, in the order of the tabs of the home screen; also the options of the tab of a new website. */
@@ -40,19 +41,21 @@ export const KNOWN_OPTIONS = ['show', 'add', 'cancel'] as const;
 export type KnownOption = (typeof KNOWN_OPTIONS)[number];
 
 /**
- * The question before the close of a tile that runs in the background, the question before the removal of a tile, the choice of the language,
+ * The question before the close of a tile that runs in the background, the question before the removal of a tile or of the learned buttons, the choice of the language,
  * the choice of the tab of a new website or of an own tile (`appId`), or the question about the built-in tile of its service.
  */
 export type SettingsDialog =
   | { kind: 'hide'; appId: string; button: DialogButton }
   | { kind: 'remove'; appId: string; button: DialogButton }
+  | { kind: 'resetRemote'; button: DialogButton }
   | { kind: 'language'; option: UiLanguage }
   | { kind: 'tab'; option: SettingsTile['category']; appId?: string }
   | { kind: 'knownService'; appId: string; option: KnownOption };
 
 export type Notice =
   | { changeId: string; kind: 'saved' | 'saveFailed' | 'notMoonlight' }
-  | { changeId: string; kind: 'closeFailed'; name: string };
+  | { changeId: string; kind: 'closeFailed'; name: string }
+  | { changeId: string; kind: 'learning'; result: 'alreadyWorks' | 'unchanged' | 'reverted' };
 
 /** The value of a text field that waits for its result: the answer to `commitText`. */
 export interface TextChange {
@@ -177,6 +180,8 @@ export interface SettingsNav {
   dialog: SettingsDialog | null;
   /** The focused (and remembered) row of the general section. */
   generalRow: GeneralRow;
+  /** The focused (and remembered) row of the section "Remote". */
+  remoteRow: RemoteRow;
   /** The focused row of the tile page. The page always opens on the switch. */
   pageRow: PageRow;
   /** The move mode of the pane: the list shows only the tab of the moved tile. */
@@ -209,6 +214,7 @@ export const initialSettingsNav: SettingsNav = {
   row: null,
   dialog: null,
   generalRow: 'language',
+  remoteRow: 'reset',
   pageRow: 'switch',
   move: null,
   edit: null,
@@ -231,7 +237,8 @@ export type SettingIntent =
   | { type: 'requestPrograms' }
   | { type: 'refreshHosts'; hostId?: undefined }
   | { type: 'openMoonlight' }
-  | { type: 'openLink' };
+  | { type: 'openLink' }
+  | { type: 'startLearning'; function: RemoteFunction };
 
 export interface SettingsStep {
   nav: SettingsNav;
@@ -259,6 +266,7 @@ export type SettingsTarget =
   | { kind: 'language' }
   | { kind: 'userName' }
   | { kind: 'autostart' }
+  | { kind: 'remoteRow'; row: RemoteRow }
   | { kind: 'dialogButton'; button: DialogButton }
   | { kind: 'languageOption'; option: UiLanguage }
   | { kind: 'moonlightRow'; row: MoonlightRow }
@@ -408,7 +416,7 @@ function languageStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 
 }
 
 /** The question before a hide or a removal: "Cancel" has the focus at the start, and Back is "Cancel". */
-function confirmStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hide' | 'remove' }>, action: Action): SettingsStep {
+function confirmStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: 'hide' | 'remove' | 'resetRemote' }>, action: Action): SettingsStep {
   switch (action.kind) {
     case 'up':
       return { nav: { ...nav, dialog: { ...dialog, button: 'cancel' } } };
@@ -419,7 +427,11 @@ function confirmStep(nav: SettingsNav, dialog: Extract<SettingsDialog, { kind: '
     case 'ok':
       if (action.phase !== 'press') return { nav };
       if (dialog.button !== 'confirm') return { nav: { ...nav, dialog: null } };
-      return dialog.kind === 'hide' ? send(nav, { kind: 'setTileHidden', appId: dialog.appId, hidden: true }) : removeTile(nav, dialog.appId);
+      return dialog.kind === 'resetRemote'
+        ? send(nav, { kind: 'resetRemote' })
+        : dialog.kind === 'hide'
+          ? send(nav, { kind: 'setTileHidden', appId: dialog.appId, hidden: true })
+          : removeTile(nav, dialog.appId);
     default:
       return { nav };
   }
@@ -467,7 +479,7 @@ function openField(nav: SettingsNav, field: OskTextField, appId: string | null, 
 
 /** Into the rows of the section: the remembered row, else the first. `home` has none; the first row of the tiles is "Add a tile". */
 function enterPane(nav: SettingsNav, rows: readonly SettingsTile[]): SettingsNav {
-  if (nav.section === 'general' || nav.section === 'moonlight') return { ...nav, view: 'pane' };
+  if (nav.section === 'general' || nav.section === 'moonlight' || nav.section === 'remote') return { ...nav, view: 'pane' };
   const row = rows.find((tile) => tile.appId === nav.row)?.appId ?? null;
   return nav.section === 'tiles' ? { ...nav, view: 'pane', row } : nav;
 }
@@ -731,6 +743,29 @@ export function moonlightArrived(nav: SettingsNav, previous: ShellMoonlight | nu
 }
 
 /**
+ * The rows of the section "Remote": OK asks before it gives the standard buttons back, or starts the learning of one function. The line of the
+ * learning comes from its end.
+ */
+function remoteStep(nav: SettingsNav, action: Action, values: ShellSettings | null): SettingsStep {
+  if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
+  if (!values) return { nav };
+  const rows = remoteRows(values.remote);
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, remoteRow: step(rows, rows.indexOf(nav.remoteRow), action) } };
+  if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
+  return nav.remoteRow === 'reset'
+    ? { nav: { ...nav, dialog: { kind: 'resetRemote', button: 'cancel' } } }
+    : { nav: { ...nav, notice: null }, intent: { type: 'startLearning', function: nav.remoteRow } };
+}
+
+/** The end of a learning that the screen showed: its line in the header, when the settings are open. */
+export function learningEnded(nav: SettingsNav, { learnId, result }: LearningEnd): SettingsNav {
+  if (!nav.open) return nav;
+  const changeId = `l${learnId}`;
+  const notice: Notice = result === 'saved' || result === 'saveFailed' ? { changeId, kind: result } : { changeId, kind: 'learning', result };
+  return { ...nav, notice };
+}
+
+/**
  * One Action while the settings are open. `apps` are the tiles of the snapshot: a tile that runs in the background asks before it is hidden.
  * `moonlight` is the last message of the Moonlight section, and `now` the clock of its 500 ms rule.
  */
@@ -753,6 +788,7 @@ export function applySettingsAction(
         return languageStep(nav, nav.dialog, action, values);
       case 'hide':
       case 'remove':
+      case 'resetRemote':
         return confirmStep(nav, nav.dialog, action);
       case 'tab':
         return tabStep(nav, nav.dialog, action, values);
@@ -793,6 +829,7 @@ export function applySettingsAction(
 
   if (nav.view === 'pane' && nav.section === 'general') return generalStep(nav, action, values);
   if (nav.view === 'pane' && nav.section === 'moonlight') return moonlightStep(nav, action, values, moonlight, now);
+  if (nav.view === 'pane' && nav.section === 'remote') return remoteStep(nav, action, values);
 
   if (nav.view === 'pane') {
     // "Add a tile" is the first row; a remembered tile that is gone gives it.
@@ -858,8 +895,8 @@ export function applySettingsClick(
   // A click beside an open field does nothing: the field keeps the focus. A dialog takes only the clicks on its own elements.
   const dialogKind: SettingsDialog['kind'] | null =
     target.kind === 'dialogButton'
-      ? nav.dialog?.kind === 'remove'
-        ? 'remove'
+      ? nav.dialog?.kind === 'remove' || nav.dialog?.kind === 'resetRemote'
+        ? nav.dialog.kind
         : 'hide'
       : target.kind === 'languageOption'
         ? 'language'
@@ -905,8 +942,10 @@ export function applySettingsClick(
       case 'userName':
       case 'autostart':
         return { ...nav, view: 'pane', section: 'general', generalRow: target.kind };
+      case 'remoteRow':
+        return { ...nav, view: 'pane', section: 'remote', remoteRow: target.row };
       case 'dialogButton':
-        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' | 'remove' }>), button: target.button } };
+        return { ...nav, dialog: { ...(nav.dialog as Extract<SettingsDialog, { kind: 'hide' | 'remove' | 'resetRemote' }>), button: target.button } };
       case 'languageOption':
         return { ...nav, dialog: { kind: 'language', option: target.option } };
       case 'moonlightRow':

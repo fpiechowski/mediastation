@@ -43,7 +43,7 @@ const row = (appId: string, category: SettingsTile['category'], hidden = false):
 });
 
 // The message order is not the tab order: the list groups by tab.
-const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')], userName: '' };
+const values: ShellSettings = { rev: 1, language: 'pl', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, tiles: [row('netflix', 'video'), row('pc', 'game'), row('plex', 'video')], userName: '', remote: [] };
 
 const app = (appId: string, state: ShellSnapshot['apps'][number]['state']): ShellSnapshot['apps'][number] => ({
   appId,
@@ -82,9 +82,10 @@ describe('entry and list of sections (E01-REQ-09)', () => {
   it('Up and Down stop at the ends of the section list', () => {
     expect(walk(list(), 'up').section).toBe('tiles');
     expect(walk(list(), 'down').section).toBe('moonlight');
-    expect(walk(list(), 'down', 'down').section).toBe('general');
-    expect(walk(list(), 'down', 'down', 'down').section).toBe('home');
+    expect(walk(list(), 'down', 'down').section).toBe('remote');
+    expect(walk(list(), 'down', 'down', 'down').section).toBe('general');
     expect(walk(list(), 'down', 'down', 'down', 'down').section).toBe('home');
+    expect(walk(list(), 'down', 'down', 'down', 'down', 'down').section).toBe('home');
   });
 
   it('orders the rows by tab, then as in the message', () => {
@@ -205,6 +206,7 @@ describe('the tile page and the move of a tile (E01-REQ-10)', () => {
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
     tiles: [row('netflix', 'video'), row('pc', 'game'), row('radio', 'video', true), row('plex', 'video')],
     userName: '',
+    remote: [],
   };
   const move = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsStep =>
     kinds.reduce<SettingsStep>((step, kind) => act(step.nav, kind, stopped, tab), { nav });

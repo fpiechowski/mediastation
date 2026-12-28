@@ -75,6 +75,13 @@ internal sealed class InputHolds
         _held[id] = NewHeldKey(kind, source, downTimeMs, swallow);
 
     /// <summary>
+    /// Starts an entry that never repeats: a key or button of a learning step (AD-28). Its release and autorepeat still follow
+    /// <paramref name="swallow"/>, also after the step ended.
+    /// </summary>
+    internal void Hold(HeldId id, ActionKind kind, ActionSource source, long downTimeMs, bool swallow) =>
+        _held[id] = new HeldKey(kind, source, downTimeMs, null, 0, null, swallow, LastSeenAt: _time.GetUtcNow());
+
+    /// <summary>
     /// Arms the single pending <c>long</c> for the entry of <paramref name="id"/>, with the deadline
     /// <see cref="LongPressMs"/> from now on the provider clock. Returns <c>false</c> when another long press already
     /// waits (AD-8: one long deadline, so a second OK held in parallel gets <c>press</c> at once).
@@ -257,7 +264,8 @@ internal sealed class InputHolds
             return;
         }
 
-        if (_pending is not { Kind: ActionKind.Home, Id.IsGamepad: false })
+        // A learning step has no Home long: a Home held into it is not the Windows key (AD-28).
+        if (_pending is not { Kind: ActionKind.Home, Id.IsGamepad: false } || mode == InputMode.Learning)
         {
             _pending = null;
         }

@@ -42,6 +42,7 @@ public sealed partial class Orchestrator
             AddProgram program => OnAddProgram(request.ChangeId, program),
             SetProgram program => OnSetProgram(request.ChangeId, program),
             SetMoonlightProgram program => OnSetMoonlightProgram(request.ChangeId, program),
+            ResetRemote => OnResetRemote(request.ChangeId),
             _ => OrchestratorResult.None,
         };
     }
@@ -365,6 +366,11 @@ public sealed partial class Orchestrator
 
     private OrchestratorResult? OnSettingWriteFailed(CommandFailed failed)
     {
+        if (OnLearningWriteFailed(failed.CmdId))
+        {
+            return OrchestratorResult.None;
+        }
+
         if (!_settingWrites.Remove(failed.CmdId, out var write))
         {
             return null;
@@ -385,7 +391,8 @@ public sealed partial class Orchestrator
             _clock,
             _autostart,
             [.. Ordered(_preferences).Select(SettingsTileOf)],
-            _preferences.UserName);
+            _preferences.UserName,
+            RemoteButtons());
 
     // A computer has its own name and no choice but hidden and its place (AD-29).
     private SettingsTile SettingsTileOf(Tile tile) =>

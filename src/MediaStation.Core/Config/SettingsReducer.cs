@@ -5,6 +5,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 
 namespace MediaStation.Core.Config;
 
@@ -127,6 +128,12 @@ public static class SettingsReducer
             case MoonlightProgramPreference moonlight:
                 Object(result, "moonlight")["program"] = moonlight.Exe;
                 break;
+            case LearnButtonPreference learned:
+                Learn(Array(Object(result, "remote"), "learned"), learned.Buttons);
+                break;
+            case RemoteResetPreference:
+                (result["remote"] as JsonObject)?.Remove("learned");
+                break;
             default:
                 throw new ArgumentException($"Unknown preference change: {change.GetType().Name}", nameof(change));
         }
@@ -181,6 +188,34 @@ public static class SettingsReducer
             var profiles = Array(file, "removedProfiles");
             RemoveText(profiles, change.AppId);
             profiles.Add((JsonNode)JsonValue.Create(change.AppId));
+        }
+    }
+
+    // An entry that has the same source and code goes: it is the older choice for this button.
+    private static void Learn(JsonArray list, IReadOnlyList<LearnedButton> buttons)
+    {
+        foreach (var button in buttons)
+        {
+            var source = JsonSerializer.SerializeToNode(button.Source, FileOptions)!.GetValue<string>();
+            for (var index = list.Count - 1; index >= 0; index--)
+            {
+                if (list[index] is JsonObject entry
+                    && StringOf(entry["source"]) == source
+                    && entry["code"] is JsonValue code
+                    && code.GetValueKind() == JsonValueKind.Number
+                    && code.TryGetValue<int>(out var number)
+                    && number == button.Code)
+                {
+                    list.RemoveAt(index);
+                }
+            }
+
+            list.Add((JsonNode)new JsonObject
+            {
+                ["function"] = JsonSerializer.SerializeToNode(button.Function, FileOptions),
+                ["source"] = source,
+                ["code"] = button.Code,
+            });
         }
     }
 

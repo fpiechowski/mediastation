@@ -10,6 +10,8 @@ namespace MediaStation.Core.Input;
 /// Gamepad mapping of <see cref="InputPolicy"/>: turns XInput snapshots into Actions on the hold grid shared with the
 /// keyboard (<see cref="InputHolds"/>). The foreground gate comes from the policy as a delegate, so the probe is
 /// asked at the same moment as before the split. Not thread-safe; it has the same single owner as the policy.
+/// In a step of the learning of the remote (<see cref="InputMode.Learning"/>) the pad gives no Action: the pad cannot be learned, and only its
+/// held Back ends the step (AD-28).
 /// </summary>
 internal sealed class GamepadPolicy
 {
@@ -78,8 +80,8 @@ internal sealed class GamepadPolicy
         }
 
         var actions = new List<ActionMessage>();
-        EmitGamepadHome(snapshot.TimeMs, actions);
-        ReleaseGamepadButtons(snapshot.TimeMs, actions);
+        EmitGamepadHome(snapshot.TimeMs, routing, actions);
+        ReleaseGamepadButtons(snapshot.TimeMs, routing, actions);
         PressGamepadButtons(snapshot.TimeMs, routing, actions);
 
         return actions.Count == 0 ? InputPolicy.PassDecision : new InputDecision(false, actions);
@@ -118,9 +120,10 @@ internal sealed class GamepadPolicy
 
     /// <summary>
     /// Pełna kombinacja daje jedno <c>home</c>; zwolnienie choćby jednego składnika uzbraja kolejne złożenie.
-    /// Home jest dostarczany w każdym wierszu AD-8, niezależnie od routingu.
+    /// Home jest dostarczany w każdym wierszu AD-8, niezależnie od routingu. A step of the learning takes the combination with no <c>home</c>, and the
+    /// combination held out of the step gives none either.
     /// </summary>
-    private void EmitGamepadHome(long timeMs, List<ActionMessage> actions)
+    private void EmitGamepadHome(long timeMs, InputRouting routing, List<ActionMessage> actions)
     {
         if (_gamepadHome.Count < 2 || !_gamepadHome.IsSubsetOf(_pressed))
         {
@@ -134,7 +137,10 @@ internal sealed class GamepadPolicy
         }
 
         _homeEmitted = true;
-        actions.Add(new ActionMessage(ActionKind.Home, ActionPhase.Press, ActionSource.Gamepad, timeMs));
+        if (routing.Mode != InputMode.Learning)
+        {
+            actions.Add(new ActionMessage(ActionKind.Home, ActionPhase.Press, ActionSource.Gamepad, timeMs));
+        }
     }
 
     /// <summary>
@@ -142,13 +148,13 @@ internal sealed class GamepadPolicy
     /// zgodnie z decyzją naciśnięcia. Kolejność jest deterministyczna, bo przy jednym terminie long może czekać
     /// tylko jeden przycisk.
     /// </summary>
-    private void ReleaseGamepadButtons(long timeMs, List<ActionMessage> actions)
+    private void ReleaseGamepadButtons(long timeMs, InputRouting routing, List<ActionMessage> actions)
     {
         _gamepadBaseline.RemoveWhere(button => !_pressed.Contains(button));
 
         foreach (var released in _holds.ReleaseGamepadIf(_pressed.Contains))
         {
-            if (released.Long is { } pending)
+            if (released.Long is { } pending && routing.Mode != InputMode.Learning)
             {
                 actions.Add(new ActionMessage(released.Held.Kind, ActionPhase.Press, pending.Source, timeMs));
             }
@@ -172,6 +178,17 @@ internal sealed class GamepadPolicy
             var id = HeldId.ForGamepad(button);
             if (_holds.Contains(id))
             {
+                continue;
+            }
+
+            if (routing.Mode == InputMode.Learning)
+            {
+                _holds.Begin(id, kind, ActionSource.Gamepad, timeMs, false);
+                if (kind == ActionKind.Back)
+                {
+                    _holds.TryArmLong(id, kind, ActionSource.Gamepad, timeMs);
+                }
+
                 continue;
             }
 

@@ -146,7 +146,9 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
 
-      // The general section, the list of the languages, the row without its task, then the name field and the field with an error.
+      // The general section, the list of the languages, the row without its task, then the name field and the field with an error. The section
+      // "Remote" stands between the tiles and it; shell-remote.edge.test.ts draws it.
+      await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');
       await press(current, 'ok', '.setting-row--focused:nth-child(1)');
@@ -886,7 +888,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'inse
     await host(current, 'settingResult', { changeId: 's1', ok: true, errorCode: null, args: null });
     await settle(current, '.settings-status');
     expect(await textsOf(current, '.settings__title')).toEqual(['Settings']);
-    expect(await textsOf(current, '.section')).toEqual(['grid_viewTiles', 'sports_esportsMoonlight', 'tuneGeneral', 'arrow_backHome screen']);
+    expect(await textsOf(current, '.section')).toEqual(['grid_viewTiles', 'sports_esportsMoonlight', 'remote_genRemote', 'tuneGeneral', 'arrow_backHome screen']);
     expect(await textsOf(current, '.setting-row__label')).toEqual(EXPECTED.en.general);
     expect(await textsOf(current, '.setting-row--focused .setting-row__label')).toEqual(['Language']);
     expect(await textsOf(current, '.settings-status')).toEqual(['Saved']);
