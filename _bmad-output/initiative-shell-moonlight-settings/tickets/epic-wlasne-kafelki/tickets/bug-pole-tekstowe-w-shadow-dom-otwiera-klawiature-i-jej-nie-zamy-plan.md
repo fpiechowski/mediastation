@@ -273,6 +273,41 @@ Live (not-applicable: live checks off):
 - Strona z polem w shadow DOM (np. `reddit.com`) jako kafelek na UM760, w Edge z oknem: ustaw fokus na polu szukania; klawiatura ma się otworzyć sama, a przejście z innego pola nie może jej zamknąć. `not-applicable`, powód `live checks off`; sprawdza to akceptacja epiki.
 - Pole wyszukiwania Netflixa na UM760 (`tools/check-osk-netflix.ps1`): klawiatura otwiera się i zamyka jak dotąd. `not-applicable`, powód `live checks off`; dowodem są testy `text-focus` Netflixa i L3 na fixture'ach.
 
+### Merge of master 2026-12-28
+
+Etap dev #2, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28.
+
+**Commity merge.**
+
+- `259f0ef7`: merge `master` `ab540ce3` do brancha. Jeden konflikt.
+- `5fb0171f`: merge `master` `d1a7d881`. W czasie czekania na mutex `master` dostał 6 commitów z samymi dokumentami w `_bmad-output/`. Bez konfliktów.
+- `c2a68663`: merge `master` `84b78192`, jeden wiersz w `.agents/skills/fp-lead-core/references/ticket-builds.md`. Bez konfliktów. Ten commit przyszedł po testach i nie zmienia `web/`.
+
+**Konflikt.** `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: obie strony dopisały wpisy na końcu pliku. Wpisy `master` (DW-635 do DW-639) stoją bez zmian. Po nich stoją wpisy brancha `DW-NEW-2.13-1`, `-2` i `-3`. Rozwiązanie DW-600 (`done`) z brancha zostało. Nowych wpisów nie ma.
+
+`web/page/edge/website.edge.test.ts` nie miał konfliktu: `master` nie zmienił tego pliku od `bc39de1c`. Przypadki brancha stoją bez zmian, a przypadki `master` z innych plików `web/page/edge/` przyszły z merge.
+
+**Przegląd.** `bmad-review` nie biegł: plik konfliktów wymienia tylko plik w `_bmad-output/`.
+
+**Sprawdzenia merge.** Przed commitem `259f0ef7` te komendy nie dały wyniku: `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` znaczników konfliktu w `deferred-work.md` (kod 1, brak trafień). Po `5fb0171f`: `git diff --check HEAD~1 HEAD`, kod 0.
+
+**Komendy** na drzewie `5fb0171f`, w `web/`, pod mutexem bramki (od 07:13 do 07:23, po ok. 35 min czekania). Log: `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\2.13-dev-2-test-1.log`. Pierwszy wiersz logu podaje HEAD `259f0ef7` sprzed czekania. Testy ruszyły po commicie `5fb0171f`.
+
+| Komenda | Commit | Kod | Wynik |
+|---|---|---|---|
+| `npm ci` | `5fb0171f` | 0 | |
+| `npm run contracts` | `5fb0171f` | 0 | |
+| `npm run typecheck` | `5fb0171f` | 0 | |
+| `npm test` | `5fb0171f` | 0 | 2930 z 2930 |
+| `npm run build:shell` | `5fb0171f` | 0 | |
+| `npm run test:edge` | `5fb0171f` | 0 | 195 z 195 |
+| `git diff --stat master HEAD -- web/page/drivers src tests tools` (w katalogu głównym) | `5fb0171f` | 0 | brak zmian |
+
+- Żaden test nie był czerwony.
+- `dotnet test` nie biegł: branch zmienia tylko `web/` i dokumenty.
+- Pełna bramka nie biegła: biegnie przy scaleniu.
+- Punkty żywe: `not-applicable`, powód `live checks off`.
+
 ## Auto Run Result
 
 Status: built
