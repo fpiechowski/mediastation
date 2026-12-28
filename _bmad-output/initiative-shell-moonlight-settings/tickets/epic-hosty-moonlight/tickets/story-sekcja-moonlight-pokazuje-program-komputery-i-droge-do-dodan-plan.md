@@ -3,14 +3,14 @@ title: 'Sekcja Moonlight pokazuje program, komputery i drogę do dodania kompute
 type: feature
 ticket: '8'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-review
+baseline_revision: '68b7797a12bc94e10624f22c6f326e5272f17bd6'
 route: full
 route_source: pinned
 risk: medium
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -163,9 +163,73 @@ Linie dla późniejszych biletów (Lead zapisuje je przy scaleniu):
 - note 11: Core nie prosi o gry, gdy Moonlight brakuje albo jest starszy niż 6.2.0. Czytnik `list --csv` ma brać skuteczną ścieżkę z 3.8.
 - note 12: skuteczna ścieżka Moonlight stoi w stanie Core od 3.8. Test Orchestratora „kafelek programu z tym plikiem i gra” należy do 3.12, jeśli 3.12 powstaje po 3.8.
 
+Budowa 2026-12-27 `(auto)`, na ALDER (`B760 Pro RS/D4`):
+- Reguły wyszukiwania są w klasie `MoonlightProgramRules` (plik `Core/Moonlight/MoonlightProgram.cs`), bo `MoonlightProgram` to nazwa właściwości.
+- Port i odczyt plików to `App/Hosts/Moonlight/MoonlightProgramPort.cs` i `WindowsMoonlightFiles.cs`. Log portu ma tylko typ błędu.
+- Orchestrator dostał flagę `moonlightProgram` i plik `Orchestrator.MoonlightProgram.cs`. W `Orchestrator.cs` są tylko przypisania w konstruktorze i linie `switch`. Pliki `MoonlightHost.cs`, `HostSession.cs`, `Availability`, `Failures` i `Timers` bez zmian.
+- W Shell reguły wierszy i fokusu sekcji są w `moonlightRows.ts`, a komponent w `MoonlightSection.tsx`. Na Windows nie mogą różnić się tylko wielkością liter.
+- `CompositionRoot` woła `MoonlightProgramPort.FindNow` przed pierwszym snapshotem, a port powstaje po pętli. Hosty `moonlight` i `native` biorą ścieżkę z delegata `moonlightExe`.
+- Orchestrator dodaje wpis `link` tylko z flagą `moonlightProgram`. Bez tego wpis przesuwa `cmdId` w zapisanych wzorcach `WebsiteRegression`.
+- Testy, które istniały wcześniej, zmieniły się tylko tam, gdzie przypinały stare okablowanie: nowe pola i komunikaty w kontrakcie, `refreshHosts {}` w bramce, kolejność w `CompositionRoot`, lista `SettingChange`, lista `warn` w `HostSessionRaceTests` i pozycja „Ogólne” na liście sekcji.
+- `SettingRow.tsx` i `tokens.css` nie wymagały zmiany.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 50 findings — high 0, medium 11, low 35, false 4, maybe-false 0
+- findings:
+  - `[low]` `[patch]` BH1: przed pierwszą odpowiedzią wyszukiwania hosty nie widzą wyboru użytkownika — `moonlightExe` bierze teraz `Effective ?? moonlight.program ?? moonlightExe`.
+  - `[low]` `[reject]` BH2: otwarty ekran komputera nie ma stanu dla braku Moonlight — brak przy otwartym ekranie wymaga odinstalowania w tym momencie; po nieudanym starcie linia UX-49 mówi o braku; poprawka dodaje nową gałąź ekranu.
+  - `[low]` `[reject]` BH3: zawieszona ścieżka sieciowa opóźnia jeden wątek portu — `File.Exists` kończy się po limicie SMB, więc port nie staje na stałe; wybór pochodzi z menu Start; limit czasu dodaje mechanizm.
+  - `[low]` `[reject]` BH4: jeden błędny klucz „Aplikacji” gubi wszystkich kandydatów z rejestru — zwykły użytkownik czyta `Uninstall`; folder domyślny i tak zostaje; poprawka dodaje ochronę per klucz.
+  - `[low]` `[reject]` BH5: względna ścieżka z `InstallLocation` pustych cudzysłowów — wymaga zepsutego wpisu i obcego `Moonlight.exe` w bieżącym folderze; `moonlightExe` względny działał tak samo przed biletem.
+  - `[low]` `[patch]` BH6: parser „Aplikacji” i wersji nie ma testu — dodany test czystej części `WindowsMoonlightFiles`.
+  - `[medium]` `[patch]` BH7: ścieżki bez testu (router, pierwszy snapshot, `ConfigLoader`, adopcja, wiersz aktualizacji, `bridge`) — testy dodane (wiersze VG).
+  - `[low]` `[reject]` BH8: nieudane otwarcie strony Moonlight nie daje tekstu — macierz I/O mówi `IgnoredIntent`; Edge jest częścią Windows; poprawka dodaje pole kontraktu.
+  - `[low]` `[patch]` BH9: komentarz `MoonlightWasHere` mówi o „tym przebiegu”, którego metoda nie sprawdza — komentarz poprawiony; reguła w `ShellSnapshotFactory` ma teraz test zgodności z Orchestratorem.
+  - `[low]` `[reject]` BH10: `openTextField` nie odrzuca wpisu `link` — Shell nigdy nie dostaje kafelka `link`, więc nie wysyła jego id; poprawka dodaje ochronę.
+  - `[low]` `[reject]` BH11: każde wyszukiwanie czyta cały rejestr — biegnie na wątku portu, a koszt jest niewidoczny; leniwe wyliczanie zmienia regułę kandydatów.
+  - `[low]` `[reject]` BH12: plan nie ma jeszcze zapisu dowodów — dotyczy tylko pliku planu; finalizacja go zapisuje.
+  - `[low]` `[patch]` BH13: brak spacji w komentarzu `ShellMessageGate` poprawiony; dopiski architektury są datowaną historią, taka jest konwencja, więc ta część zarzutu odpada.
+  - `[low]` `[reject]` EC1: jak BH4 — ten sam powód.
+  - `[low]` `[reject]` EC2: jak BH3 — ten sam powód.
+  - `[low]` `[patch]` EC3: jak BH1 — ta sama poprawka.
+  - `[low]` `[reject]` EC4: jak BH8 — ten sam powód.
+  - `[low]` `[reject]` EC5: jak BH2 — ten sam powód.
+  - `[low]` `[patch]` EC6: po wyjściu z listy przed wynikiem `notMoonlight` pokazuje „nie zapisano” — gałąź ogólna rozpoznaje teraz `notMoonlight`.
+  - `[false]` `[reject]` EC7: strona kafelka znikniętego komputera pokazuje inny kafelek — `settingsArrived` wraca wtedy do panelu, bo `tileRows` ma wszystkie zakładki.
+  - `[medium]` `[patch]` VG1: linia UX-49 na ekranie komputera bez testu — test dla `failed` i `moonlightMissing`.
+  - `[medium]` `[patch]` VG2: otwarty ekran komputera ma zostać `outdated` — test dodany.
+  - `[low]` `[patch]` VG3: Home ze strony otwartej z ekranu komputera — test dodany.
+  - `[low]` `[patch]` VG4: wiersze `checking` i `unpaired` — test dodany.
+  - `[low]` `[patch]` VG5: OK na „Wskaż program” i wierszu aktualizacji — test dodany.
+  - `[low]` `[patch]` VG6: kliknięcie w sekcji i na „Dodaj komputer” — test dodany.
+  - `[low]` `[patch]` VG7: „Zmień kolejność” ze strony otwartej z sekcji — test dodany.
+  - `[low]` `[patch]` VG8: walidatory `moonlight` bez złych danych — przypadki w `bridge.test.ts`.
+  - `[medium]` `[patch]` VG9: pierwszy snapshot bez Moonlight — test `ShellSnapshotFactory`.
+  - `[medium]` `[patch]` VG10: wpis `link` w rejestrze hostów — asercja `SetAppRegistry`.
+  - `[low]` `[patch]` VG11: `ConfigLoader` ustawia `LinkApp` — test dodany.
+  - `[low]` `[patch]` VG12: `settingOverridden` dla `moonlight.program` — test dodany.
+  - `[medium]` `[patch]` VG13: produkcja włącza wyszukiwanie — test `HostSelection`.
+  - `[medium]` `[patch]` VG14: router trzech komend — test dodany.
+  - `[medium]` `[patch]` VG15: host `native` widzi nowy program po zmianie — test w `NativeAppHostTests`.
+  - `[low]` `[patch]` VG16: jak BH6 — ten sam test.
+  - `[low]` `[patch]` VG17: jak BH9 — komentarz poprawiony.
+  - `[medium]` `[patch]` IA1: nieudany start na „Dodaj komputer” stał w panelu, a ma stać w nagłówku w miejscu „Zapisano” — przeniesiony do nagłówka.
+  - `[false]` `[reject]` IA2: znaleziony bez komputerów liczy się po restarcie jak nigdy nie widziany — AD-29 „Brak Moonlight” definiuje to pustą pamięcią katalogu.
+  - `[false]` `[reject]` IA3: odczyt magazynu przy każdym zejściu okna w tło — to tylko dodatkowy odczyt pliku, bez sieci i bez skutku dla użytkownika.
+  - `[low]` `[reject]` IA4: ponowne użycie w kreatorze obejmuje rysunek i reguły wierszy, a nie nawigację — plan wymaga komponentu bez zależności od listy sekcji; bilet kreatora przeniesie nawigację, gdy zna potrzeby.
+  - `[low]` `[reject]` IA5: `MoonlightHost` może zapisać w logu ścieżkę wybraną przez użytkownika — tylko gdy plik zniknie między wyszukiwaniem a startem; bilet nie zmienia `MoonlightHost.cs`; ryzyko w „Auto Run Result”.
+  - `[medium]` `[patch]` IA6: UX-49 na ekranie komputera i z `moonlightMissing` bez testu — jak VG1.
+  - `[medium]` `[patch]` IA7: adopcja bez testu zachowania — jak VG15.
+  - `[false]` `[reject]` IA8: brak testu z grą — bilet daje go późniejszemu z 3.8 i 3.12, a 3.12 nie ma w `master`.
+  - `[low]` `[patch]` IA9: rundy sekcji bez testu wygaszenia, aplikacji na wierzchu i 60 s ciszy — test Orchestratora dodany; drogę loopback pokrywają testy 3.2.
+  - `[low]` `[patch]` IA10: jak VG4.
+  - `[low]` `[patch]` IA11: L3 nie sprawdza symbolu `web_asset` — asercja dodana.
+  - `[low]` `[patch]` IA12: L3 nie wysyła Home na „Dodaj komputer” — krok dodany.
+  - `[low]` `[patch]` IA13: jak BH6.
 
 ## Design Notes
 
