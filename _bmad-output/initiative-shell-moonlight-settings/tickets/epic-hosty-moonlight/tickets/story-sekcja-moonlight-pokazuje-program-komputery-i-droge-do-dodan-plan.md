@@ -418,6 +418,86 @@ Sesja dev #2, maszyna **ALDER** (`B760 Pro RS/D4`). Scalony `master` to `61bf92f
 
 `npm ci` nie biegł: merge nie zmienił `web/package-lock.json`. Kontrole `tools/` nie biegły: gałąź nie zmienia `tools/`, a zmiany z merge są z `master`. Pełna bramka nie biegła: stawia ją Epic Lead przy scaleniu.
 
+### Merge of master 2026-12-28 (second)
+
+Sesja dev #3, maszyna **ALDER** (`B760 Pro RS/D4`). Scalony `master` to `e98a2572` (po ticketach 2.12, 2.13, 5.2 i 6.2), poprzedni HEAD gałęzi to `fe34571c`. Commit merge: `0e44ebfa`. Poprawka po review: `ed71007a`.
+
+**Konflikty** (jeden plik; lista w `3.8-dev-3-conflicts.txt`):
+
+- `HostSessionRaceTests.cs`: zostały wszystkie testy i pomocnicze metody z `master` (2.12) i komentarz gałęzi o pięciu wpisach `warn`.
+
+Git scalił sam `architecture-mediastation.md` i `deferred-work.md`. Wobec `master` mają tylko zmiany gałęzi. Po rozwiązaniu `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` markerów konfliktu nic nie wypisały.
+
+**Review** (`bmad-review`, soczewki `adversarial` (11 uwag) i `edge-case-hunter` (1), diff `git show --remerge-diff 0e44ebfa`; konflikt był poza `_bmad-output/`). Skróty: A = adversarial, E = edge-case-hunter. Decyzje 2026-12-28 (auto). **`patch` 2, `defer` 6, `reject` 4.**
+
+- `[patch]` `[medium]` A1: gałąź miała kopię warunku `Unavailable` bez `StopFailed` z 2.12. Gdy klient przeżył stop bez okna, a Moonlight zniknął, kafelek szedł w `Unavailable` i nie dało się zamknąć klienta.
+- `[patch]` `[low]` A2: `HasMoonlightClient` nie liczył takiego klienta, więc magazyn był czytany przed jego końcem. A1 i A2 mają test w `OrchestratorMoonlightProgramTests`. Oba testy były czerwone bez poprawki (`3.8-dev-3-test-8.log`) i zielone z nią (`3.8-dev-3-test-9.log`, 44 testy).
+- `[defer]` A4: do **DW-NEW-3.8-1** (`moonlightHostEnabled.clientExe` już tam stoi).
+- `[defer]` `[low]` A8: **DW-NEW-3.8-3**.
+- `[defer]` `[low]` A5, A6, A7, A9: **DW-NEW-3.8-4**.
+- `[reject]` A3, E1: nazwy wpisów portu spoza wzorca testu. To samo co E18 z niezależnego review; test pilnuje hostów sesji.
+- `[reject]` A10: brak testu limitu zatrzymania portu nie wynika ze scalenia; gałąź miała już swój review z soczewką `verification-gap`.
+- `[reject]` A11: recenzent nie znalazł wejścia, które rzuca wyjątek w tym miejscu.
+
+**Komendy** na scalonym drzewie, commit `0e44ebfa`, pod mutexem `Local\MediaStation.Gate`. Logi stoją w `%TEMP%\mediastation-briefs\`. Czerwonych testów nie ma.
+
+| Komenda | Kod | Log i wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-dev-3-test-1.log`: 0 błędów, 17 ostrzeżeń |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3.8-dev-3-test-2.log`: 8618 testów |
+| `npm run contracts` | 0 | `3.8-dev-3-test-3.log` |
+| `npm run typecheck` | 0 | `3.8-dev-3-test-4.log` |
+| `npm run build:shell` | 0 | `3.8-dev-3-test-5.log` |
+| `npm test` | 0 | `3.8-dev-3-test-6.log`: 2962 testy |
+| `npm run test:edge` | 0 | `3.8-dev-3-test-7.log`: 200 testów |
+
+Kod poprawki `ed71007a` obejmują przebiegi .NET z następnej sekcji.
+
+### Merge of master 2026-12-28 (third)
+
+Zlecenie Ticket Leada z 14:49 (priorytet użytkownika): 4.1 jest na `master`. Sesja dev #3, maszyna **ALDER**. Scalony `master` to `b1d46b75`, poprzedni HEAD gałęzi to `ed71007a`. Commit merge: `df5bb3d6`. Poprawka po review: `fe9cdc00`.
+
+**Konflikty** (18 plików; lista w `3.8-dev-3-conflicts-2.txt`). We wszystkich zostały obie strony:
+
+- `deferred-work.md`: najpierw wpisy `master` (DW-658, DW-659) bez zmian, po nich wpisy gałęzi `DW-NEW-3.8-1` do `-4`.
+- `Preferences.cs`: pola `MoonlightProgram` i `Learned` w `Equals`, `GetHashCode` i `ToString`. `GetHashCode` pakuje dwa liczniki w krotkę, bo `HashCode.Combine` przyjmuje 8 argumentów.
+- `PreferencesReader.cs`, `SettingsReducer.cs`, `ShellSettings.cs`, `Orchestrator.Settings.cs`, `ConfigLoader.cs`, `ShellMessageGate.cs`, `strings.pl.json`, `strings.en.json`: obie zmiany obok siebie.
+- `settingsNav.ts`, `SettingsScreen.tsx`, `bridge.ts`, `focus.ts`: obie sekcje. Kolejność sekcji według UX: Kafelki, Moonlight, Pilot, Ogólne, Ekran główny.
+- `CoreMessageContractTests.cs`, `OrchestratorSettingsTests.cs`, `shell-settings.edge.test.ts`, `settingsNav.test.ts`: listy z obiema stronami.
+
+Przed commitem merge `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` markerów konfliktu nic nie wypisały.
+
+**Review** (`bmad-review`, `adversarial` (11 uwag) i `edge-case-hunter` (7), diff `git show --remerge-diff df5bb3d6`). Decyzje 2026-12-28 (auto). **`patch`: wszystkie uwagi oprócz jednej; `reject` 1.**
+
+- `[patch]` `[medium]` A1 do A4, A6 do A8, E1 do E6: po scaleniu lista ma dwie nowe sekcje, a testy obu stron liczyły jedną. Git scalił te linie bez markera. Pilot jest teraz dwa kroki w dół, a Ogólne trzy (w liście sekcji czwarta pozycja).
+- `[patch]` `[medium]` A5: fixture w `moonlightSection.test.tsx` nie miał pola `remote`, więc `typecheck` i `dotnet build` były czerwone.
+- `[patch]` `[low]` A9, E7: rozwiązanie konfliktu przeniosło linie `owner` i `status` wpisu DW-659 do ostatniego wpisu gałęzi. DW-659 ma je znowu.
+- `[patch]` `[low]` A10: komentarze o kolejności sekcji.
+- `[reject]` A11: krotka w `GetHashCode` daje poprawny wynik; to tylko styl.
+
+**Komendy**, pod mutexem. Czerwony przebieg na commicie `df5bb3d6` miał przyczynę w samym scaleniu (uwagi wyżej):
+
+| Komenda (`df5bb3d6`) | Kod | Log i wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 1 | `3.8-dev-3-test-10.log`: `npm run typecheck` w budowaniu, `TS2741` w `moonlightSection.test.tsx` |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `3.8-dev-3-test-11.log`: 8781 testów |
+| `npm run contracts` | 0 | `3.8-dev-3-test-12.log` |
+| `npm run typecheck` | 2 | `3.8-dev-3-test-13.log`: ten sam błąd `TS2741` |
+| `npm run build:shell` | 2 | `3.8-dev-3-test-14.log` |
+| `npm test` | 1 | `3.8-dev-3-test-15.log`: 28 czerwonych z 2991, w `settingsNav.test.ts`, `learningNav.test.ts` i `App.test.tsx` |
+
+`test:edge` na `df5bb3d6` sesja przerwała, bo testował stary `dist` (`3.8-dev-3-test-16.log`, bez wyniku).
+
+| Komenda (`fe9cdc00`) | Kod | Log i wynik |
+| --- | --- | --- |
+| `dotnet build MediaStation.slnx` | 0 | `3.8-dev-3-test-17.log` |
+| `npm run typecheck` | 0 | `3.8-dev-3-test-18.log` |
+| `npm run build:shell` | 0 | `3.8-dev-3-test-19.log` |
+| `npm test` | 0 | `3.8-dev-3-test-20.log`: 2991 testów |
+| `npm run test:edge` | 0 | `3.8-dev-3-test-21.log`: 204 testy |
+
+`dotnet test` nie biegł drugi raz: `fe9cdc00` nie zmienia `src/` ani projektów .NET. `npm ci` nie biegł: `web/package-lock.json` się nie zmienił. Pełna bramka nie biegła: stawia ją Epic Lead przy scaleniu.
+
 ## Auto Run Result
 
 Status: built
