@@ -2,14 +2,15 @@
 // from the `moonlight` message, and the one clock of the 500 ms rule is a parameter.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellComputer } from '../../contracts/generated/shell-moonlight';
+import type { OpenedWindow } from './moonlightRows';
 
 export const COLUMNS = 6;
 /** How long OK and a click do nothing after a move of the focus that the user did not make (AD-29). */
 export const BLOCK_MS = 500;
 
 /** The grid of covers, or the message in its place. */
-export type ComputerBody = 'grid' | 'loading' | 'off' | 'unpaired' | 'failed' | 'denied' | 'empty';
-export type ComputerButton = 'checkAgain' | 'tryAgain' | 'openMoonlight';
+export type ComputerBody = 'grid' | 'loading' | 'off' | 'unpaired' | 'failed' | 'denied' | 'empty' | 'outdated';
+export type ComputerButton = 'checkAgain' | 'tryAgain' | 'openMoonlight' | 'openDownload';
 
 /** The buttons of each body, in order; the first has the focus. */
 export const BODY_BUTTONS: Record<ComputerBody, readonly ComputerButton[]> = {
@@ -20,6 +21,7 @@ export const BODY_BUTTONS: Record<ComputerBody, readonly ComputerButton[]> = {
   failed: ['tryAgain', 'openMoonlight'],
   denied: ['tryAgain', 'openMoonlight'],
   empty: [],
+  outdated: ['openDownload', 'openMoonlight'],
 };
 
 export interface ComputerNav {
@@ -33,11 +35,13 @@ export interface ComputerNav {
   button: ComputerButton | null;
   /** OK and click do nothing before this time. */
   blockedUntil: number;
-  /** This screen opened the Moonlight window: the Home and the end of that window leave the screen (AD-26). */
-  openedMoonlight: boolean;
+  /** The window that this screen opened last. */
+  opened: OpenedWindow;
+  /** The failure that was there at the OK on "Open Moonlight"; a newer one shows its line. `null` without such an OK. */
+  failedAfter: number | null;
 }
 
-export type ComputerIntent = { type: 'refreshHosts'; hostId: string } | { type: 'openMoonlight' };
+export type ComputerIntent = { type: 'refreshHosts'; hostId: string } | { type: 'openMoonlight' } | { type: 'openLink' };
 
 export interface ComputerStep {
   nav: ComputerNav;
@@ -49,9 +53,10 @@ export type ComputerTarget = { kind: 'game'; gameId: number } | { kind: 'compute
 
 /**
  * What the screen shows for `computer`; `previous` is what it shows now, or `null` when it opens. An open grid does not turn into a message of
- * the state, and such a message stays while the computer is checked.
+ * the state, and such a message stays while the computer is checked. With an `outdated` Moonlight the screen only asks to update it (AD-29).
  */
-export function bodyOf(computer: ShellComputer, previous: ComputerBody | null): ComputerBody {
+export function bodyOf(computer: ShellComputer, previous: ComputerBody | null, outdated = false): ComputerBody {
+  if (outdated) return 'outdated';
   const games = computer.games.length > 0;
   if (previous === 'grid' && games) return 'grid';
   if (computer.state === 'off' || computer.state === 'unpaired') return computer.state;
@@ -77,8 +82,8 @@ function atGame(nav: ComputerNav, computer: ShellComputer, gameId: number | null
 }
 
 /** A new screen of `computer`: the focus on the last chosen game, else on the first cover or button. */
-export function openComputer(computer: ShellComputer, lastGame: number | undefined): ComputerNav {
-  const body = bodyOf(computer, null);
+export function openComputer(computer: ShellComputer, lastGame: number | undefined, outdated = false): ComputerNav {
+  const body = bodyOf(computer, null, outdated);
   const nav: ComputerNav = {
     hostId: computer.hostId,
     body,
@@ -86,14 +91,15 @@ export function openComputer(computer: ShellComputer, lastGame: number | undefin
     gameIndex: 0,
     button: BODY_BUTTONS[body][0] ?? null,
     blockedUntil: 0,
-    openedMoonlight: false,
+    opened: null,
+    failedAfter: null,
   };
   return body === 'grid' ? atGame(nav, computer, lastGame ?? null) : nav;
 }
 
 /** A new `moonlight` message. A move of the focus here is not the move of the user: OK and click wait 500 ms (AD-29). */
-export function updateComputer(nav: ComputerNav, computer: ShellComputer, now: number): ComputerNav {
-  const body = bodyOf(computer, nav.body);
+export function updateComputer(nav: ComputerNav, computer: ShellComputer, now: number, outdated = false): ComputerNav {
+  const body = bodyOf(computer, nav.body, outdated);
   const blockedUntil = now + BLOCK_MS;
   if (body !== nav.body) {
     const next: ComputerNav = { ...nav, body, gameId: null, gameIndex: 0, button: BODY_BUTTONS[body][0] ?? null, blockedUntil };
@@ -125,9 +131,10 @@ function gridStep(index: number, count: number, kind: Action['kind']): number {
 }
 
 function press(nav: ComputerNav, button: ComputerButton): ComputerStep {
-  if (button === 'openMoonlight') return { nav: { ...nav, openedMoonlight: true }, intent: { type: 'openMoonlight' } };
+  if (button === 'openMoonlight') return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
+  if (button === 'openDownload') return { nav: { ...nav, opened: 'link', failedAfter: null }, intent: { type: 'openLink' } };
   // "Try again" is the same question: Core reads the games again (AD-29).
-  return { nav, intent: { type: 'refreshHosts', hostId: nav.hostId } };
+  return { nav: { ...nav, failedAfter: null }, intent: { type: 'refreshHosts', hostId: nav.hostId } };
 }
 
 /** An Action on the open screen; Back and Home are not here (`focus.ts`). OK and long OK on a cover do nothing (ticket 3.6 starts a game). */

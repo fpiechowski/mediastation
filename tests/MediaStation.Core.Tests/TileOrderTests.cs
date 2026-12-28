@@ -234,6 +234,21 @@ public sealed class TileOrderTests : IDisposable
         Assert.Equal("key", Assert.Single(entry.Data!).Key);
     }
 
+    // Ticket 3.8: the chosen Moonlight covers moonlightExe of settings.json; the log has no path. The website of Moonlight has its own entry.
+    [Fact]
+    public void A_Moonlight_that_covers_the_settings_file_goes_to_the_log_by_its_key_only()
+    {
+        WriteConfig("""{ "moonlight": { "program": "C:\\Test\\Portable\\Moonlight.exe" } }""");
+        File.WriteAllText(Path.Combine(_config, "settings.json"), """{ "moonlightExe": "C:\\Test\\Moonlight\\Moonlight.exe" }""");
+
+        var load = ConfigLoader.Load(_config, _log);
+
+        Assert.Empty(load.Result.Errors);
+        var entry = Assert.Single(_log.Entries, entry => entry.Msg == "settingOverridden");
+        Assert.Equal(("key", (object?)"moonlight.program"), (Assert.Single(entry.Data!).Key, Assert.Single(entry.Data!).Value));
+        Assert.Equal(BuiltInConfig.LinkAppId, load.Result.Config!.LinkApp!.Id);
+    }
+
     [Fact]
     public void A_name_of_a_tile_that_covers_the_registry_goes_to_the_log_by_its_key_only()
     {

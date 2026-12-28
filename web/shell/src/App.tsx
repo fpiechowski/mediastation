@@ -156,6 +156,7 @@ export function App() {
             clock={settings?.clock}
             computer={computer}
             nav={focus.computer}
+            moonlight={focus.moonlight}
             shellOsk={snapshot.shellOsk}
             onClick={click}
           />
@@ -166,6 +167,7 @@ export function App() {
           language={language}
           values={settings}
           nav={focus.settings}
+          moonlight={focus.moonlight}
           shellOsk={snapshot.shellOsk}
           onClick={click}
           onTextInput={textInput}

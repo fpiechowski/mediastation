@@ -37,6 +37,24 @@ public sealed record LoadedConfig(AppsConfig Apps, InputConfig Input, Settings S
     /// <summary>The computers that Moonlight knew at the last run (AD-29), from the memory of the catalog. App sets them before the first snapshot.</summary>
     public IReadOnlyList<MoonlightComputer> Computers { get; init; } = [];
 
+    /// <summary>Whether the memory of the catalog ever had a computer, so Moonlight was here before (AD-29, "Brak Moonlight").</summary>
+    public bool MoonlightSeen { get; init; }
+
+    /// <summary>The first search for Moonlight, when it answered before the first snapshot; <c>null</c> while the state is unknown (AD-29).</summary>
+    public MoonlightProgramRead? MoonlightProgram { get; init; }
+
+    /// <summary>The internal entry <c>link</c> (AD-26), or <c>null</c> when the run has none. It is in no list of tiles.</summary>
+    public WebsiteApp? LinkApp { get; init; }
+
+    /// <summary>
+    /// Whether Moonlight was here before this run: the memory of the catalog has an entry, or the user picked a program (AD-29).
+    /// </summary>
+    public bool MoonlightWasHere(Preferences preferences)
+    {
+        ArgumentNullException.ThrowIfNull(preferences);
+        return MoonlightSeen || Computers.Count > 0 || preferences.MoonlightProgram is not null;
+    }
+
     /// <summary>Whether the tile is hidden with the choices <paramref name="preferences"/>; the internal Moonlight tile is hidden without a choice.</summary>
     public bool IsHidden(Preferences preferences, string appId)
     {

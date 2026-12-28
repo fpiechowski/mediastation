@@ -3,6 +3,7 @@ using System.Text.Json;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using MediaStation.Core.Logging;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.App.Config;
 
@@ -126,7 +127,22 @@ internal static class ConfigLoader
 
         LogOverriddenOrder(registry.Apps, startup.Preferences!, log);
         LogOverriddenTitles(registry.Apps, startup.Preferences!, log);
-        return result with { Config = config with { Apps = registry, Preferences = startup.Preferences!, InitialPreferences = startup.Initial, InternalMoonlightAppId = internalMoonlightId } };
+        if (startup.Preferences!.MoonlightProgram is { } chosen && config.Settings.MoonlightExe is { } technical && !MoonlightProgramRules.SamePath(chosen, technical))
+        {
+            log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = "moonlight.program" });
+        }
+
+        return result with
+        {
+            Config = config with
+            {
+                Apps = registry,
+                Preferences = startup.Preferences!,
+                InitialPreferences = startup.Initial,
+                InternalMoonlightAppId = internalMoonlightId,
+                LinkApp = AppRegistry.LinkEntry(registry),
+            },
+        };
     }
 
     // AD-24, "effective value": a choice of the user that covers the technical file goes to the log by its key, without the value.

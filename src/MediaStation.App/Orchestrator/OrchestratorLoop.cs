@@ -613,6 +613,17 @@ public sealed class OrchestratorLoop : IDisposable
                     _log.Warn(Src, "moonlightStoreUnreadable", new Dictionary<string, object?> { ["reason"] = storeError });
                 }
 
+                // AD-29: the state, the version and the source only; a path can hold the name of the Windows account.
+                if (result.MoonlightProgram is { } moonlightProgram)
+                {
+                    _log.Info(Src, "moonlightProgram", new Dictionary<string, object?>
+                    {
+                        ["state"] = moonlightProgram.State,
+                        ["version"] = moonlightProgram.Version,
+                        ["source"] = moonlightProgram.Source,
+                    });
+                }
+
                 foreach (var computer in result.ComputerStateChanges)
                 {
                     _log.Info(Src, "computerStateChanged", new Dictionary<string, object?>

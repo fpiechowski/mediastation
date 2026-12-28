@@ -31,6 +31,13 @@ public sealed partial class Orchestrator
         // The hosts and the router know an app only from the registry (AD-25), so it goes before the first probe. No answer is matched with it.
         commands.Add(new SetAppRegistry(0) { Entries = _entries });
 
+        // Before the probes: the native host does not take the window of this program.
+        if (_program?.Exe is { } moonlight)
+        {
+            _inUse = moonlight;
+            commands.Add(new UseMoonlightProgram(0) { Exe = moonlight });
+        }
+
         foreach (var app in _apps)
         {
             // An adopted application would have no tile (AD-25).
@@ -55,7 +62,7 @@ public sealed partial class Orchestrator
         // take no number, like the first update check.
         commands.Add(new SetLanguage(0, LanguageRule.Resolve(_preferences.Language, _windowsLanguage)));
         commands.Add(new ReadAutostart(0));
-        if (_moonlightCatalog)
+        if (_moonlightCatalog && !MoonlightAbsent)
         {
             ReadStore(commands);
         }

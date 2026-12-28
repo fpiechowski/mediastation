@@ -404,20 +404,22 @@ describe('the program list (AD-26)', () => {
     connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, onPrograms);
     const send = (payload: unknown) => emit({ v: 1, type: 'programs', payload });
 
-    send({ programs: [amp, { ...amp, icon: null, tileAppId: 'program-0a1b2c3d' }] });
-    send({ programs: [] });
+    send({ programs: [amp, { ...amp, icon: null, tileAppId: 'program-0a1b2c3d' }], moonlightProgramKey: 'a' });
+    send({ programs: [], moonlightProgramKey: null });
     expect(onPrograms).toHaveBeenCalledTimes(2);
 
     for (const bad of [
       null,
-      { programs: null },
-      { programs: [{ ...amp, programKey: 1 }] },
-      { programs: [{ ...amp, name: null }] },
-      { programs: [{ ...amp, icon: 'abc.png' }] },
-      { programs: [{ ...amp, icon: { host: 'covers', file: 'abc.png' } }] },
-      { programs: [{ ...amp, icon: { file: 'abc.png' } }] },
-      { programs: [{ ...amp, icon: { host: 'images' } }] },
-      { programs: [{ ...amp, tileAppId: undefined }] },
+      { programs: null, moonlightProgramKey: null },
+      { programs: [amp] },
+      { programs: [amp], moonlightProgramKey: 1 },
+      { programs: [{ ...amp, programKey: 1 }], moonlightProgramKey: null },
+      { programs: [{ ...amp, name: null }], moonlightProgramKey: null },
+      { programs: [{ ...amp, icon: 'abc.png' }], moonlightProgramKey: null },
+      { programs: [{ ...amp, icon: { host: 'covers', file: 'abc.png' } }], moonlightProgramKey: null },
+      { programs: [{ ...amp, icon: { file: 'abc.png' } }], moonlightProgramKey: null },
+      { programs: [{ ...amp, icon: { host: 'images' } }], moonlightProgramKey: null },
+      { programs: [{ ...amp, tileAppId: undefined }], moonlightProgramKey: null },
     ]) {
       send(bad);
     }
@@ -559,7 +561,7 @@ describe('the computers of Moonlight and their games (AD-29)', () => {
   const moonlight = (rev: number, part: object = {}, payload: object = {}) => ({
     v: 1,
     type: 'moonlight',
-    payload: { rev, moonlightAppId: 'moonlight', computers: [{ ...computer, ...part }], ...payload },
+    payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers: [{ ...computer, ...part }], ...payload },
   });
 
   const connect = () => {
@@ -592,6 +594,22 @@ describe('the computers of Moonlight and their games (AD-29)', () => {
     const { emit, onMoonlight, warn } = connect();
 
     emit(moonlight(1, part));
+
+    expect(onMoonlight).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
+
+  it.each([
+    ['an unknown state of the program', { program: { state: 'old', version: null } }],
+    ['a program without its version member', { program: { state: 'found' } }],
+    ['an unknown reason of the failed window', { openFailure: { seq: 1, reason: 'gone' } }],
+    ['a failure without a number', { openFailure: { seq: '1', reason: 'failed' } }],
+    ['no flag of the refresh', { refreshing: undefined }],
+    ['no member of the entry of the website', { linkAppId: undefined }],
+  ])('drops a message with %s', (_, payload) => {
+    const { emit, onMoonlight, warn } = connect();
+
+    emit(moonlight(1, {}, payload));
 
     expect(onMoonlight).not.toHaveBeenCalled();
     expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);

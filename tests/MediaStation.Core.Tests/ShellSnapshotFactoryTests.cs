@@ -1,5 +1,10 @@
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Moonlight;
+using MediaStation.Core.Orchestrator;
+using Microsoft.Extensions.Time.Testing;
+using CoreOrchestrator = MediaStation.Core.Orchestrator.Orchestrator;
+using static MediaStation.Core.Tests.OrchestratorTestSupport;
 
 namespace MediaStation.Core.Tests;
 
@@ -81,5 +86,33 @@ public class ShellSnapshotFactoryTests
         Assert.Same(errors, snapshot.ConfigErrors);
         Assert.Empty(snapshot.Apps);
         Assert.Null(snapshot.FocusRequest);
+    }
+
+    // AD-29: a missing Moonlight gives the same first snapshot as the Orchestrator, so no tile shows as ready for a moment.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_first_snapshot_of_a_missing_Moonlight_is_the_one_of_the_Orchestrator(bool seen)
+    {
+        var apps = new AppsConfig([
+            new WebApp("netflix", AppCategory.Video, "Netflix", "netflix.png", "netflix", BrowserKind.Edge, 9222),
+            new MoonlightApp("moonlight-app", AppCategory.Game, "Moonlight", "moonlight.png"),
+        ]);
+        var config = new LoadedConfig(apps, new InputConfig([], []), new Settings())
+        {
+            AppsBuiltIn = true,
+            MoonlightSeen = seen,
+            Computers = seen ? [new MoonlightComputer("host-00000000-0000-4000-8000-000000000001", "TEST-PC-1", true, [])] : [],
+            MoonlightProgram = new MoonlightProgramRead(0, MoonlightProgramState.Missing, null, null),
+        };
+
+        var first = ShellSnapshotFactory.FromConfig(new ConfigResult(config, []), rev: 0).Apps;
+        var orchestrator = new CoreOrchestrator(config, new FakeTimeProvider(T0), moonlightCatalog: true, moonlightProgram: true);
+        var next = orchestrator.Handle(new OrchestratorStarted()).Snapshot!.Apps;
+
+        static (string, AppLifecycleState, UnavailableReason?)[] Rows(IReadOnlyList<AppSnapshot> rows) =>
+            [.. rows.Select(app => (app.AppId, app.State, app.UnavailableReason))];
+        Assert.Equal(Rows(next), Rows(first));
+        Assert.Equal(seen ? 2 : 0, first.Count(app => app.UnavailableReason == UnavailableReason.MoonlightMissing));
     }
 }

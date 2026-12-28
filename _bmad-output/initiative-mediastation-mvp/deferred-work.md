@@ -6825,7 +6825,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: Użytkownik wybiera „Otwórz Moonlight”, a start się nie udaje (`Failed`) albo wpis jest `Unavailable`. Ekran się wtedy nie zmienia. Komunikat `moonlight` nie niesie stanu tego wpisu, a jego kafelek jest domyślnie ukryty, gdy istnieje `apps.json`. Dla niesparowanego komputera to jedyny przycisk na ekranie. Przy `Unavailable` nie ma też wpisu w logu. Decyzja UX już jest: UX-49 (EXPERIENCE, „Okno Moonlight się nie otworzyło”, `master` z 2026-12-27) daje teksty dla nieudanego startu i dla braku Moonlight, mówi, kiedy linia znika, i obejmuje też nagłówek podstrony „Dodaj komputer”. Zostaje wykonanie: stan wpisu w `moonlight`, linia na ekranie, teksty `pl` i `en` i `IgnoredIntent` przy `Unavailable`. Ticket 3.8 potrzebuje kryterium z UX-49.
 owner: 3.8
-status: open
+status: done 2026-12-27
+resolution: ticket 3.8 (UX-49): komunikat `moonlight` niesie `openFailure` (`seq`, `reason`: `failed` albo `moonlightMissing`), ekran komputera i podstrona „Dodaj komputer” pokazują tekst do następnego OK albo wyjścia, `Unavailable` daje `IgnoredIntent`; testy `OrchestratorMoonlightProgramTests` i `moonlightSection.test.tsx` (ALDER, 2026-12-27 (auto)).
 
 ### DW-637: jedna wolna okładka zatrzymuje całą listę gier i następne okładki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

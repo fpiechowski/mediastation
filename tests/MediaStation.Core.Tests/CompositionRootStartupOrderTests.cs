@@ -137,7 +137,8 @@ public class CompositionRootStartupOrderTests
         Assert.DoesNotContain("CreateHarnessHost", source, StringComparison.Ordinal);
         Assert.DoesNotContain("DEV_HARNESS", source, StringComparison.Ordinal);
         // The configured client path reaches the host: a seam that read `() => null` would pass every unit test and ignore `moonlightExe`.
-        Assert.Contains("() => config.Settings.MoonlightExe,", source, StringComparison.Ordinal);
+        // Ticket 3.8: the path is the one that the Orchestrator gave to the Moonlight program port, and without it the configured one.
+        Assert.Contains("Func<string?> moonlightExe = () => moonlightProgram.Effective ?? config.Preferences.MoonlightProgram ?? config.Settings.MoonlightExe;", source, StringComparison.Ordinal);
         // Ticket 10.4: the window wait follows `startingTimeout`; a constant or another setting would pass every unit test and bring back TimerElapsed on a short deadline.
         Assert.Contains("MoonlightCli.WindowTimeout(config.Settings.StartingTimeout)", source, StringComparison.Ordinal);
         // Ticket 11.20 (F2): the native host takes the same limit; a constant would bring back the fixed 20 s and TimerElapsed after a restart.
@@ -146,7 +147,7 @@ public class CompositionRootStartupOrderTests
         Assert.Equal(2, System.Text.RegularExpressions.Regex.Count(
             source,
             @"(MoonlightCli\.WindowTimeout|HostWindow\.Timeout)\(config\.Settings\.StartingTimeout\),\s+TimeSpan\.FromSeconds\(config\.Settings\.StoppingTimeout\)"));
-        Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post\),\s+\(\) => new MissingHostPort", source);
+        Assert.Matches(@"BuildHosts<IAppHostPort>\(\s+\(\) => CreateWebHost\(log, config, time, loop\.Post\),\s+\(\) => CreateMoonlightHost\(log, config, time, loop\.Post, moonlightExe\),\s+\(\) => CreateNativeHost\(log, config, time, loop\.Post, moonlightExe\),\s+\(\) => new MissingHostPort", source);
     }
 
     /// <summary>
@@ -232,7 +233,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"Win32ProcessSnapshot\.ParentMap,\s+ProcessCommandLines\.All,", span);
         Assert.Matches(@"WindowsCommandLine\.Arguments,", span);
         Assert.Matches(
-            @"new ForeignProcesses\(Paths\.Profiles, config\.Settings\.MoonlightExe \?\? MoonlightCli\.DefaultExecutable\(programFiles\), Environment\.ProcessId, DesktopShell\.ProcessId\),",
+            @"new ForeignProcesses\(Paths\.Profiles, \(\) => moonlightExe\(\) \?\? MoonlightCli\.DefaultExecutable\(programFiles\), Environment\.ProcessId, DesktopShell\.ProcessId\),",
             span);
     }
 
@@ -249,7 +250,7 @@ public class CompositionRootStartupOrderTests
         var port = source.IndexOf("new AvailabilityPort(", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
         Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
-        Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
+        Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post, moonlightExe\)", source);
         Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read,\s+StoreApps\.Activate,", source);
     }
 

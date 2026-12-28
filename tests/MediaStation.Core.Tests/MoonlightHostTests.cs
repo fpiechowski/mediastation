@@ -821,7 +821,7 @@ public class MoonlightHostTests
         Assert.True(CountOf(body, Call) == 1, $"{path}: {Method} must log moonlightHostEnabled exactly once as: {Call}");
         const string ProgramFiles = "var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);";
         Assert.True(body.Contains(ProgramFiles, StringComparison.Ordinal), $"{path}: {Method} must have: {ProgramFiles}");
-        const string HostArguments = "() => config.Settings.MoonlightExe, programFiles, File.Exists,";
+        const string HostArguments = "moonlightExe, programFiles, File.Exists,";
         Assert.True(body.Contains(HostArguments, StringComparison.Ordinal), $"{path}: {Method} must give MoonlightHost: {HostArguments}");
         Assert.True(code.Contains("private const string Src = \"app\";", StringComparison.Ordinal), $"{path}: the log source Src must be \"app\"");
 

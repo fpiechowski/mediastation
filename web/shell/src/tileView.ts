@@ -37,9 +37,10 @@ function pausedLine(contentTitle: string | null): TileLine {
 }
 
 /** The line that says what a tile misses (AD-31). */
-const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 'tile.line.edgeMissing'> = {
+const UNAVAILABLE_LINES: Record<UnavailableReason, 'tile.line.programMissing' | 'tile.line.edgeMissing' | 'tile.line.moonlightMissing'> = {
   programMissing: 'tile.line.programMissing',
   edgeMissing: 'tile.line.edgeMissing',
+  moonlightMissing: 'tile.line.moonlightMissing',
 };
 
 /** The chip and the line of a computer of Moonlight (AD-29, DESIGN.md `host-tile`). A computer that is on has no chip, unless a game runs. */
@@ -76,7 +77,8 @@ export function tileStatus(
   app: Pick<AppSnapshot, 'state' | 'type' | 'contentTitle' | 'unavailableReason' | 'computer'>,
   language: Language,
 ): TileStatus {
-  if (app.computer !== null) return computerStatus(app.computer, language);
+  // A computer says that Moonlight is missing before it says its own state (AD-29).
+  if (app.computer !== null && app.state !== 'unavailable') return computerStatus(app.computer, language);
   switch (app.state) {
     case 'starting':
       return {
