@@ -16,6 +16,9 @@ public enum BeforeStart
 
     /// <summary>Moonlight is not paired with the computer: no start.</summary>
     ComputerUnpaired,
+
+    /// <summary>Another game runs and the user chose to end it: <c>quit</c> first, the start after a successful end.</summary>
+    Replace,
 }
 
 /// <summary>
@@ -26,11 +29,11 @@ public enum BeforeStart
 /// </summary>
 public sealed record SessionEndFacts(bool ByChoice, bool WindowShown, bool ProcessAlive, bool Answered, RunningGame Game, int GameId);
 
-/// <summary>The two tables of AD-30 as pure functions. Each table has this one place.</summary>
+/// <summary>The tables of AD-30 as pure functions. Each table has this one place.</summary>
 public static class MoonlightSessionRules
 {
     /// <summary>The table "Przed startem" for the fresh state of the computer and the game that the user chose.</summary>
-    public static BeforeStart DecideStart(bool answered, bool paired, RunningGame game, int gameId)
+    public static BeforeStart DecideStart(bool answered, bool paired, RunningGame game, int gameId, bool replaceRunning = false)
     {
         if (!answered)
         {
@@ -42,8 +45,30 @@ public static class MoonlightSessionRules
             return BeforeStart.ComputerUnpaired;
         }
 
-        // None, NoneOwn, Unknown and the same game all start the stream.
-        return game.Kind == RunningGameKind.Game && game.GameId != gameId ? BeforeStart.Conflict : BeforeStart.Stream;
+        // None, NoneOwn, Unknown and the same game all start the stream, also when the user chose to replace a game that is gone.
+        if (game.Kind != RunningGameKind.Game || game.GameId == gameId)
+        {
+            return BeforeStart.Stream;
+        }
+
+        return replaceRunning ? BeforeStart.Replace : BeforeStart.Conflict;
+    }
+
+    /// <summary>
+    /// The result of "End the game" from the exit code of <c>quit</c> and from the read of the computer that started after the end of <c>quit</c>.
+    /// <paramref name="answered"/> is <c>false</c> also for a computer that left the list; <paramref name="exitCode"/> is <c>null</c> when <c>quit</c> did not
+    /// start, failed or ran out of time. <c>none</c> is a success with each code; <c>unknown</c> and <c>noneOwn</c> only with code 0; a game is a failure.
+    /// </summary>
+    public static bool EndSucceeded(bool answered, RunningGame game, int? exitCode)
+    {
+        System.ArgumentNullException.ThrowIfNull(game);
+
+        return answered && game.Kind switch
+        {
+            RunningGameKind.None => true,
+            RunningGameKind.Game => false,
+            _ => exitCode == 0,
+        };
     }
 
     /// <summary>

@@ -129,6 +129,20 @@ describe('clicks and covers', () => {
     expect(buttons).toHaveBeenCalledExactlyOnceWith({ kind: 'computerButton', button: 'openMoonlight' });
   });
 
+  it('a click on an option of the question goes out, and a click beside it does nothing', () => {
+    const value = computer();
+    const onClick = vi.fn();
+    const nav: ComputerNav = { ...openComputer(value, undefined), dialog: { kind: 'endGame', gameId: 1, focus: 'cancel' } };
+    act(() => root.render(<ComputerScreen language="pl" computer={value} nav={nav} shellOsk={false} onClick={onClick} />));
+
+    act(() => container.querySelector<HTMLElement>('.scrim')!.click());
+    act(() => container.querySelector<HTMLElement>('.dialog')!.click());
+    expect(onClick).not.toHaveBeenCalled();
+
+    act(() => container.querySelectorAll<HTMLElement>('.dialog__button')[1]!.click());
+    expect(onClick).toHaveBeenCalledExactlyOnceWith({ kind: 'gameDialog', option: 'confirm' });
+  });
+
   it('a cover without a file shows the title, and the address is not asked again', () => {
     render(computer());
     act(() => {
@@ -167,9 +181,10 @@ describe('the session bar and the game that starts (AD-30)', () => {
   const session = (gameEnded: boolean) => ({ session: { hostId: 'host-1', gameId: 1, title: 'TEST-GAME-1', background: true, gameEnded } });
 
   it.each<[string, ShellMoonlight, string, string[]]>([
-    ['a running game', moonlight({}, { running: { gameId: 1, title: 'TEST-GAME-1' } }), 'sports_esports', ['Działa: ', 'TEST-GAME-1', 'Wróć do gry']],
-    ['a running game with no name', moonlight({}, { running: { gameId: 9, title: null } }), 'sports_esports', ['W grze', 'Wróć do gry']],
-    ['an ended game in the background', moonlight(session(true)), 'computer', ['Obraz z tego komputera jest w tle', 'Wróć do obrazu']],
+    ['a running game', moonlight({}, { running: { gameId: 1, title: 'TEST-GAME-1' } }), 'sports_esports', ['Działa: ', 'TEST-GAME-1', 'Wróć do gry', 'Zakończ grę']],
+    ['a running game with no name', moonlight({}, { running: { gameId: 9, title: null } }), 'sports_esports', ['W grze', 'Wróć do gry', 'Zakończ grę']],
+    ['a game in the background', moonlight(session(false)), 'sports_esports', ['Działa: ', 'TEST-GAME-1', 'Wróć do gry', 'Rozłącz', 'Zakończ grę']],
+    ['an ended game in the background', moonlight(session(true)), 'computer', ['Obraz z tego komputera jest w tle', 'Wróć do obrazu', 'Rozłącz']],
     ['a lost connection', moonlight(outcome({})), 'error', ['Połączenie z grą zostało przerwane', 'Wróć do gry']],
     ['a failed start', moonlight(outcome({ outcome: 'startFailed', otherGameTitle: 'TEST-GAME-2' })), 'error', ['Nie udało się połączyć z grą', 'Na tym komputerze działa ', 'TEST-GAME-2', '.', 'Spróbuj ponownie', 'Otwórz Moonlight']],
   ])('shows the bar of %s with the focus on its first button, not on a cover', (_, message, icon, texts) => {
@@ -208,8 +223,43 @@ describe('the session bar and the game that starts (AD-30)', () => {
     expect(draw(message, 'pl', { ...far, bar: null })).not.toContain('--grid-offset:0px');
   });
 
+  it('says "Closing…" with no button, with the focus on a cover', () => {
+    const markup = draw(moonlight({ endingGame: { hostId: 'host-1', gameId: 1 } }, { running: { gameId: 1, title: 'TEST-GAME-1' } }));
+
+    expect(barText(markup).split('|').filter((part) => part !== '')).toEqual(['sports_esports', 'Zamykam…']);
+    expect(markup).not.toContain('computer__button');
+    expect(markup).toContain('cover--focused');
+  });
+
+  const endQuestion = { kind: 'endGame' as const, gameId: 1, focus: 'cancel' as const };
+  const otherQuestion = (title: string | null) => ({ kind: 'otherGame' as const, running: { gameId: 2, title }, gameId: 1, focus: 'back' as const });
+
+  it.each<[string, ComputerNav['dialog'], Language, string, string | null, string[]]>([
+    ['the end of a game', endQuestion, 'pl', 'Zakończyć grę?', 'Niezapisany postęp przepadnie.', ['Anuluj', 'Zakończ grę']],
+    ['the end of a game in English', endQuestion, 'en', 'End the game?', 'Unsaved progress will be lost.', ['Cancel', 'End the game']],
+    ['another game', otherQuestion('TEST-GAME-2'), 'pl', 'Na tym komputerze działa TEST-GAME-2.', null, ['Wróć do działającej gry', 'Zakończ i uruchom nową', 'Anuluj']],
+    ['another game in English', otherQuestion('TEST-GAME-2'), 'en', 'TEST-GAME-2 is running on this computer.', null, ['Back to the running game', 'End it and start the new one', 'Cancel']],
+    ['another game with no name', otherQuestion(null), 'pl', 'W grze', null, ['Wróć do działającej gry', 'Zakończ i uruchom nową', 'Anuluj']],
+  ])('asks about %s, with the focus only on the safe answer', (_, dialog, language, title, body, options) => {
+    const markup = draw(moonlight({}, { running: { gameId: 1, title: 'TEST-GAME-1' } }), language, { dialog, bar: 'endGame' });
+    const drawn = [...markup.matchAll(/<li class="(dialog__button[^"]*)">([^<]*)<\/li>/g)].map((match) => [match[2], match[1]!.endsWith('--focused')]);
+
+    expect(markup).toContain(`<h2 class="dialog__title">${title}</h2>`);
+    expect(markup.includes('dialog__body')).toBe(body !== null);
+    if (body !== null) expect(markup).toContain(body);
+    expect(drawn).toEqual(options.map((label, index) => [label, index === 0]));
+    expect(markup).not.toContain('computer__button--focused');
+    expect(markup).not.toContain('cover--focused');
+  });
+
+  it('says to end the game on the computer by its name', () => {
+    expect(draw(moonlight(), 'pl', { closeFailed: { kind: 'game' } })).toContain(
+      '<p class="page-status" role="status">Nie udało się zakończyć gry. Zakończ ją na komputerze TEST-PC-1.</p>',
+    );
+  });
+
   it('says that the game did not close in place of the line', () => {
-    expect(draw(moonlight(), 'pl', { closeFailed: { title: 'TEST-GAME-1' } })).toContain(
+    expect(draw(moonlight(), 'pl', { closeFailed: { kind: 'client', title: 'TEST-GAME-1' } })).toContain(
       '<p class="page-status" role="status">Nie udało się zamknąć aplikacji TEST-GAME-1. Spróbuj jeszcze raz.</p>',
     );
   });

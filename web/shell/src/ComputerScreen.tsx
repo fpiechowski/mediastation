@@ -1,7 +1,8 @@
 import type { CSSProperties } from 'react';
 import type { ClockFormat } from '../../contracts/generated/shell-settings';
 import type { ShellComputer, ShellGame, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
-import { BODY_BUTTONS, COLUMNS, type ComputerBody, type ComputerButton, type ComputerNav } from './computerNav';
+import { BODY_BUTTONS, COLUMNS, DIALOG_OPTIONS, type ComputerBody, type ComputerButton, type ComputerNav, type GameDialog, type GameDialogOption } from './computerNav';
+import { Dialog } from './Dialog';
 import type { ClickTarget } from './focus';
 import { useNow } from './Header';
 import { formatClock } from './headerInfo';
@@ -9,7 +10,8 @@ import { gridOffset } from './layout';
 import { openFailureOf } from './moonlightRows';
 import { SessionBar } from './SessionBar';
 import { sessionBar } from './sessionBarRules';
-import { text, type Language } from './text';
+import type { StringParams } from '../../contracts/generated/strings';
+import { text, type Language, type StringKey } from './text';
 import { useImage } from './useImage';
 
 /** The line under the name (AD-29): with a grid the first row that matches, with a message "checking" or the state of the computer. */
@@ -42,6 +44,35 @@ const BUTTON_LABELS = {
   openMoonlight: 'computer.openMoonlight',
   openDownload: 'moonlight.openDownload',
 } as const satisfies Record<ComputerButton, string>;
+
+/** The label of each option of each dialog: texts with no places. */
+const DIALOG_LABELS: Record<GameDialog['kind'], Partial<Record<GameDialogOption, Exclude<StringKey, keyof StringParams>>>> = {
+  endGame: { cancel: 'dialog.endGame.cancel', confirm: 'dialog.endGame.confirm' },
+  otherGame: { back: 'dialog.otherGame.back', replace: 'dialog.otherGame.replace', cancel: 'dialog.otherGame.cancel' },
+};
+
+/** The question before the end of a game (AD-30). The title of the other game is the sentence of the bar, or "In game" without a name. */
+function GameQuestion({
+  language,
+  dialog,
+  focused,
+  onClick,
+}: {
+  language: Language;
+  dialog: GameDialog;
+  focused: GameDialogOption | null;
+  onClick: (option: GameDialogOption) => void;
+}) {
+  const options = DIALOG_OPTIONS[dialog.kind].map((id) => ({ id, label: text(language, DIALOG_LABELS[dialog.kind][id]!) }));
+  const title =
+    dialog.kind === 'endGame'
+      ? text(language, 'dialog.endGame.title')
+      : dialog.running.title === null
+        ? text(language, 'tile.chip.gameRunning')
+        : text(language, 'computer.bar.otherGame', { game: dialog.running.title });
+  const body = dialog.kind === 'endGame' ? text(language, 'dialog.endGame.body') : undefined;
+  return <Dialog title={title} body={body} options={options} focused={focused} onClick={onClick} />;
+}
 
 /** A cover with the name of the game under it; with no image, the title on a gradient (DESIGN.md → cover-tile). `starting` is its chip. */
 function Cover({ game, focused, starting, onClick }: { game: ShellGame; focused: boolean; starting: string | null; onClick: () => void }) {
@@ -94,7 +125,9 @@ export function ComputerScreen({
   const offset = nav.bar !== null ? 0 : gridOffset(Math.floor(nav.gameIndex / COLUMNS));
   const bar = sessionBar(moonlight, computer.hostId);
   const starting = moonlight?.startingGame?.hostId === computer.hostId ? moonlight.startingGame.gameId : null;
-  const bodyFocus = !shellOsk && nav.bar === null;
+  // Under a dialog only its option has the focus.
+  const noFocus = shellOsk || nav.dialog !== null;
+  const bodyFocus = !noFocus && nav.bar === null;
   const message = nav.body === 'grid' ? null : MESSAGES[nav.body];
   // Why the Moonlight window did not open takes the place of the state of the computer.
   const failure = openFailureOf(moonlight, nav.failedAfter);
@@ -108,13 +141,15 @@ export function ComputerScreen({
         {failure
           ? text(language, failure === 'moonlightMissing' ? 'moonlight.missing' : 'computer.openMoonlightFailed')
           : nav.closeFailed
-            ? text(language, 'settings.closeFailed', { name: nav.closeFailed.title ?? 'Moonlight' })
+            ? nav.closeFailed.kind === 'game'
+              ? text(language, 'computer.endFailed', { name: computer.name })
+              : text(language, 'settings.closeFailed', { name: nav.closeFailed.title ?? 'Moonlight' })
             : computerLine(computer, nav.body, language)}
       </p>
       <SessionBar
         language={language}
         bar={bar}
-        focused={shellOsk ? null : nav.bar}
+        focused={noFocus ? null : nav.bar}
         onClick={(button) => onClick?.({ kind: 'barButton', button })}
       />
       {message === null ? (
@@ -149,6 +184,14 @@ export function ComputerScreen({
             </ul>
           )}
         </div>
+      )}
+      {nav.dialog !== null && (
+        <GameQuestion
+          language={language}
+          dialog={nav.dialog}
+          focused={shellOsk ? null : nav.dialog.focus}
+          onClick={(option) => onClick?.({ kind: 'gameDialog', option })}
+        />
       )}
     </main>
   );

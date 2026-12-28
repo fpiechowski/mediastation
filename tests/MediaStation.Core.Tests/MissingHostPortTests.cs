@@ -55,6 +55,22 @@ public class MissingHostPortTests
     }
 
     [Fact]
+    public void Quit_of_a_game_logs_and_posts_command_failed_with_same_cmd_id()
+    {
+        var log = new RecordingLog();
+        var posted = new List<IOrchestratorMessage>();
+        var port = new MissingHostPort(log, posted.Add);
+
+        port.QuitGame(new QuitGame(11, "moonlight-pc", "00000000-0000-4000-8000-000000000001"));
+
+        var failed = Assert.IsType<CommandFailed>(Assert.Single(posted));
+        Assert.Equal(11, failed.CmdId);
+        var entry = Assert.Single(log.Entries);
+        Assert.Equal((LogLevel.Warn, "quitWithoutHost"), (entry.Level, entry.Msg));
+        Assert.Equal(["appId", "cmdId"], entry.Data!.Keys.Order());
+    }
+
+    [Fact]
     public void Probe_publishes_nothing_and_logs_nothing()
     {
         var log = new RecordingLog();

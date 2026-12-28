@@ -85,8 +85,9 @@ public sealed partial class Orchestrator
             return Ignored(intent, app.AppId, $"stan {app.State} nie pozwala na uruchomienie");
         }
 
-        // The client of another entry ends first (AD-30): the tile stays NotRunning, and SettleClientStart closes and starts.
-        if (StartsClient(app) && _apps.Exists(HasLiveClient))
+        // The client of another entry ends first (AD-30): the tile stays NotRunning, and SettleClientStart closes and starts. The start also waits for the
+        // end of a game, because its `quit` can end the stream of a new client.
+        if (StartsClient(app) && (_ending is not null || _apps.Exists(HasLiveClient)))
         {
             _clientStart = new ClientStart(app.AppId, NextTransitionId(), intent, IsHiddenOrHiding(app.AppId));
             return OrchestratorResult.None;

@@ -3,7 +3,7 @@ using MediaStation.Core.Moonlight;
 
 namespace MediaStation.Core.Tests;
 
-/// <summary>The two tables of the game session (AD-30): before a start and at its end.</summary>
+/// <summary>The tables of the game session (AD-30): before a start, at its end and the result of "End the game".</summary>
 public class MoonlightSessionRulesTests
 {
     public static TheoryData<bool, bool, RunningGameKind, int?, BeforeStart> Starts => new()
@@ -23,6 +23,40 @@ public class MoonlightSessionRulesTests
     [MemberData(nameof(Starts))]
     public void Before_a_start_the_fresh_state_decides(bool answered, bool paired, RunningGameKind kind, int? running, BeforeStart expected) =>
         Assert.Equal(expected, MoonlightSessionRules.DecideStart(answered, paired, new RunningGame(kind, running), gameId: 1));
+
+    // "End it and start the new one" changes only the row of another game; a game that is gone starts with no `quit`.
+    [Theory]
+    [MemberData(nameof(Starts))]
+    public void With_replaceRunning_only_another_game_is_ended_first(bool answered, bool paired, RunningGameKind kind, int? running, BeforeStart expected) =>
+        Assert.Equal(
+            expected == BeforeStart.Conflict ? BeforeStart.Replace : expected,
+            MoonlightSessionRules.DecideStart(answered, paired, new RunningGame(kind, running), gameId: 1, replaceRunning: true));
+
+    public static TheoryData<bool, RunningGameKind, int?, int?, bool> Ended => new()
+    {
+        // answered, kind, running, exit code of quit, success
+        { true, RunningGameKind.None, null, 0, true },
+        { true, RunningGameKind.None, null, 1, true },
+        { true, RunningGameKind.None, null, null, true },
+        { true, RunningGameKind.Unknown, null, 0, true },
+        { true, RunningGameKind.Unknown, null, 1, false },
+        { true, RunningGameKind.Unknown, null, null, false },
+        { true, RunningGameKind.NoneOwn, null, 0, true },
+        { true, RunningGameKind.NoneOwn, null, 1, false },
+        { true, RunningGameKind.NoneOwn, null, null, false },
+        { true, RunningGameKind.Game, 1, 0, false },
+        { true, RunningGameKind.Game, 1, 1, false },
+        { true, RunningGameKind.Game, 2, 0, false },
+        { true, RunningGameKind.Game, 2, null, false },
+        { false, RunningGameKind.None, null, 0, false },
+        { false, RunningGameKind.Unknown, null, 0, false },
+        { false, RunningGameKind.Unknown, null, null, false },
+    };
+
+    [Theory]
+    [MemberData(nameof(Ended))]
+    public void The_result_of_an_end_comes_from_the_state_and_the_code_of_quit(bool answered, RunningGameKind kind, int? running, int? exitCode, bool success) =>
+        Assert.Equal(success, MoonlightSessionRules.EndSucceeded(answered, new RunningGame(kind, running), exitCode));
 
     public static TheoryData<bool, bool, bool, bool, RunningGameKind, int?, SessionOutcome?> Ends => new()
     {

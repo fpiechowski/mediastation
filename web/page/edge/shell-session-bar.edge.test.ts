@@ -1,10 +1,11 @@
-// L3 case of the session bar of the screen of a computer in the BUILT Shell (ticket 3.6, AD-19, AD-30): the bundle of `web/shell/dist`
+// L3 cases of the session bar of the screen of a computer and of its dialogs in the BUILT Shell (tickets 3.6 and 3.7, AD-19, AD-30): the bundle of `web/shell/dist`
 // (`npm run build:shell`) in a real headless Edge with the CSP of the Shell, with no host, no app, no window and no account. A fake
 // `window.chrome.webview` gives the Shell the `moonlight` message. All names and titles are fakes.
 //
-// The case saves screenshots in `pl` and `en` at three scales (E03-REQ-23) to `artifacts/l3-session-bar/`, one for each content of the bar. It checks
-// the texts, that only the name of a game is cut, that the bar is in title-safe, that the grid stands at the same place with and without a bar, the
-// name of the running game that comes and goes, the chip of the game that starts, and the messages of the buttons to the host.
+// The cases save screenshots in `pl` and `en` at three scales (E03-REQ-23) to `artifacts/l3-session-bar/`, one for each content of the bar and one for
+// each dialog. They check the texts, that only the name of a game is cut, that the bar and the dialog are in title-safe, that the grid stands at the
+// same place with and without a bar, the name of the running game that comes and goes, the chip of the game that starts, the safe focus of each
+// dialog, and the messages of the buttons to the host.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,9 +24,10 @@ interface BarState {
   startingGame?: { hostId: string; gameId: number };
   session?: { hostId: string; gameId: number; title: string | null; background: boolean; gameEnded: boolean };
   lastOutcome?: { hostId: string; gameId: number; outcome: string; otherGameTitle: string | null };
+  endingGame?: { hostId: string; gameId: number };
 }
 
-const moonlight = (rev: number, { running, startingGame, session, lastOutcome }: BarState) => ({
+const moonlight = (rev: number, { running, startingGame, session, lastOutcome, endingGame }: BarState) => ({
   rev,
   moonlightAppId: 'moonlight',
   linkAppId: null,
@@ -36,6 +38,7 @@ const moonlight = (rev: number, { running, startingGame, session, lastOutcome }:
   startingGame: startingGame ?? null,
   session: session ?? null,
   lastOutcome: lastOutcome ?? null,
+  endingGame: endingGame ?? null,
 });
 
 const session = (title: string | null, gameEnded: boolean) => ({ hostId: HOST, gameId: 1, title, background: true, gameEnded });
@@ -53,6 +56,14 @@ interface Words {
   openMoonlight: string;
   backToGame: string;
   backToPicture: string;
+  disconnect: string;
+  endGame: string;
+  ending: string;
+  endFailed: string;
+  endTitle: string;
+  endBody: string;
+  endOptions: readonly string[];
+  otherOptions: readonly string[];
 }
 
 const WORDS: Record<Language, Words> = {
@@ -68,6 +79,14 @@ const WORDS: Record<Language, Words> = {
     openMoonlight: 'Otwórz Moonlight',
     backToGame: 'Wróć do gry',
     backToPicture: 'Wróć do obrazu',
+    disconnect: 'Rozłącz',
+    endGame: 'Zakończ grę',
+    ending: 'Zamykam…',
+    endFailed: 'Nie udało się zakończyć gry. Zakończ ją na komputerze TEST-PC-1.',
+    endTitle: 'Zakończyć grę?',
+    endBody: 'Niezapisany postęp przepadnie.',
+    endOptions: ['Anuluj', 'Zakończ grę'],
+    otherOptions: ['Wróć do działającej gry', 'Zakończ i uruchom nową', 'Anuluj'],
   },
   en: {
     running: (game) => `Running: ${game}`,
@@ -81,15 +100,25 @@ const WORDS: Record<Language, Words> = {
     openMoonlight: 'Open Moonlight',
     backToGame: 'Back to the game',
     backToPicture: 'Back to the picture',
+    disconnect: 'Disconnect',
+    endGame: 'End the game',
+    ending: 'Closing…',
+    endFailed: 'Could not end the game. End it on TEST-PC-1.',
+    endTitle: 'End the game?',
+    endBody: 'Unsaved progress will be lost.',
+    endOptions: ['Cancel', 'End the game'],
+    otherOptions: ['Back to the running game', 'End it and start the new one', 'Cancel'],
   },
 };
 
 /** Each content of the bar: the message, its lines, its buttons and whether a name in it is too long for the bar. */
 const bars = (words: Words) => [
-  { name: 'running', state: { running: { gameId: 2, title: LONG_TITLE } }, lines: [words.running(LONG_TITLE)], buttons: [words.backToGame], cut: true },
-  { name: 'running-unnamed', state: { running: { gameId: 2, title: null } }, lines: [words.unnamed], buttons: [words.backToGame], cut: false },
-  { name: 'session', state: { session: session('TEST-GAME-1', false) }, lines: [words.running('TEST-GAME-1')], buttons: [words.backToGame], cut: false },
-  { name: 'picture', state: { session: session('TEST-GAME-1', true) }, lines: [words.picture], buttons: [words.backToPicture], cut: false },
+  { name: 'running', state: { running: { gameId: 2, title: LONG_TITLE } }, lines: [words.running(LONG_TITLE)], buttons: [words.backToGame, words.endGame], cut: true },
+  { name: 'running-unnamed', state: { running: { gameId: 2, title: null } }, lines: [words.unnamed], buttons: [words.backToGame, words.endGame], cut: false },
+  { name: 'session', state: { session: session('TEST-GAME-1', false) }, lines: [words.running('TEST-GAME-1')], buttons: [words.backToGame, words.disconnect, words.endGame], cut: false },
+  { name: 'session-long', state: { session: session(LONG_TITLE, false) }, lines: [words.running(LONG_TITLE)], buttons: [words.backToGame, words.disconnect, words.endGame], cut: true },
+  { name: 'picture', state: { session: session('TEST-GAME-1', true) }, lines: [words.picture], buttons: [words.backToPicture, words.disconnect], cut: false },
+  { name: 'ending', state: { endingGame: { hostId: HOST, gameId: 1 } }, lines: [words.ending], buttons: [], cut: false },
   { name: 'lost', state: { lastOutcome: outcome('lost', null) }, lines: [words.lost], buttons: [words.backToGame], cut: false },
   { name: 'start-failed', state: { lastOutcome: outcome('startFailed', null) }, lines: [words.startFailed], buttons: [words.tryAgain, words.openMoonlight], cut: false },
   {
@@ -127,6 +156,41 @@ const BAR_BOXES = `(() => {
 const COVER_TOP = `document.querySelector('.cover:nth-child(2) .cover__art').getBoundingClientRect().top`;
 const NAME_CUT = `[...document.querySelectorAll('.session-bar__name')].some((element) => element.scrollWidth > element.clientWidth)`;
 
+/** The open dialog: its texts that do not fit, and its box in the pixels of the scene. */
+const DIALOG_CUT = `[...document.querySelectorAll('.dialog, .dialog__title, .dialog__body, .dialog__button')]
+  .filter((element) => element.scrollWidth > element.clientWidth + 1 || element.scrollHeight > element.clientHeight + 1)
+  .map((element) => element.className + ': ' + element.textContent)`;
+const DIALOG_BOX = `(() => {
+  const stage = document.querySelector('.stage').getBoundingClientRect();
+  const scale = stage.width / 1920;
+  const r = document.querySelector('.dialog').getBoundingClientRect();
+  return { left: (r.left - stage.left) / scale, top: (r.top - stage.top) / scale, right: (r.right - stage.left) / scale, bottom: (r.bottom - stage.top) / scale };
+})()`;
+const DIALOG_FOCUS = '.dialog__button--focused';
+
+/** The dialog whole in title-safe, with its texts, and the focus on its first option only: the safe answer. */
+async function expectDialog(current: EdgeRun, name: string, title: string, body: string | null, options: readonly string[]): Promise<void> {
+  expect(await textsOf(current, '.dialog__title'), name).toEqual([title]);
+  expect(await textsOf(current, '.dialog__body'), name).toEqual(body === null ? [] : [body]);
+  expect(await textsOf(current, '.dialog__button'), name).toEqual(options);
+  expect(await textsOf(current, DIALOG_FOCUS), name).toEqual(options.slice(0, 1));
+  expect(await textsOf(current, '.session-bar .computer__button--focused, .cover--focused'), name).toEqual([]);
+  expect(await evaluate(current, DIALOG_CUT), name).toEqual([]);
+  const box = await evaluate<{ left: number; top: number; right: number; bottom: number }>(current, DIALOG_BOX);
+  expect(box.left, name).toBeGreaterThanOrEqual(96 - 0.5);
+  expect(box.right, name).toBeLessThanOrEqual(1920 - 96 + 0.5);
+  expect(box.top, name).toBeGreaterThanOrEqual(54 - 0.5);
+  expect(box.bottom, name).toBeLessThanOrEqual(1080 - 54 + 0.5);
+}
+
+/** The `requestId` of the last message of `type` to the host. */
+const requestIdOf = (current: EdgeRun, type: string) => (sentOf(current).filter((message) => message.type === type).at(-1)!.payload as { requestId: string }).requestId;
+
+const result = (requestId: string, action: string, errorCode: string | null, conflict: object | null) => ({ requestId, action, ok: false, errorCode, conflict });
+
+/** The dialog opens 500 ms of no OK and no click: a little more than that. */
+const afterBlock = () => new Promise((done) => setTimeout(done, 600));
+
 async function shot(current: EdgeRun, name: string, size: (typeof SCALES)[number]): Promise<void> {
   const reply = await current.cdp.send('Page.captureScreenshot', { format: 'png' }, { timeoutMs: 15_000 });
   const data = Buffer.from(reply.data as string, 'base64');
@@ -136,9 +200,9 @@ async function shot(current: EdgeRun, name: string, size: (typeof SCALES)[number
 }
 
 describe('L3 Shell: the session bar of the screen of a computer in the built Shell', () => {
-  it.each(['pl', 'en'] as const)('shows each content of the bar in %s at the three scales and sends its buttons (E03-REQ-14, E03-REQ-23)', async (language) => {
+  /** The open screen of the computer in the built Shell, and how the host changes what it shows. */
+  async function screenIn(language: Language) {
     mkdirSync(SHOTS_DIR, { recursive: true });
-    const words = WORDS[language];
     const current = await open(language);
     let rev = 1;
     let seq = 1;
@@ -154,6 +218,12 @@ describe('L3 Shell: the session bar of the screen of a computer in the built She
       await host(current, 'moonlight', moonlight(++rev, state));
       await settle(current, expected);
     };
+    return { current, openScreen, send };
+  }
+
+  it.each(['pl', 'en'] as const)('shows each content of the bar in %s at the three scales and sends its buttons (E03-REQ-14, E03-REQ-23)', async (language) => {
+    const words = WORDS[language];
+    const { current, openScreen, send } = await screenIn(language);
 
     for (const size of SCALES) {
       await resize(current, size);
@@ -165,11 +235,13 @@ describe('L3 Shell: the session bar of the screen of a computer in the built She
 
       for (const bar of bars(words)) {
         const name = `${language}-${bar.name}-${size.scale}`;
-        await openScreen(bar.state, BAR_FOCUS);
+        // Without buttons the focus is in the grid.
+        const onBar = bar.buttons.length > 0;
+        await openScreen(bar.state, onBar ? BAR_FOCUS : '.cover--focused');
         expect(await textsOf(current, '.session-bar__line, .session-bar__other'), name).toEqual(bar.lines);
         expect(await textsOf(current, '.session-bar .computer__button'), name).toEqual(bar.buttons);
         expect(await textsOf(current, BAR_FOCUS), name).toEqual(bar.buttons.slice(0, 1));
-        expect(await textsOf(current, '.cover--focused'), name).toEqual([]);
+        expect((await textsOf(current, '.cover--focused')).length, name).toBe(onBar ? 0 : 1);
         expect(await evaluate(current, CUT), name).toEqual([]);
         expect(await evaluate(current, NAME_CUT), name).toBe(bar.cut);
         expect(await evaluate<number>(current, COVER_TOP), name).toBe(top);
@@ -216,5 +288,63 @@ describe('L3 Shell: the session bar of the screen of a computer in the built She
       { type: 'openMoonlight', payload: {} },
       { type: 'launchGame', payload: { requestId: expect.any(String), hostId: HOST } },
     ]);
+  });
+
+  it.each(['pl', 'en'] as const)('asks before the end of a game in %s at the three scales, with the focus on the safe answer (E03-REQ-16, E03-REQ-23)', async (language) => {
+    const words = WORDS[language];
+    const { current, openScreen, send } = await screenIn(language);
+    const running = { gameId: 2, title: LONG_TITLE };
+    const inBackground = { running, session: { ...session(LONG_TITLE, false), gameId: 2 } };
+
+    for (const size of SCALES) {
+      await resize(current, size);
+      const before = sentOf(current).length;
+
+      // "End the game" asks first; Back is "Cancel" and sends nothing.
+      await openScreen(inBackground, BAR_FOCUS);
+      await press(current, 'right', BAR_FOCUS);
+      await press(current, 'right', BAR_FOCUS);
+      await press(current, 'ok', DIALOG_FOCUS);
+      await expectDialog(current, `${language}-end-${size.scale}`, words.endTitle, words.endBody, words.endOptions);
+      await shot(current, `${language}-dialog-end-${size.scale}`, size);
+      await press(current, 'back', BAR_FOCUS);
+      expect(await textsOf(current, '.dialog')).toEqual([]);
+      expect(sentOf(current).slice(before)).toEqual([]);
+
+      // "Disconnect", and then the confirmed end: "Closing…", and the line when the game does not close.
+      await press(current, 'left', BAR_FOCUS);
+      await press(current, 'ok', BAR_FOCUS);
+      await press(current, 'right', BAR_FOCUS);
+      await press(current, 'ok', DIALOG_FOCUS);
+      await press(current, 'down', DIALOG_FOCUS);
+      await press(current, 'ok', BAR_FOCUS);
+      expect(sentOf(current).slice(before)).toEqual([
+        { type: 'disconnectGame', payload: { requestId: expect.any(String), hostId: HOST } },
+        { type: 'endGame', payload: { requestId: expect.any(String), hostId: HOST, gameId: 2 } },
+      ]);
+      await send({ ...inBackground, endingGame: { hostId: HOST, gameId: 2 } }, '.cover--focused');
+      expect(await textsOf(current, '.session-bar__line')).toEqual([words.ending]);
+      await host(current, 'gameResult', result(requestIdOf(current, 'endGame'), 'end', 'endFailed', null));
+      await send(inBackground, '.page-status[role="status"]');
+      expect(await textsOf(current, '.page-status')).toEqual([words.endFailed]);
+      expect(await evaluate(current, CUT)).toEqual([]);
+      await shot(current, `${language}-end-failed-${size.scale}`, size);
+
+      // Another game on the computer after "Try again" of a failed start: "Cancel" keeps the bar with the name of that game.
+      await openScreen({ running, lastOutcome: outcome('startFailed', LONG_TITLE) }, BAR_FOCUS);
+      await press(current, 'ok', BAR_FOCUS);
+      await host(current, 'gameResult', result(requestIdOf(current, 'launchGame'), 'launch', null, running));
+      await settle(current, DIALOG_FOCUS);
+      await expectDialog(current, `${language}-other-${size.scale}`, words.otherGame(LONG_TITLE), null, words.otherOptions);
+      await shot(current, `${language}-dialog-other-${size.scale}`, size);
+      await press(current, 'down', DIALOG_FOCUS);
+      await press(current, 'down', DIALOG_FOCUS);
+      await afterBlock();
+      const asked = sentOf(current).length;
+      await press(current, 'ok', BAR_FOCUS);
+      expect(await textsOf(current, '.dialog')).toEqual([]);
+      expect(await textsOf(current, '.session-bar__line, .session-bar__other')).toEqual([words.startFailed, words.otherGame(LONG_TITLE)]);
+      expect(sentOf(current).length).toBe(asked);
+    }
   });
 });

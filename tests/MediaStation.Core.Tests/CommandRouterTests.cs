@@ -40,6 +40,18 @@ public class CommandRouterTests
         Assert.Equal([new StopApp(3, "moonlight-pc")], hosts[AppType.Moonlight].Stopped);
     }
 
+    // Ticket 3.7: `quit` goes to the host of the entry of the session (AD-30).
+    [Fact]
+    public void Quit_game_goes_to_host_of_its_app_type()
+    {
+        var (router, hosts, _, _, _, _, _, _) = CreateRouter();
+
+        router.Dispatch([new QuitGame(1, "moonlight-pc", "00000000-0000-4000-8000-000000000001")]);
+
+        Assert.Equal([new QuitGame(1, "moonlight-pc", "00000000-0000-4000-8000-000000000001")], hosts[AppType.Moonlight].Quits);
+        Assert.Empty(hosts[AppType.Web].Quits);
+    }
+
     [Fact]
     public void Probe_existing_goes_to_host_of_its_app_type()
     {
@@ -901,6 +913,10 @@ public class CommandRouterTests
         public void Start(StartApp command) => Started.Add(command);
 
         public void Stop(StopApp command) => Stopped.Add(command);
+
+        public List<QuitGame> Quits { get; } = [];
+
+        public void QuitGame(QuitGame command) => Quits.Add(command);
 
         public void Probe(ProbeExisting command) => Probed.Add(command);
 

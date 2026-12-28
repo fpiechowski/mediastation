@@ -3432,7 +3432,8 @@ reason: Dwa przebiegi E2E 10.6 (UM760): prawdziwy `Moonlight.exe quit mediastati
 Update (2026-11-25 (auto), Dev 10.13, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series)): oś pierwszego planu z sondy `tools/probe-moonlight-quit.ps1` na żywym kliencie (host `alder`, dowody `moonlight-quit-probe-20261125-035736`): okno Qt procesu `quit` (`Qt6120QWindowIcon`) bierze pierwszy plan po 0,26–0,30 s od startu `quit` i trzyma go do końca tego procesu: w przebiegu bez ingerencji do 4,1 s (proces `quit` kończy się sam po 4,3 s z kodem 0), po zabiciu `quit` po odpowiedzi hosta (1,2 s) wierzch jest pusty po ok. 1,4 s. Poprawka 10.13 zabija `quit` po pidzie od razu po odpowiedzi hosta w jego logu, więc okno Qt jest na wierzchu ok. 1 s zamiast ok. 4 s; wpis zostaje `open` (okno jest dalej widoczne do ok. 1 s, produkt go nie ukrywa, AD-15), bramką jest „shell na wierzchu 2 s po Zamknij” w M1 i M10.
 owner: epic-hosty-moonlight
 Update (2026-11-25 (auto), E2E 10.13, ran on UM760): na zywo (M1 i M10, %LOCALAPPDATA%\MediaStation\logs\moonlight-host-evidence-20261125-042747) powloka byla na wierzchu 2 s po Zamknij, a proces quit ginie po odpowiedzi hosta (1446-1452 ms) zamiast zyc ok. 4 s. Okno Qt procesu quit jest dalej widoczne do ok. 1,4 s, wiec wpis zostaje open.
-status: open
+status: done 2026-12-28
+resolution: ticket 3.7, commit 94f8072b (ALDER). Host zgłasza widoczne okno Qt procesu `quit` (`QuitWindowShown`, też dla dawnej drogi zamknięcia), a Core minimalizuje je przez WindowManager i oddaje ekran MediaStation, gdy żadna aplikacja nie jest na pierwszym planie. Testy: `MoonlightQuitLoopTests.The_window_of_quit_is_minimized_and_MediaStation_shows_within_2_s`, `MoonlightHostTests.A_visible_Qt_window_of_quit_goes_out_once_and_a_hidden_one_never`, `MoonlightHostTests.The_quit_of_a_stop_reports_its_visible_window_once`, `OrchestratorGameSessionTests.A_window_of_quit_is_minimized_and_MediaStation_comes_to_the_top`, `OrchestratorGameSessionTests.A_window_of_quit_leaves_an_application_in_front`. Próba z prawdziwym oknem Qt czeka na odbiór epiki na UM760.
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
@@ -7152,5 +7153,35 @@ location: `src/MediaStation.App/Hosts/Moonlight` (log startu dawnego wpisu)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
 severity: low
 reason: E03-REQ-05 mówi, że log nie zapisuje nazw komputerów ani adresów, a `host` z apps.json to nazwa albo adres komputera. Naprawa: nie zapisywać tego pola w logu.
+owner: backlog
+status: open
+
+### DW-NEW-3.7-1: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie
+origin: niezależny przegląd 3.7 (VG3, A3, E1), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs` (`OnEndGame`, `KnownGameOf`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
+severity: medium
+evidence: `OnEndGame` porównuje grę z dialogu z ostatnim odczytem albo z własną sesją. Odczyt biegnie co 20 s (`MoonlightPolicy.Interval`). Gdy inne urządzenie zmieni grę po ostatnim odczycie, `quit <uuid>` kończy grę, której dialog nie dotyczył, bo `quit` nie niesie gry. Zamiana gry (`replaceRunning`) robi świeży odczyt i nie ma tej wady.
+reason: AD-30 i plan 3.7 opisują drogę `quit`, a potem odczyt. Odczyt przed `quit` to zmiana architektury, więc najpierw decyduje Architekt. Naprawa: spytać komputer przed `quit`, jak przed startem (2 s), i odmówić z `unknownGame`, gdy świeża odpowiedź daje inną grę; przy `none`, `noneOwn`, `unknown` i braku odpowiedzi `quit` idzie dalej.
+owner: backlog
+status: open
+
+### DW-NEW-3.7-2: odmowa prośby o grę nie ma tekstu na ekranie komputera
+origin: niezależny przegląd 3.7 (A9, A11, E6), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/focus.ts` (`applyGameResult`), `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` (`OnLaunchGame`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
+severity: low
+evidence: `unknownGame` i `busy` nic nie pokazują. Dwa przypadki: „Wróć do działającej gry”, gdy lista gier komputera nie ma tej gry (dialog się zamyka, a Core tylko czyta listę od nowa); „Zakończ grę” na komputerze B w czasie, gdy trwa zakończenie na komputerze A (`busy`).
+reason: UX nie ma tekstu dla tych odmów. Naprawa wymaga decyzji UX: linia pod nazwą komputera albo ukrycie opcji, która nie zadziała.
+owner: backlog
+status: open
+
+### DW-NEW-3.7-3: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry
+origin: przegląd scalenia `master` w 3.7 (soczewka Adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs` (`CloseSecondClient`, `DisconnectClient`), `Orchestrator.MoonlightSession.cs` (`OnAdoptSession`, `RememberOwnGame`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
+severity: low
+evidence: `OnAdoptSession` ustawia `_windowShown = false`, a `CloseSecondClient` zamyka sesję w tym samym kroku. `RememberOwnGame` zapisuje grę tylko przy `_windowShown`, więc `OwnGame` komputera zostaje pusty. Gra na komputerze działa dalej. Komputer, który nie daje pewnej odpowiedzi (`unknown`), nie pokazuje jej. Kod istnieje w 3.12; scalenie go nie zmienia.
+reason: Wymaga dwóch klientów po restarcie i komputera bez pewnej odpowiedzi. Naprawa: przy adopcji sesji jako drugiego klienta zapisać `OwnGame` komputera, bo adopcja już dowodzi okna strumienia.
 owner: backlog
 status: open

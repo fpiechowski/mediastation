@@ -33,8 +33,8 @@ public sealed partial record OrchestratorResult
 }
 
 // The one game session (AD-30): the request to start a game, the triggers of its end, the result, the marker `gameEnded`, the own game and the hide of a
-// computer with a session. The session is one app of the registry with a changing target; it is on no list of tiles. No step here sends `quit`: the host
-// closes the client of the session without it.
+// computer with a session. The session is one app of the registry with a changing target; it is on no list of tiles. No stop here sends `quit`: the host
+// closes the client of the session without it. `quit` goes only through `StartEnding` (Orchestrator.MoonlightEnd.cs).
 public sealed partial class Orchestrator
 {
     // The entry of the session in the registry; null when the catalog of Moonlight is off.
@@ -86,6 +86,10 @@ public sealed partial class Orchestrator
 
     private static MoonlightGame? GameOf(Computer? computer, int gameId) => computer?.Known.Games.FirstOrDefault(game => game.Id == gameId);
 
+    // A game that `stream` can start: it is in the list and has a title.
+    private static MoonlightGame? StartableGame(Computer computer, int gameId) =>
+        GameOf(computer, gameId) is { } game && !string.IsNullOrWhiteSpace(game.Title) ? game : null;
+
     // The name of a game, or null when the list does not have it or has a name with no visible character.
     private static string? NameOf(Computer? computer, int gameId) =>
         GameOf(computer, gameId) is { } game && MoonlightGameList.CleanTitle(game.Title) is { Length: > 0 } title ? title : null;
@@ -105,7 +109,7 @@ public sealed partial class Orchestrator
 
         // In Foreground a second OK came after the return to the window: a question now would close the picture that the user sees. A computer whose hide
         // waits for the client gets no new game.
-        if (_request is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground || _hideAfterSession?.HostId == launch.HostId)
+        if (_request is not null || _ending is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground || _hideAfterSession?.HostId == launch.HostId)
         {
             return Refused(launch.RequestId, GameErrorCode.Busy);
         }
@@ -166,15 +170,15 @@ public sealed partial class Orchestrator
         var cmdId = NextCmdId();
         var timerId = ++_timerId;
         computer.AskCmdId = cmdId;
-        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges);
+        _request = new GameRequest(launch.RequestId, launch.HostId, gameId, NextTransitionId(), cmdId, timerId, _viewChanges, launch.ReplaceRunning, TakeConfirmedEnd(launch));
         step.Commands.Add(new AskMoonlightComputers(cmdId, [launch.HostId], BeforeStart: true));
         step.Commands.Add(new ScheduleTimer(NextCmdId(), timerId, MoonlightSessionPolicy.TimerOwner, _time.GetUtcNow() + MoonlightSessionPolicy.StartAnswerTimeout));
         step.Changed = true;
         return step.ToResult(this);
     }
 
-    private static OrchestratorResult Refused(string requestId, GameErrorCode code) =>
-        OrchestratorResult.None with { GameResults = [new GameResult(requestId, GameAction.Launch, false, code, null)] };
+    private static OrchestratorResult Refused(string requestId, GameErrorCode code, GameAction action = GameAction.Launch) =>
+        OrchestratorResult.None with { GameResults = [new GameResult(requestId, action, false, code, null)] };
 
     // The window of the live session comes back.
     private SessionStep Resume(SessionStep step, string requestId)
@@ -212,7 +216,7 @@ public sealed partial class Orchestrator
             return;
         }
 
-        switch (MoonlightSessionRules.DecideStart(answered, computer.Known.Paired, game, request.GameId))
+        switch (MoonlightSessionRules.DecideStart(answered, computer.Known.Paired, game, request.GameId, request.ReplaceRunning))
         {
             case BeforeStart.ComputerOff:
                 FailRequest(step, GameErrorCode.ComputerOff);
@@ -220,10 +224,22 @@ public sealed partial class Orchestrator
             case BeforeStart.ComputerUnpaired:
                 FailRequest(step, GameErrorCode.ComputerUnpaired);
                 return;
+            case BeforeStart.Replace when StartableGame(computer, request.GameId) is null:
+                // The new game cannot start, so the running one does not end for it.
+                FailRequest(step, GameErrorCode.UnknownGame);
+                return;
             case BeforeStart.Conflict:
+            case BeforeStart.Replace when request.ConfirmedEnd != game.GameId:
+                // The user can confirm only the end of the game that the dialog names (E03-REQ-16). With no such confirmation the dialog asks.
+                _namedConflict = (request.HostId, game.GameId!.Value);
                 _request = null;
                 step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, NameOf(computer, game.GameId!.Value))));
                 step.Changed = true;
+                return;
+            case BeforeStart.Replace:
+                // The start waits for the end of the running game; Home can still cancel it, and `quit` then runs to its end.
+                request.Replacing = true;
+                StartEnding(step, requestId: null, request.HostId, game.GameId);
                 return;
             default:
                 break;
@@ -243,13 +259,19 @@ public sealed partial class Orchestrator
             return;
         }
 
+        CloseThenStart(step);
+    }
+
+    // Every client of before ends first (AD-30, one client at a time). An end that waits for the computer gets no result.
+    private void CloseThenStart(SessionStep step)
+    {
+        var request = _request!;
         if (!_apps.Exists(HasLiveClient))
         {
             StartGame(step);
             return;
         }
 
-        // Every client of before ends first (AD-30, one client at a time). An end that waits for the computer gets no result.
         request.Closing = true;
         _end = null;
         CloseForGame(step, request);
@@ -281,7 +303,7 @@ public sealed partial class Orchestrator
         }
 
         var computer = ComputerOf(request.HostId);
-        if (computer is null || GameOf(computer, request.GameId) is not { } game || string.IsNullOrWhiteSpace(game.Title))
+        if (computer is null || StartableGame(computer, request.GameId) is not { } game)
         {
             FailRequest(step, GameErrorCode.UnknownGame);
             return;
@@ -419,6 +441,10 @@ public sealed partial class Orchestrator
             // A computer that left the list counts as no answer.
             Finish(step, end, read.Answered && accepted, game);
         }
+        else if (_ending is { } ending && ending.AskCmdId == read.CmdId && ending.HostId == read.HostId)
+        {
+            FinishEnding(step, read.Answered && accepted, game);
+        }
 
         return step.Merge(this, result);
     }
@@ -463,6 +489,12 @@ public sealed partial class Orchestrator
         }
 
         var step = new SessionStep();
+        if (EndingHere)
+        {
+            EndExpected(step, processAlive: true);
+            return step.ToResult(this);
+        }
+
         EndSession(step, windowShown: true, processAlive: true, exitCode: null);
         return step.ToResult(this);
     }
@@ -475,6 +507,9 @@ public sealed partial class Orchestrator
         {
             case AppLifecycleState.Starting:
                 EndSession(step, windowShown: false, processAlive: false, exited.ExitCode);
+                break;
+            case AppLifecycleState.Foreground or AppLifecycleState.Background when _end is null && EndingHere:
+                EndExpected(step, processAlive: false);
                 break;
             case AppLifecycleState.Foreground or AppLifecycleState.Background when _end is null:
                 EndSession(step, _windowShown, processAlive: false, exited.ExitCode);
@@ -714,6 +749,9 @@ public sealed partial class Orchestrator
             }
         }
 
+        // Before the request: the answer of "Disconnect" says how its own client ended, not how the next one starts.
+        SettleDisconnect(step, session);
+
         if (_hideAfterSession is { } hide && session.State != AppLifecycleState.Stopping)
         {
             _hideAfterSession = null;
@@ -789,8 +827,17 @@ public sealed partial class Orchestrator
 
     private sealed record LastOutcomeMemory(string HostId, int GameId, SessionOutcome Outcome);
 
-    private sealed class GameRequest(string requestId, string hostId, int gameId, long transition, long askCmdId, long timerId, long viewChanges)
+    private sealed class GameRequest(string requestId, string hostId, int gameId, long transition, long askCmdId, long timerId, long viewChanges, bool replaceRunning, int? confirmedEnd)
     {
+        /// <summary>The user chose to end another running game before the start.</summary>
+        public bool ReplaceRunning { get; } = replaceRunning;
+
+        /// <summary>The running game that the dialog named and the user confirmed to end, or <c>null</c>.</summary>
+        public int? ConfirmedEnd { get; } = confirmedEnd;
+
+        /// <summary>The request waits for the end of the running game.</summary>
+        public bool Replacing { get; set; }
+
         public long ViewChanges { get; } = viewChanges;
 
         public string RequestId { get; } = requestId;
@@ -835,10 +882,12 @@ public sealed partial class Orchestrator
 
         public GameSessionTrace? Trace { get; set; }
 
+        public GameEndTrace? EndTrace { get; set; }
+
         /// <summary>The snapshot or the message can differ: the step gives a new snapshot.</summary>
         public bool Changed { get; set; }
 
-        public bool IsEmpty => Commands.Count == 0 && Results.Count == 0 && SettingResults.Count == 0 && Trace is null && !Changed;
+        public bool IsEmpty => Commands.Count == 0 && Results.Count == 0 && SettingResults.Count == 0 && Trace is null && EndTrace is null && !Changed;
 
         public OrchestratorResult ToResult(Orchestrator orchestrator) => Merge(orchestrator, OrchestratorResult.None);
 
@@ -850,6 +899,7 @@ public sealed partial class Orchestrator
                 GameResults = [.. result.GameResults, .. Results],
                 SettingResults = [.. result.SettingResults, .. SettingResults],
                 GameSession = Trace ?? result.GameSession,
+                GameEnd = EndTrace ?? result.GameEnd,
             };
     }
 }
