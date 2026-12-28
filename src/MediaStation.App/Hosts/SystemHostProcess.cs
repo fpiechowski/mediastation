@@ -83,7 +83,7 @@ internal sealed class SystemHostProcess(Process process) : IHostProcess
         WaitOrReadExitAsync(process.WaitForExitAsync, () => process.HasExited, cancellationToken);
 
     /// <summary>
-    /// Waits with <paramref name="wait"/>. Windows can give the read of a program with higher rights and refuse the wait on it: then
+    /// Waits with <paramref name="wait"/>. The wait of .NET opens the process with full rights, and Windows can refuse them but still give the read: then
     /// <paramref name="hasExited"/> is read every 250 ms until the process ends or the wait is cancelled. A read that throws goes to the caller.
     /// </summary>
     internal static async Task WaitOrReadExitAsync(Func<CancellationToken, Task> wait, Func<bool> hasExited, CancellationToken cancellationToken)

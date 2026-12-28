@@ -3182,6 +3182,9 @@ public class MoonlightHostTests
 
         public volatile bool IgnoreKill;
 
+        /// <summary>The close of the main window (a stop before the window is attached) does not end the process.</summary>
+        public volatile bool IgnoreMainClose;
+
         /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
         public Exception? KillThrows { get; set; }
 
@@ -3219,7 +3222,10 @@ public class MoonlightHostTests
         public void CloseMainWindow()
         {
             Interlocked.Increment(ref _closeCalls);
-            Exit();
+            if (!IgnoreMainClose)
+            {
+                Exit();
+            }
         }
 
         /// <summary>Runs when the tree is killed (a client that waits for the end of <c>quit</c> exits with it).</summary>

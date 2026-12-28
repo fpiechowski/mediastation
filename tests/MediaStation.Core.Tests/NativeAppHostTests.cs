@@ -1961,6 +1961,9 @@ public partial class NativeAppHostTests
 
         public volatile bool IgnoreKill;
 
+        /// <summary>The close of the main window (a stop before the window is attached) does not end the process.</summary>
+        public volatile bool IgnoreMainClose;
+
         /// <summary>The exception the tree kill throws instead of ending the process (DW-387).</summary>
         public Exception? KillThrows { get; set; }
 
@@ -1993,7 +1996,10 @@ public partial class NativeAppHostTests
         public void CloseMainWindow()
         {
             Interlocked.Increment(ref _closeCalls);
-            Exit();
+            if (!IgnoreMainClose)
+            {
+                Exit();
+            }
         }
 
         public void KillTree()

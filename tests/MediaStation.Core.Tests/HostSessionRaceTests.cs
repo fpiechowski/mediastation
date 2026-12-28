@@ -448,6 +448,60 @@ public class HostSessionRaceTests
         Assert.Equal([new ProcessExited(world.AppId), new CommandCompleted(2)], world.Posted.Skip(2));
     }
 
+    /// <summary>
+    /// Ticket 2.12 review: a stop fails while the start of the same process still runs. The start gives up and does not remove the session that the host
+    /// kept, so the next stop still finds the process and fails.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(AllHosts))]
+    public async Task A_start_that_a_failed_stop_ended_leaves_the_kept_process_to_the_next_stop(string host)
+    {
+        var world = World.Create(host);
+        var process = world.Prepare(withWindow: true);
+        process.SurviveKill();
+        world.HoldStops();
+        world.OnNextWindowRead(() =>
+        {
+            world.Port.Stop(new StopApp(2, world.AppId));
+            TestWait.Until(() => Answered(world, 2), () => "The stop did not answer.");
+        });
+
+        world.Port.Start(new StartApp(1, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, 1));
+
+        Assert.Contains(new CommandFailed(2, ErrorCode.Unexpected), world.Posted);
+        Assert.Contains(new CommandFailed(1, ErrorCode.Unexpected), world.Posted);
+        Assert.Equal("stoppedDuringStart", Assert.Single(world.Log.Entries, e => e.Msg == world.StartFailedEntry).Data!["reason"]);
+        Assert.Equal(new CommandFailed(3, ErrorCode.Unexpected), await StopAndWait(world, 3));
+        Assert.DoesNotContain(world.Posted, m => m is ProcessExited);
+    }
+
+    /// <summary>Ticket 2.12 review: a start made a new session during a stop that then fails: the new session keeps its place, and the next stop ends its process.</summary>
+    [Theory]
+    [MemberData(nameof(Hosts))]
+    public async Task A_failed_stop_does_not_replace_the_session_of_a_newer_start(string host)
+    {
+        var world = World.Create(host);
+        var old = await world.StartAttached(1);
+        old.SurviveKill();
+        world.HoldStops();
+        world.Port.Stop(new StopApp(2, world.AppId));
+        await world.WaitStopInProgress();
+
+        var second = world.Prepare(withWindow: true);
+        world.Port.Start(new StartApp(3, world.AppId));
+        await world.AdvanceUntil(() => Answered(world, 3) && Answered(world, 2));
+        Assert.Contains(new CommandCompleted(3), world.Posted);
+        Assert.Contains(new CommandFailed(2, ErrorCode.Unexpected), world.Posted);
+        Assert.False(second.HasExited);
+
+        Assert.Equal(new CommandCompleted(4), await StopAndWait(world, 4));
+
+        Assert.True(second.HasExited);
+        Assert.Equal(1, old.Kills);
+        Assert.Single(world.Posted, m => m is ProcessExited);
+    }
+
     private static bool Answered(World world, long cmdId) => world.Posted.Any(m => IsAnswer(m, cmdId));
 
     private static bool IsAnswer(IOrchestratorMessage message, long cmdId) =>
@@ -507,7 +561,7 @@ public class HostSessionRaceTests
     {
         public void MakeKillThrow(Exception failure) => KillThrowsNow(failure);
 
-        /// <summary>The tree kill no longer ends the process.</summary>
+        /// <summary>Neither the tree kill nor the close of the main window ends the process any more.</summary>
         public void SurviveKill() => IgnoreKillNow(true);
 
         public void DieOnKill() => IgnoreKillNow(false);
@@ -621,7 +675,7 @@ public class HostSessionRaceTests
             process.Exit,
             () => process.KillCalls,
             failure => process.KillThrows = failure,
-            ignore => process.IgnoreKill = ignore,
+            ignore => process.IgnoreKill = process.IgnoreMainClose = ignore,
             () => process.ThrowOnTimedWait = true);
     }
 
@@ -686,7 +740,7 @@ public class HostSessionRaceTests
             process.Exit,
             () => process.KillCalls,
             failure => process.KillThrows = failure,
-            ignore => process.IgnoreKill = ignore,
+            ignore => process.IgnoreKill = process.IgnoreMainClose = ignore,
             () => process.ThrowOnTimedWait = true);
     }
 }
