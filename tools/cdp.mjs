@@ -18,11 +18,13 @@
 //                   (the target of the client is the page); one with a `sessionId` goes out, but it does not open the gate.
 //                   `Fetch.disable` is refused. After the gate, `Input.dispatchKeyEvent` goes through only with a `params.code` in
 //                   `options.trustedKeys` (the names of the keys of the page: `Space`, `ArrowLeft`, `ArrowRight`); other `Input.*` is refused.
+//                   `send` never sends the mouse; only `clickFirstProfile` does (below), for its L3 test.
 //
 //   account-read   The rule of the drift probe and of the measure of the screens on the real account (AD-19, Done when 3 of epic-kontrakt-
 //                   strony-headless). The options `origin` (`https://...`) and `allowedPaths` (paths from `/`; an entry that ends in `/*`
 //                   takes the paths below it) are required and are the list of the mode; `accountReadAllows` is its one rule for an
-//                   address. No `Input.*`; `Page.disable` and `Target.createTarget` are refused. The client takes only `Page.enable`
+//                   address. `send` refuses every `Input.*`; the one input of the mode is the click of `clickFirstProfile` (below).
+//                   `Page.disable` and `Target.createTarget` are refused. The client takes only `Page.enable`
 //                   until its own `Page.enable` has been answered without an error (without it the browser sends no `Page.frameNavigated`
 //                   and the guard below would be blind). `Page.navigate` goes out only without a `sessionId` and only to an address of the
 //                   list. A guard, registered in the constructor before the listeners of the caller, watches the events without a
@@ -38,6 +40,13 @@
 //                   `ACCOUNT_READ_COMMANDS`, with or without a `sessionId` (`Runtime.*`, `Fetch.*`, `Page.reload`,
 //                   `Page.navigateToHistoryEntry` and every new method are outside it). So `evaluate()` rejects in this mode. Outside
 //                   this mode `cdp.violation` is always `null`.
+//
+// `clickFirstProfile()` is the one click on the profile gate (AD-19, "jedno kliknięcie na bramie profili"). The caller gives no target, no
+// point and no selector: the client reads the page twice, checks the gate and clicks the first profile tile, or refuses with no input. It
+// works in `account-read` and, for its L3 test, in `fixture`, each after its gate; `account-manual` refuses it. The right to the click is a
+// state of the module: the first call uses it up, also when it refuses, and nothing gives it back. Its commands go past the rule of the
+// mode, as `Browser.close` does after a violation; `send` and `ACCOUNT_READ_COMMANDS` do not change. It rejects with an error that has the
+// fields `word` (`no-target`, `moved`, `click-failed`) and `clicks` (0 or 1) and a fixed text, never a text of the page or of the server.
 //
 // `cdp.closeCode` is `null` while the socket is open and then the code of its `close` event, set before the calls in flight fail
 // (backlog-57: the harness of L3 names it). The texts `cdp closed` and `cdp timeout: <method>` do not change: the probes read them.
@@ -58,6 +67,79 @@ export const CDP_MODES = Object.freeze(['fixture', 'account-read', 'account-manu
 // The closed list of commands of `account-read` (AD-19, W4; DW-469): the seed of AD-19, in its order. The list is fixed: no option of
 // `Cdp.open`, `new Cdp` or `openServiceProfile` changes or widens it. A command outside the seed is a change of AD-19, not of this file.
 export const ACCOUNT_READ_COMMANDS = Object.freeze(['Page.enable', 'Page.navigate', 'Page.captureScreenshot', 'DOM.getDocument', 'DOM.getOuterHTML', 'DOMSnapshot.captureSnapshot', 'Browser.getVersion', 'Browser.close']);
+
+// The rule of the click on the profile gate (AD-19), for `clickFirstProfile`. No option changes it. The markers are a copy of the ones of
+// `drift-probe-screens.mjs` (an import would be a cycle); a test checks that each marker of the copy works there too.
+export const PROFILE_GATE = Object.freeze({
+  origin: 'https://www.netflix.com',
+  paths: Object.freeze(['/browse', '/ProfilesGate']),
+  gateUia: Object.freeze(['profile-gate-screen', 'profile-selector']),
+  tilePrefix: 'profile-selector+tile-',
+  memberUia: 'nav-home',
+  loginFieldUia: 'field-userLoginId',
+  errorClasses: Object.freeze(['error-page', 'nfp-fatal-error-view', 'watch-video--error-view']),
+  readGapMs: 500,
+  movePx: 1,
+  commandTimeoutMs: 15_000,
+});
+
+// The right to the one click of this process (AD-19, "Licznik"). Only `clickFirstProfile` writes it, once.
+let profileClickUsed = false;
+
+// The error of `clickFirstProfile`: the word, the count of clicks and a fixed text. No `cause`, nothing of the page or of the server.
+function clickError(word, text, clicks = 0) {
+  return Object.assign(new Error(`AD-19: ${text}`), { word, clicks });
+}
+
+const attributesOf = (node) => {
+  const list = node.attributes ?? [];
+  const map = new Map();
+  for (let index = 0; index + 1 < list.length; index += 2) map.set(list[index], list[index + 1]);
+  return map;
+};
+
+// Every node below `node`, itself included, in document order. `deep` adds the pseudo elements (the target of the click and what is in it).
+function nodesOf(node, deep = false, out = []) {
+  out.push(node);
+  for (const child of node.children ?? []) nodesOf(child, deep, out);
+  if (deep) for (const pseudo of node.pseudoElements ?? []) nodesOf(pseudo, deep, out);
+  return out;
+}
+
+// The points 1 to 3 of AD-19 on one `DOM.getDocument` answer, without the positions. Returns the profile tiles in document order.
+function profileTiles(root) {
+  let address;
+  try {
+    address = new URL(root?.documentURL);
+  } catch {
+    address = null;
+  }
+  if (address === null || address.origin !== PROFILE_GATE.origin || !PROFILE_GATE.paths.includes(address.pathname)) throw clickError('no-target', 'point 1, the address is not the profile gate');
+
+  const elements = nodesOf(root).filter((node) => node.nodeType === 1).map((node) => ({ node, name: String(node.nodeName).toUpperCase(), attributes: attributesOf(node) }));
+  const uia = (element) => element.attributes.get('data-uia');
+  const gate = elements.some((element) => PROFILE_GATE.gateUia.includes(uia(element)));
+  const member = elements.some((element) => element.name === 'A' && uia(element) === PROFILE_GATE.memberUia);
+  const login = elements.some((element) => uia(element) === PROFILE_GATE.loginFieldUia);
+  const failed = elements.some((element) => (element.attributes.get('class') ?? '').split(/\s+/).some((name) => PROFILE_GATE.errorClasses.includes(name)));
+  if (!gate || member || login || failed) throw clickError('no-target', 'point 2, the page is not the profile gate');
+
+  const tiles = elements.filter((element) => element.name === 'BUTTON' && (uia(element) ?? '').startsWith(PROFILE_GATE.tilePrefix));
+  const first = tiles[0];
+  if (first === undefined || first.attributes.has('disabled') || first.attributes.get('aria-disabled') === 'true') throw clickError('no-target', 'point 3, there is no active first profile tile');
+  return tiles.map((tile) => tile.node);
+}
+
+// The one box of a tile as `{ quad, x, y }` (the centre), or null when it has no quad, more than one, or a box with no size.
+function tileBox(quads) {
+  if (!Array.isArray(quads) || quads.length !== 1) return null;
+  const quad = quads[0];
+  if (!Array.isArray(quad) || quad.length !== 8 || !quad.every(Number.isFinite)) return null;
+  const xs = [quad[0], quad[2], quad[4], quad[6]];
+  const ys = [quad[1], quad[3], quad[5], quad[7]];
+  if (!(Math.max(...xs) > Math.min(...xs) && Math.max(...ys) > Math.min(...ys))) return null;
+  return { quad, x: (xs[0] + xs[1] + xs[2] + xs[3]) / 4, y: (ys[0] + ys[1] + ys[2] + ys[3]) / 4 };
+}
 
 // The choice of the page target (DW-409), the one rule for the tools. `targets` is the list of `/json/list` (or of `Target.getTargets`).
 // Only a target of `type: 'page'` counts. The target at `about:blank` wins. Without one, the first page whose URL is neither
@@ -303,6 +385,25 @@ export class Cdp {
     const opensGate = this.#check(method, params, sessionId);
     // A send on a closed socket is dropped without an error, so its promise would never settle.
     if (this.ws.readyState !== 1) return Promise.reject(new Error('cdp closed'));
+    const { reply, sent } = this.#post(method, params, { sessionId, timeoutMs });
+    if (opensGate && sent) {
+      // Registered before the caller's handlers, so the gate is open when the caller continues.
+      this.gate = 'waiting';
+      reply.then(
+        () => {
+          this.gate = 'open';
+        },
+        () => {
+          this.gate = 'closed';
+        },
+      );
+    }
+    return reply;
+  }
+
+  // The frame, the time limit and the entry in `pending`, past the rule of the mode: for `send` after its check, and for the commands of
+  // `clickFirstProfile`. `sent` is false when the socket refused the frame.
+  #post(method, params, { sessionId, timeoutMs } = {}) {
     const id = ++this.nextId;
     let sent = false;
     const reply = new Promise((done, fail) => {
@@ -328,19 +429,69 @@ export class Cdp {
         fail(error);
       }
     });
-    if (opensGate && sent) {
-      // Registered before the caller's handlers, so the gate is open when the caller continues.
-      this.gate = 'waiting';
-      reply.then(
-        () => {
-          this.gate = 'open';
-        },
-        () => {
-          this.gate = 'closed';
-        },
-      );
+    return { reply, sent };
+  }
+
+  // Null when the client may send a command of the click now, else why not.
+  #clickBlocked() {
+    if (this.mode !== 'account-read' && this.mode !== 'fixture') return `${this.mode} sends no click`;
+    if (this.gate !== 'open') return 'no click before the gate of the mode is open';
+    if (this.violation !== null) return 'no click after a violation';
+    if (this.ws.readyState !== 1) return 'no click on a closed socket';
+    return null;
+  }
+
+  // One read command of the click: checked again each time (the page may leave the list between two commands), without a `sessionId`. A
+  // failure is `no-target` with a fixed text.
+  async #clickCommand(method, params) {
+    const blocked = this.#clickBlocked();
+    if (blocked !== null) throw clickError('no-target', blocked);
+    try {
+      return await this.#post(method, params, { timeoutMs: PROFILE_GATE.commandTimeoutMs }).reply;
+    } catch {
+      throw clickError('no-target', 'the page could not be read');
     }
-    return reply;
+  }
+
+  // One read of the gate: the document and the box of every tile. Returns the first tile, its box and its subtree, or throws.
+  async #readGate() {
+    const reply = await this.#clickCommand('DOM.getDocument', { depth: -1 });
+    const tiles = profileTiles(reply?.root);
+    const boxes = [];
+    for (const tile of tiles) boxes.push(tileBox((await this.#clickCommand('DOM.getContentQuads', { backendNodeId: tile.backendNodeId }))?.quads));
+    if (boxes.includes(null)) throw clickError('no-target', 'point 4, a profile tile has no single box with a size');
+    const [target] = boxes;
+    if (boxes.some((box) => box.x < target.x)) throw clickError('no-target', 'point 3, another profile tile is left of the first one');
+    return { backendNodeId: tiles[0].backendNodeId, box: target, inside: new Set(nodesOf(tiles[0], true).map((node) => node.backendNodeId)) };
+  }
+
+  // The one click of the process on the first profile tile of the profile gate (AD-19; the head of the file). Resolves when both mouse
+  // commands are answered.
+  async clickFirstProfile() {
+    // Used up before anything is read, so a refusal or an error spends it too.
+    const used = profileClickUsed;
+    profileClickUsed = true;
+    if (used) throw clickError('no-target', 'the one click of this process is used up');
+    const blocked = this.#clickBlocked();
+    if (blocked !== null) throw clickError('no-target', blocked);
+
+    const first = await this.#readGate();
+    await pause(PROFILE_GATE.readGapMs);
+    const second = await this.#readGate();
+    if (second.backendNodeId !== first.backendNodeId) throw clickError('moved', 'point 4, the first profile tile is another one at the second read');
+    if (second.box.quad.some((value, index) => Math.abs(value - first.box.quad[index]) > PROFILE_GATE.movePx)) throw clickError('moved', 'point 4, the first profile tile moved between the two reads');
+
+    const x = Math.round(second.box.x);
+    const y = Math.round(second.box.y);
+    const hit = await this.#clickCommand('DOM.getNodeForLocation', { x, y });
+    if (!second.inside.has(hit?.backendNodeId)) throw clickError('moved', 'point 5, another element is at the point of the click');
+
+    // Both frames go out before either answer: the release does not wait for the press.
+    const again = this.#clickBlocked();
+    if (again !== null) throw clickError('no-target', again);
+    const mouse = (type, buttons) => this.#post('Input.dispatchMouseEvent', { type, x, y, button: 'left', buttons, clickCount: 1 }, { timeoutMs: PROFILE_GATE.commandTimeoutMs }).reply;
+    const answers = await Promise.allSettled([mouse('mousePressed', 1), mouse('mouseReleased', 0)]);
+    if (answers.some((answer) => answer.status === 'rejected')) throw clickError('click-failed', 'a mouse command failed', 1);
   }
 
   async evaluate(expression) {
