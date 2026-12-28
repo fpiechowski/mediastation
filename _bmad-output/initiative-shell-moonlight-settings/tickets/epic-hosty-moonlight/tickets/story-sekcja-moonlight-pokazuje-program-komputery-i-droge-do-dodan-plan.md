@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-wizard.html
 warnings: []
-deferred: ['DW-NEW-3.8-1', 'DW-NEW-3.8-2']
+deferred: ['DW-660', 'DW-661']
 ---
 
 <intent-contract>
@@ -398,7 +398,7 @@ Sesja dev #2, maszyna **ALDER** (`B760 Pro RS/D4`). Scalony `master` to `61bf92f
 **Konflikty** (dwa pliki, oba w `_bmad-output/`; obie strony zostały):
 
 - `architecture-mediastation.md`, AD-29, trzy punkty. „Rozpoznanie Moonlight (H-18)”: tekst z `master` (sprawdzone na UM760) i na końcu dopisek „zbudowane, ticket 3.8” z gałęzi. „Brak Moonlight”: tekst z gałęzi z dopiskiem „zbudowane”. „Argument hosta”: tekst z `master`.
-- `deferred-work.md`: najpierw wpisy `master` (DW-639 do DW-643) bez zmian, po nich `DW-NEW-3.8-1` i `DW-NEW-3.8-2` z gałęzi. Numery wpisów gałęzi się nie zmieniły.
+- `deferred-work.md`: najpierw wpisy `master` (DW-639 do DW-643) bez zmian, po nich `DW-660` i `DW-661` z gałęzi. Numery wpisów gałęzi się nie zmieniły.
 
 `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` git scalił sam. Po rozwiązaniu `git diff --name-only --diff-filter=U`, `git diff --check` i `git grep` markerów konfliktu nic nie wypisały.
 
@@ -432,9 +432,9 @@ Git scalił sam `architecture-mediastation.md` i `deferred-work.md`. Wobec `mast
 
 - `[patch]` `[medium]` A1: gałąź miała kopię warunku `Unavailable` bez `StopFailed` z 2.12. Gdy klient przeżył stop bez okna, a Moonlight zniknął, kafelek szedł w `Unavailable` i nie dało się zamknąć klienta.
 - `[patch]` `[low]` A2: `HasMoonlightClient` nie liczył takiego klienta, więc magazyn był czytany przed jego końcem. A1 i A2 mają test w `OrchestratorMoonlightProgramTests`. Oba testy były czerwone bez poprawki (`3.8-dev-3-test-8.log`) i zielone z nią (`3.8-dev-3-test-9.log`, 44 testy).
-- `[defer]` A4: do **DW-NEW-3.8-1** (`moonlightHostEnabled.clientExe` już tam stoi).
-- `[defer]` `[low]` A8: **DW-NEW-3.8-3**.
-- `[defer]` `[low]` A5, A6, A7, A9: **DW-NEW-3.8-4**.
+- `[defer]` A4: do **DW-660** (`moonlightHostEnabled.clientExe` już tam stoi).
+- `[defer]` `[low]` A8: **DW-662**.
+- `[defer]` `[low]` A5, A6, A7, A9: **DW-663**.
 - `[reject]` A3, E1: nazwy wpisów portu spoza wzorca testu. To samo co E18 z niezależnego review; test pilnuje hostów sesji.
 - `[reject]` A10: brak testu limitu zatrzymania portu nie wynika ze scalenia; gałąź miała już swój review z soczewką `verification-gap`.
 - `[reject]` A11: recenzent nie znalazł wejścia, które rzuca wyjątek w tym miejscu.
@@ -459,7 +459,7 @@ Zlecenie Ticket Leada z 14:49 (priorytet użytkownika): 4.1 jest na `master`. Se
 
 **Konflikty** (18 plików; lista w `3.8-dev-3-conflicts-2.txt`). We wszystkich zostały obie strony:
 
-- `deferred-work.md`: najpierw wpisy `master` (DW-658, DW-659) bez zmian, po nich wpisy gałęzi `DW-NEW-3.8-1` do `-4`.
+- `deferred-work.md`: najpierw wpisy `master` (DW-658, DW-659) bez zmian, po nich wpisy gałęzi `DW-660` do `-4`.
 - `Preferences.cs`: pola `MoonlightProgram` i `Learned` w `Equals`, `GetHashCode` i `ToString`. `GetHashCode` pakuje dwa liczniki w krotkę, bo `HashCode.Combine` przyjmuje 8 argumentów.
 - `PreferencesReader.cs`, `SettingsReducer.cs`, `ShellSettings.cs`, `Orchestrator.Settings.cs`, `ConfigLoader.cs`, `ShellMessageGate.cs`, `strings.pl.json`, `strings.en.json`: obie zmiany obok siebie.
 - `settingsNav.ts`, `SettingsScreen.tsx`, `bridge.ts`, `focus.ts`: obie sekcje. Kolejność sekcji według UX: Kafelki, Moonlight, Pilot, Ogólne, Ekran główny.
@@ -531,7 +531,7 @@ Etap dev skończony na ALDER (`B760 Pro RS/D4`). Baza planu to `68b7797a`, kod s
 **Ryzyka, które zostają:**
 
 - Kształt wpisu Moonlight w „Aplikacjach” nie jest potwierdzony na UM760. Folder domyślny i ręczny wybór dają drogę zapasową.
-- `MoonlightHost` zapisuje w logu pełną ścieżkę programu przy każdym starcie, także ścieżkę wybraną przez użytkownika (poprawione przez niezależne review, DW-NEW-3.8-1). Bilet nie zmienia `MoonlightHost.cs`.
+- `MoonlightHost` zapisuje w logu pełną ścieżkę programu przy każdym starcie, także ścieżkę wybraną przez użytkownika (poprawione przez niezależne review, DW-660). Bilet nie zmienia `MoonlightHost.cs`.
 - Po Home okno Edge z wpisu `link` działa w tle i nie ma kafelka.
 - Produkcja nie ma jeszcze czytnika magazynu (3.10), więc komputery w sekcji działają tylko na sztucznym katalogu.
 
@@ -564,8 +564,8 @@ Poprawki testów (kod był dobry, brakowało dowodu):
 
 Odłożone (wpisy w `deferred-work.md`):
 
-- `[defer]` `[medium]` A1, E1, E2, E3, E17, V1: **DW-NEW-3.8-1**. `MoonlightHost` zapisuje pełną ścieżkę wybranego programu w logu przy **każdym** udanym starcie (`appLaunch.commandLine`), a nie tylko w rzadkim wyścigu. Ocena IA5 z etapu dev była więc błędna. „Always” tego planu zabrania pełnej ścieżki w logu, a „Never” zabrania zmiany w `MoonlightHost.cs`, więc ta sesja nie zmieniła tego pliku.
-- `[defer]` `[low]` A7, E15: **DW-NEW-3.8-2**. Otwarty ekran komputera nie ma stanu dla braku Moonlight. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX.
+- `[defer]` `[medium]` A1, E1, E2, E3, E17, V1: **DW-660**. `MoonlightHost` zapisuje pełną ścieżkę wybranego programu w logu przy **każdym** udanym starcie (`appLaunch.commandLine`), a nie tylko w rzadkim wyścigu. Ocena IA5 z etapu dev była więc błędna. „Always” tego planu zabrania pełnej ścieżki w logu, a „Never” zabrania zmiany w `MoonlightHost.cs`, więc ta sesja nie zmieniła tego pliku.
+- `[defer]` `[low]` A7, E15: **DW-661**. Otwarty ekran komputera nie ma stanu dla braku Moonlight. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX.
 
 Odrzucone:
 

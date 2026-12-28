@@ -7049,7 +7049,7 @@ reason: `npm test` o 07:11 dał 1 czerwony z 2899: `Test timed out in 5000ms` w 
 owner: backlog
 status: open
 
-### DW-NEW-3.8-1: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
+### DW-660: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
 origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
@@ -7058,7 +7058,7 @@ reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go te
 owner: 3.12
 status: open
 
-### DW-NEW-3.8-2: otwarty ekran komputera nie mówi, że Moonlight zniknął
+### DW-661: otwarty ekran komputera nie mówi, że Moonlight zniknął
 origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
@@ -7067,7 +7067,7 @@ reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odł�
 owner: backlog
 status: open
 
-### DW-NEW-3.8-3: nieudane zamknięcie okna Moonlight zgłasza, że okno się nie otworzyło
+### DW-662: nieudane zamknięcie okna Moonlight zgłasza, że okno się nie otworzyło
 origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs` (`PlanMoonlightProgram`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
@@ -7076,7 +7076,7 @@ reason: Warunek „okno się nie otworzyło” obejmuje każde przejście `Stopp
 owner: backlog
 status: open
 
-### DW-NEW-3.8-4: po zmianie programu Moonlight hosty widzą tylko nową ścieżkę
+### DW-663: po zmianie programu Moonlight hosty widzą tylko nową ścieżkę
 origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/CompositionRoot.cs` (`moonlightExe`, `CreateNativeHost`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
