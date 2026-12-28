@@ -3,7 +3,7 @@ title: 'backlog-66: test adopcji mierzy prawa procesu, a harness L3 nie zgłasza
 type: bugfix
 ticket: 66
 created: '2026-12-27'
-status: built
+status: in-review
 baseline_revision: '3d54deec8510dfef605311b2cb70743f3316225a'
 route: full
 route_source: pinned
@@ -15,7 +15,14 @@ review_loop_iteration: 0
 followup_review_recommended: false
 context: []
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-66-1: tools/probe-moonlight.ps1 zatrzymuje drzewo z jednego odczytu i liczy dzieci atrapy bez czasu startu; tools/run-gates.ps1 zatrzymuje drzewo z jednego odczytu.
+    evidence: |-
+      Ten sam kod co w probe-tiles.ps1 przed poprawką. Brak czasu startu dał reprodukowaną czerwień w probe-tiles.ps1.
+    location: >-
+      tools/probe-moonlight.ps1 (Get-ProbeTreeIds, Stop-ProbeTree, odczyt dzieci około wiersza 1262)
+    severity: medium
 ---
 
 <intent-contract>
@@ -83,6 +90,10 @@ Numery wierszy są z bazy `87577744`.
 - [x] `web/page/edge/harness.ts` -- w `attachOpened` śledź oba wywołania kanału okna według reguły z Design Notes. Dopisz regułę do komentarza `attachOpened` w `EdgeRun` -- BUG-02, BUG-03, BUG-05.
 - [x] `tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs` -- zmierz prawa procesu testu na początku testu (wzór z `ProcessElevationTests`) i podaj wynik w obu porównaniach. Nie używaj `ProcessElevation` do oczekiwanej wartości -- BUG-01.
 - [x] Plan, `## Implementation Notes` -- zapisz maszynę, komendy z `## Verification` z kodem wyjścia i commitem, oraz wynik dwóch mutacji -- BUG-04.
+- [x] `tools/probe-tiles.ps1`, `Stop-ProbeTree` -- czytaj listę procesów ponownie po każdym zatrzymaniu. Zakończ tylko po pełnym odczycie zrobionym po śmierci korzenia, który nie ma dziecka. Po limicie czasu napisz linię `PROBLEM` -- BUG-06.
+- [x] `tools/probe-tiles.ps1`, `Start-ProbeStandIn` -- licz tylko dzieci, które wystartowały po rodzicu -- BUG-07.
+- [x] `tools/probe-tiles.ps1`, self-test -- dodaj przypadki z podłożonym odczytem. W przypadkach z atrapą napisz, który proces został -- BUG-06, BUG-07, BUG-08.
+- [x] Plan -- zapisz dowód, komendy z kodem wyjścia i commitem oraz to, czego nie udowodniono.
 
 **Acceptance Criteria:**
 - BUG-01: WHEN biegnie test adopcji, the oczekiwane `Elevated` w obu porównaniach shall być prawami procesu testu z `WindowsPrincipal`.
@@ -90,7 +101,10 @@ Numery wierszy są z bazy `87577744`.
 - BUG-03: IF kanał zamyka się, a jego okno żyje, wywołanie przekracza limit albo Edge odpowiada błędem, THEN the `run.errors` shall mieć jeden wpis o tym wywołaniu.
 - BUG-04: WHEN nowe przypadki biegną na starym harnessie, the przypadki BUG-02 shall być czerwone na asercji `run.errors`, a przypadki BUG-03 zielone. WHEN biegną na nowym harnessie, the wszystkie shall być zielone.
 - BUG-05: The plan shall wymieniać inne miejsca z tą samą przyczyną, a diff shall poprawiać tylko je.
-- The `git diff --stat <baseline_revision>` shall pokazywać tylko trzy pliki testów z listy zadań, plan i metryki.
+- BUG-06: IF odczyt listy procesów zawodzi albo nie ma w nim dziecka, THEN the `Stop-ProbeTree` shall zakończyć dziecko po następnym odczycie. IF żaden odczyt nie działa albo proces zostaje na liście, THEN the `Stop-ProbeTree` shall napisać linię `PROBLEM`.
+- BUG-07: WHEN atrapa szuka dzieci rodzica, the lista shall nie mieć procesu starszego od rodzica.
+- BUG-08: WHEN przypadek z atrapą jest czerwony, the jego opis shall podać rolę (`parent` albo `child`), nazwę i pid każdego procesu, który został.
+- The commity etapu dev #2 (od `0ae6aef1`) shall zmieniać tylko `tools/probe-tiles.ps1`, plan i wpisy odłożone. Commity etapu dev #1 zmieniają tylko trzy pliki testów, plan i metryki.
 
 ## Implementation Notes
 
@@ -107,7 +121,23 @@ Numery wierszy są z bazy `87577744`.
 - Decyzja (2026-12-28 (auto)): wszystkie komendy biegły w jednym skrypcie pod jednym przejęciem mutexa `Local\MediaStation.Gate`. Stary harness i mutacje były tymczasową zmianą `harness.ts`, którą skrypt cofnął; drzewo po biegu było czyste.
 - Czekanie na mutex: od 2026-12-27 21:59 do 2026-12-28 00:45 (bramki innych ticketów). Pierwszy start skryptu skończył się po 90 min błędem `gate mutex busy`; drugi start przeszedł.
 
+### Dev #2 (ALDER, `B760 Pro RS/D4`, 2026-12-28)
+
+- Zmieniony plik kodu: `tools/probe-tiles.ps1`. Commity: `faddb00b`, `8c4f9bbe` (poprawki z przeglądu). Liczba przypadków self-testu: z 69 na 76. Żaden inny plik jej nie przypina.
+- **Przyczyna czerwieni bramki (reprodukcja w Windows PowerShell 5.1.26100.10248):** `Start-ProbeStandIn` brał za dziecko atrapy każdy proces z `ParentProcessId` równym pid nowego `wscript`. Windows używa pid ponownie. Żywy proces, którego dawny, już martwy rodzic miał ten pid, trafiał więc na listę. `Stop-ProbeTree` słusznie go nie zatrzymywał, bo jest starszy od korzenia, i przypadek widział `left 1`. Poprawka: lista ma tylko dzieci z czasem startu nie wcześniejszym niż start rodzica.
+- Dowód: pętla tylko przypadku Ctrl+C na kodzie z `0ae6aef1` (skrypt `%TEMP%\mediastation-briefs\backlog-66-dev2-repro.ps1`, atrapy `wscript.exe`, 4 procesy po 300 s pod mutexem bramki). 1738 iteracji, 5 czerwonych, w żadnej błędu w runspace. Obcy procesy, które zostały: `msedge.exe` z poprzedniego dnia (3 razy), `chrome.exe` (raz), węzły MSBuild `dotnet.exe` (raz, `left 4`). Logi: `backlog-66-dev2-repro-1.log` do `-4.log`.
+- **Nie udowodniono:** że o 03:19 w bramce zostaje taki sam obcy proces. Log bramki nie mówi, który proces zostaje. Objaw się zgadza: `ran True, ended False, left 1`, bez błędów.
+- **Podejrzenie z send-backu nie ma potwierdzenia:** dziennik `Microsoft-Windows-WMI-Activity/Operational` od 03:00 do 03:30 nie ma nieudanego zapytania `Win32_Process`. Ponowne użycie pid w `Get-ProbeAlive` i przerwanie `finally` przez zatrzymanie runspace nie wystąpiły w 1738 iteracjach.
+- **Druga wada, pokazana tylko podłożonym błędem:** `Stop-ProbeTree` czytał listę raz z `-ErrorAction SilentlyContinue`. Nieudany albo niepełny odczyt zostawiał dziecko bez słowa. Poprawka: kolejne odczyty i linia `PROBLEM`. W prawdziwym biegu tego nie zaobserwowano.
+- Decyzja (2026-12-28 (auto)): odczyt bez procesu, który czyta (`$PID`), jest niepełny. Pełny odczyt bez dziecka liczy się dopiero po śmierci korzenia. Limit `TreeLimitMs` (5 s) nie liczy się dla dwóch pierwszych odczytów.
+
 ## Plan Change Log
+
+### 2026-12-28 — Send-back 1: czerwona bramka scalenia (etap dev #2)
+- Wyzwalacz: `probe-tiles [5.1]`, `cleanup-after-a-stop-writes-no-report`, `left 1` na `0ae6aef1`. Źródło: `backlog-66-sendback-1.md` i `backlog-66-dev-2.md` w `%TEMP%\mediastation-briefs\`.
+- Zmiana (2026-12-28, Backlog Lead): zakres obejmuje `tools/probe-tiles.ps1`. Linia „Bez zmian w `tools/`" z `<intent-contract>` nie dotyczy tego jednego pliku. Kontraktu nie zmieniam. Doszły zadania i kryteria BUG-06, BUG-07 i BUG-08.
+- Decyzja (2026-12-28 (auto)): plan miał status `built`, a brief każe dodać pracę. Dlatego etap idzie przez implementację i przegląd tylko tej pracy (baza `0ae6aef1`), nie przez nowy przegląd całego ticketu. `baseline_revision` zostaje bez zmian.
+- KEEP: zmiany etapu dev #1 (test adopcji, harness L3) zostają bez zmian.
 
 ## Review Triage Log
 
@@ -134,6 +164,41 @@ Numery wierszy są z bazy `87577744`.
   - `[low]` `[patch]` IA-5: wpis przychodzi później, a przy `loadTimeoutMs` pod 5 s `settle` rzuca pierwszy -- ta sama poprawka komentarza co BH-2.
   - `[low]` `[reject]` IA-6: przypadki BUG-03 używają tylko żądania -- jak BH-4.
   - `[low]` `[reject]` IA-7: limit i błąd Edge tylko w jednej kolejności -- jak BH-5.
+
+### 2026-12-28 — Review pass (dev #2, diff `tools/probe-tiles.ps1` od `0ae6aef1`)
+- verdicts: 31 findings — high 0, medium 13, low 17, false 1, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` BH-1: odczyt bez dziecka, zrobiony przed śmiercią korzenia, kończył pętlę -- koniec wymaga teraz `$ended` przed odczytem.
+  - `[medium]` `[patch]` BH-2: przypadek `read-lacks-child` był czerwony na pierwszej wersji -- potwierdzone biegiem (`reads 1`, `left 1`); ta sama poprawka co BH-1.
+  - `[low]` `[patch]` BH-3: sukces nie sprawdzał śmierci korzenia -- ta sama poprawka; linia `it did not end`.
+  - `[low]` `[reject]` BH-4: linia `PROBLEM` nie zmienia `STEP cleanup` -- dzieci Edge łapie pętla po profilu; poprawka dodaje wynik i gałąź.
+  - `[low]` `[reject]` BH-5: ciche wyjście, gdy korzeń już nie żyje -- zachowanie sprzed zmiany („A process that ended is left alone”), nie zależy od odczytu listy.
+  - `[low]` `[reject]` BH-6: ponowne użycie pid martwego pośrednika gubi wnuka -- wymaga użycia tego samego pid w ciągu jednej pętli.
+  - `[medium]` `[patch]` BH-7: `WaitForExit` mógł zużyć cały limit bez drugiego odczytu -- limit liczy się od trzeciego odczytu; zawieszone zapytanie WMI bez zmian (żaden odczyt skryptu nie ma limitu).
+  - `[low]` `[reject]` BH-8: linia `PROBLEM` nie niesie wyjątku -- tekst mówi teraz „cannot be read whole”; typ wyjątku to nowy stan i kod.
+  - `[low]` `[patch]` BH-9: przypadki nie sprawdzały, że podłożony odczyt zadziałał -- warunek `ListReads -ge 2`.
+  - `[low]` `[patch]` BH-10: komentarz „children first” był nieprawdziwy -- usunięty.
+  - `[medium]` `[defer]` BH-11: `probe-moonlight.ps1` i `run-gates.ps1` mają tę samą wadę -- DW-NEW-backlog-66-1; brief zabrania zmieniać te pliki.
+  - `[medium]` `[patch]` EC-1: jak BH-1.
+  - `[low]` `[patch]` EC-2: korzeń, który nie kończy się, dawał ciche wyjście -- jak BH-3.
+  - `[medium]` `[patch]` EC-3: limit mógł paść po zatrzymaniu bez nowego odczytu -- sprawdzenie limitu jest po odczycie i przed zatrzymaniem.
+  - `[medium]` `[patch]` EC-4: pierwszy przebieg mógł zużyć limit -- jak BH-7.
+  - `[low]` `[reject]` EC-5: zawieszone zapytanie WMI blokuje sprzątanie -- jak każdy odczyt CIM skryptu, także przed zmianą.
+  - `[low]` `[reject]` EC-6: pośrednik znika przed następnym odczytem i gubi wnuka -- wymaga nieudanego pierwszego odczytu i trzech poziomów naraz.
+  - `[low]` `[reject]` EC-7: jak BH-4.
+  - `[low]` `[reject]` EC-8: `StopId` w pętli po profilu może przekroczyć `GoneLimitMs` -- tylko gdy odczyt listy nie działa; poprawka dodaje gałąź.
+  - `[medium]` `[patch]` EC-9: kryterium BUG-06 niespełnione -- jak BH-1.
+  - `[low]` `[patch]` EC-10: jak BH-3.
+  - `[medium]` `[patch]` VG-1: żaden przypadek nie miał wnuka po zniknięciu rodzica -- przypadek `stop-finds-a-grandchild-whose-parent-is-gone`.
+  - `[medium]` `[patch]` VG-2: żaden przypadek nie miał części listy -- przypadek `stop-does-not-trust-a-part-of-the-list`.
+  - `[low]` `[patch]` VG-3: tekst „który proces został” nie był sprawdzany -- sprawdza go gałąź `no-read` i `part-of-list`.
+  - `[medium]` `[patch]` VG-4: jak BH-1.
+  - `[medium]` `[patch]` VG-5: jak EC-3.
+  - `[medium]` `[patch]` IA-1: jak BH-1.
+  - `[low]` `[patch]` IA-2: przypadki pokazywały mechanizm, nie przyczynę, przez zatrzymanie runspace -- reprodukcja przypadku Ctrl+C (Implementation Notes).
+  - `[low]` `[reject]` IA-3: inne podejrzenia nie są poprawione -- nie wystąpiły w 1738 iteracjach; opis przypadku nazywa teraz proces, który został.
+  - `[low]` `[patch]` IA-4: linia `PROBLEM` nie trafiała do opisu przypadku Ctrl+C -- opis ją pokazuje; wpływ na `STEP` jak BH-4.
+  - `[false]` `[reject]` IA-5: przypadek o starszym procesie testuje atrapę, nie zatrzymanie -- atrapa jest tu przyczyną czerwieni, więc to właściwa powierzchnia.
 
 ## Design Notes
 
