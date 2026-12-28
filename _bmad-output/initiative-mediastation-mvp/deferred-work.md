@@ -7060,7 +7060,7 @@ severity: medium
 reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
 owner: 3.12
 status: done 2026-12-28
-resolution: ticket 3.12: `appLaunch.commandLine` ma samą nazwę pliku z argumentami, `moonlightStartFailed` ma `programSource` zamiast ścieżki i typ wyjątku zamiast tekstu, `moonlightHostEnabled` ma `programSource` zamiast `clientExe`; testy `MoonlightHostTests`, `MoonlightCliTests` i `MoonlightPrivacyTests`. Host `native` nie jest objęty tą regułą w 3.12: DW-NEW-3.12-1 (ALDER, 2026-12-28 (auto)).
+resolution: ticket 3.12: `appLaunch.commandLine` ma samą nazwę pliku z argumentami, `moonlightStartFailed` ma `programSource` zamiast ścieżki i typ wyjątku zamiast tekstu, `moonlightHostEnabled` ma `programSource` zamiast `clientExe`; testy `MoonlightHostTests`, `MoonlightCliTests` i `MoonlightPrivacyTests`. Host `native` nie jest objęty tą regułą w 3.12: DW-669 (ALDER, 2026-12-28 (auto)).
 
 ### DW-661: otwarty ekran komputera nie mówi, że Moonlight zniknął
 origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7137,7 +7137,7 @@ severity: low
 evidence: w bramce `Timed out waiting for the second window fact` po 30,07 s; reszta bramki zielona (`DOTNET passed=8934 failed=1`). Sama klasa testów na tym samym kodzie (HEAD 8eb04151): 5 razy z rzędu 3/3, każdy przebieg około 1,4 s, exit 0. Bramkę puszczono drugi raz.
 reason: DW-466 jest zamknięty (strażnik 30 s), a test nadal potrafi przekroczyć limit pod obciążeniem. Ticket 3.6 zmienia `MoonlightHost` i `OrchestratorLoop`, więc rzadki wyścig z tych zmian nie jest wykluczony; przy następnej czerwieni tego testu najpierw sprawdzić wyścig.
 
-### DW-NEW-3.12-1: host `native` zapisuje w logu pełną ścieżkę programu
+### DW-669: host `native` zapisuje w logu pełną ścieżkę programu
 origin: Dev 3.12 (bmad-build-auto), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Native` (`appLaunch.commandLine`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
@@ -7146,7 +7146,7 @@ reason: DW-660 usunął pełną ścieżkę z logu hosta Moonlight. Host `native`
 owner: backlog
 status: open
 
-### DW-NEW-3.12-2: log dawnego wpisu Moonlight zapisuje `host` z apps.json
+### DW-670: log dawnego wpisu Moonlight zapisuje `host` z apps.json
 origin: handoff Ticket Leada 3.12, decyzja Epic Leada 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Moonlight` (log startu dawnego wpisu)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`

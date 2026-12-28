@@ -43,7 +43,7 @@ deferred:
   - summary: >-
       Host `native` zapisuje w logu pełną ścieżkę programu, także kafelka programu Moonlight.
     evidence: |-
-      DW-NEW-3.12-1 w `deferred-work.md`; reguła DW-660 obejmuje w 3.12 tylko MoonlightHost.
+      DW-669 w `deferred-work.md`; reguła DW-660 obejmuje w 3.12 tylko MoonlightHost.
     location: >-
       src/MediaStation.App/Hosts/Native
     severity: low
@@ -149,7 +149,7 @@ Narzędzia: `tools/check-moonlight-host.ps1` (`Get-NoClientProblems` i jego self
 - [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs` -- wiersze A, H i L; test, że żadna droga zamknięcia poprzedniego klienta nie daje `QuitStarts`; nowe pola w obie strony. Testy, które dziś wymagają drugiego `stream` obok klienta bez okna, pełnej ścieżki albo braku drugiego odczytu procesów, opisują nową regułę.
 - [x] `tools/check-moonlight-host.ps1`, `tools/check-home-s10.ps1`, `tools/coverage-map.json` -- pola logu po DW-660 i nowa nazwa testu M3 -- check nie może czytać pola, którego nie ma.
 - [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.12, <data> (auto)]` w AD-30 („Po restarcie MediaStation”, „Jeden klient naraz”, „Kafelek programu z `Moonlight.exe`”) i w AD-5 („Zmiana w initiative-shell-moonlight-settings”) -- tylko znaczniki, bez zmiany reguł.
-- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-308 i DW-660: rozstrzygnięcie i `status: done <data>`; nowy `DW-NEW-3.12-1` (low, owner `backlog`): host `native` zapisuje pełną ścieżkę programu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-308 i DW-660: rozstrzygnięcie i `status: done <data>`; nowy `DW-669` (low, owner `backlog`): host `native` zapisuje pełną ścieżkę programu.
 
 **Acceptance Criteria:**
 - E03-REQ-15: WHEN użytkownik uruchamia dowolny wpis z klientem Moonlight, a inny wpis ma żywego klienta, Orchestrator shall wysłać `StartApp` dopiero po `ProcessExited` każdego takiego wpisu.
@@ -223,7 +223,7 @@ Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28, bez subagentów implementacji 
   - `[low]` `[patch]` V10: brak testu tego samego tytułu na innym komputerze — trzeci wiersz `A_session_start_takes_over_the_adopted_client_of_its_own_game_only`
   - `[low]` `[patch]` V11: A5 sprawdzone tylko w połowie — test `A_start_takes_the_adopted_window_of_its_own_game_only`
   - `[low]` `[patch]` V12: brak testu dwóch klientów jednego wpisu — test `A_start_takes_over_one_of_two_clients_of_the_entry_and_closes_the_other`
-  - `[low]` `[defer]` I1: host `native` zapisuje ścieżkę programu Moonlight — wpis 4 w `deferred`, DW-NEW-3.12-1
+  - `[low]` `[defer]` I1: host `native` zapisuje ścieżkę programu Moonlight — wpis 4 w `deferred`, DW-669
   - `[false]` `[reject]` I2: log dawnego wpisu ma `host` i tytuł — pochodzą z `apps.json`, nie z katalogu, a kryterium DW-660 mówi o katalogu; tytuł sesji jest dalej ukryty
   - `[low]` `[defer]` I3: tekst wyjątku w ogólnych blokach — jak B13
   - `[low]` `[reject]` I4: test prywatności sprawdza tylko folder — ukrycie tytułu sesji sprawdzają testy z 3.6, a nowy kod nie zapisuje nazw komputerów
@@ -234,7 +234,7 @@ Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28, bez subagentów implementacji 
   - `[low]` `[reject]` I9: adopcja zależy od pamięci katalogu — jak B9
   - `[low]` `[reject]` I10: `alder` w fixture'ach — zastępcza nazwa istniejącego riga sprzed 3.12
   - `[low]` `[reject]` I11: czekający kafelek bez migawki — jak B10
-  - `[false]` `[reject]` I12: DW-660 zamknięte mimo hosta `native` — `resolution` mówi, że `native` nie jest objęty, i wskazuje DW-NEW-3.12-1
+  - `[false]` `[reject]` I12: DW-660 zamknięte mimo hosta `native` — `resolution` mówi, że `native` nie jest objęty, i wskazuje DW-669
   - `[low]` `[reject]` I13: brak testu od restartu do liczby procesów — wymaga żywego Moonlight; punkt żywy przy odbiorze epiki na UM760
 
 ## Design Notes
@@ -266,7 +266,7 @@ Decyzje planu, 2026-12-28 (auto):
   | `moonlightStartFailed` | `path`; `error` = tekst wyjątku | `programSource: given` albo `default`; `error` = nazwa typu wyjątku |
   | `moonlightHostEnabled` | `clientExe` | `programSource: choice`, `settings`, `default` albo `null`, w kolejności `moonlightExe` z `CompositionRoot` |
 
-  Reguła nie obejmuje hosta `native`: jego ścieżka to diagnoza dowolnego programu, a checki i fixture'y ją czytają. Ryzyko nazwy konta zapisuje `DW-NEW-3.12-1`.
+  Reguła nie obejmuje hosta `native`: jego ścieżka to diagnoza dowolnego programu, a checki i fixture'y ją czytają. Ryzyko nazwy konta zapisuje `DW-669`.
 - **Granice bez zmian.** Proces, którego ścieżki WMI nie podaje (podwyższone uprawnienia), nie jest widoczny. Klient starego programu po zmianie programu i restarcie to DW-663.
 
 ## Verification
@@ -306,7 +306,7 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, baza `
 - `MoonlightHost.cs`, `MoonlightCli.cs`, `ProcessAppHost.cs`, `CompositionRoot.cs` -- adopcja po grach, obcy klient, `Disconnect`, log bez ścieżki.
 - `OrchestratorMoonlightClientTests.cs` (nowy), `MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs` -- macierz M, K, T, A, H, L.
 - `check-moonlight-host.ps1`, `check-home-s10.ps1`, `coverage-map.json` -- pola logu po DW-660.
-- `architecture-mediastation.md` (tylko znaczniki), `deferred-work.md` (DW-308 i DW-660 zamknięte, nowy DW-NEW-3.12-1).
+- `architecture-mediastation.md` (tylko znaczniki), `deferred-work.md` (DW-308 i DW-660 zamknięte, nowy DW-669).
 
 **Przegląd (thorough, 4 soczewki, 50 znalezisk).**
 - Poprawione: 1 `medium` (wyścig sondy i startu, B1 i E1), 15 `low` (`pid` w `previousStillRuns`, kontrola ścieżki w M3, podwójny znacznik w AD-30, 12 luk w testach).
