@@ -34,6 +34,13 @@ deferred:
     location: >-
       web/shell/src/focus.ts (applyGameResult)
     severity: low
+  - summary: >-
+      DW-NEW-3.7-3: sesja zamknięta jako drugi klient po restarcie nie zostawia pamięci własnej gry.
+    evidence: |-
+      `CloseSecondClient` zamyka sesję, zanim okno strumienia się liczy, więc `RememberOwnGame` nic nie zapisuje. Kod jest z 3.12.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs (CloseSecondClient)
+    severity: low
 ---
 
 <intent-contract>
@@ -346,6 +353,55 @@ Przebieg testów trzyma muteks `Local\MediaStation.Gate`, jak mówi brief etapu.
 - Na UM760 w czasie tego `quit` patrz na ekran przez 5 s (DW-307). Oczekiwane: ekran MediaStation jest na wierzchu najpóźniej 2 s po wyborze i okno Qt nie wraca.
 - Na UM760 uruchom drugą grę, gdy działa pierwsza, i wybierz „Zakończ i uruchom nową”. Oczekiwane: pierwsza gra się kończy, a potem rusza druga.
 - Na UM760 zamknij grę na komputerze, a zaraz potem wybierz „Zakończ grę”, zanim pasek się zmieni. Oczekiwane: brak komunikatu o błędzie; zapisz kod `quit` z logu.
+
+### Merge of master 2026-12-28
+
+Sesja dev #2 na **ALDER** (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28 (auto). `master` `34e5d716` (z ticketem 3.12) jest scalony do gałęzi biletu na `ab1c47a6`. Commit scalenia: `72d17ee1`. Poprawki po przeglądzie scalenia: `74a0b86d`.
+
+**Pliki z konfliktem** (lista: `%TEMP%\mediastation-briefs\3.7-dev-2-conflicts.txt`):
+- `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs`: zostaje metoda `CloseThenStart` z 3.7, którą wołają `OnStartAnswer` i `FinishEnding`. Jej treść jest z 3.12: warunek `_apps.Exists(HasLiveClient)` i `CloseForGame`. „Zakończ i uruchom nową” czeka więc także na klienta spoza sesji.
+
+**Proces `Moonlight.exe quit` nie jest klientem.** `ClientsOf` z 3.12 pomija linie `quit`, `list` i `pair`. `AdoptionRoots` i `AppModeAdoptionRoots` ich nie biorą. Proces `quit` z 3.7 nie jest sesją w `ProcessAppHost`. `MoonlightHost.cs` i `ProcessAppHost.cs` scaliły się poprawnie. Testy: `MoonlightHostTests.A_start_during_the_quit_of_an_end_leaves_the_quit_process` i `OrchestratorMoonlightClientTests.End_and_start_new_closes_the_program_tile_after_quit_and_starts_only_after_its_end`.
+
+**`deferred-work.md`.** Wpisy z mastera są bez zmian. Gałąź zamyka DW-307 i dodaje `DW-NEW-3.7-1`, `DW-NEW-3.7-2` i `DW-NEW-3.7-3`.
+
+**Przegląd scalenia** skillem `bmad-review` na `git show --remerge-diff 72d17ee1`: Adversarial (A, 10 uwag) i Edge-Case Hunter (E, 2 uwagi).
+
+| Uwaga | Decyzja | Opis i powód |
+| --- | --- | --- |
+| A1, A3, E1 | `patch` | Kafelek albo restart klienta Moonlight startował obok `quit`, a `quit` mógł zakończyć nową grę. Teraz start czeka na wynik zakończenia w kolejce `_clientStart` z 3.12. Reguły AD-30 się nie zmieniają. |
+| A2, E2 | `patch` | „Zakończ grę” przy czekającym starcie kafelka: kafelek czeka na koniec gry. Gdy klient kafelka właśnie startuje, „Zakończ grę” daje `busy`. |
+| A10 | `patch` | Nowe testy: `A_moonlight_tile_starts_only_after_the_end_of_the_game` (4 przypadki) i `End_the_game_while_the_client_of_a_tile_starts_is_busy`. |
+| A4 | `reject` | O starcie decyduje Core (AD-4). Po poprawce Core nie wysyła `StartApp` klienta w czasie `quit`, a `quit` kończy się najpóźniej po 30 s. Test hosta sprawdza tylko, że host nie zamyka procesu `quit`. |
+| A5 | `reject` | Core nie wie, z którym komputerem łączy się kafelek (tryb aplikacji, `native`, dawny wpis z nazwą). Koniec takiego klienta idzie zwykłą drogą aplikacji. Scalenie tego nie zmienia. |
+| A6 | `reject` | `CloseClients` ponawia `StopApp` klienta, który nie skończył się w terminie. Porażka wymaga procesu, którego nie da się zabić dwa razy. |
+| A7 | `reject` | Jest już w 3.7. Home anuluje start, a `quit` biegnie do końca. Komputer dalej zgłasza grę. |
+| A8 | `defer` (low) | DW-NEW-3.7-3. Kod jest z 3.12. |
+| A9 | `reject` | Tak mówi wiersz „Druga prośba” macierzy (E03-REQ-16): `busy`. |
+
+**Skutek poprawki A1.** Kafelek, który czeka na koniec gry, nie ma osobnego stanu na ekranie. Może czekać do 30 s na `quit`, a potem na odczyt komputera. Nowsza decyzja użytkownika anuluje start, jak w 3.12.
+
+**Weryfikacja** (mutex `Local\MediaStation.Gate`; logi i podsumowanie `3.7-dev-2-verify-summary.txt` w `%TEMP%\mediastation-briefs\`).
+
+| Komenda | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `git diff --name-only --diff-filter=U` | 0 | przed `72d17ee1` | pusty wynik |
+| `git diff --check` | 0 | przed `72d17ee1` | pusty wynik |
+| `git grep -n -E "^(<<<<<<<\|=======\|>>>>>>>)( \|$)"` (pliki z konfliktem) | 1 | przed `72d17ee1` | brak znaczników |
+| `dotnet build -p:SkipWebBuild=true` | 0 | przed `72d17ee1` | 0 błędów |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `74a0b86d` | 9136 z 9136, `3.7-dev-2-test-1.log` |
+| `npm run contracts` | 0 | `74a0b86d` | `3.7-dev-2-contracts.log` |
+| `npm run typecheck` | 0 | `74a0b86d` | `3.7-dev-2-typecheck.log` |
+| `npm test` | 0 | `74a0b86d` | 82 pliki, 3080 z 3080, `3.7-dev-2-test-2.log` |
+| `npm run build:shell` | 0 | `74a0b86d` | `3.7-dev-2-build-shell.log` |
+| `npm run test:edge` | 0 | `74a0b86d` | 20 plików, 208 z 208, `3.7-dev-2-test-3.log` |
+| `git diff --stat 29c8eaed HEAD -- src/MediaStation.App/Platform/Window web/shell/src/Dialog.tsx` | 0 | `74a0b86d` | brak zmian |
+| `git diff --name-only eb5f5a99 HEAD -- apps.json input.json settings.json` | 0 | `74a0b86d` | pusty wynik |
+| `tools/check-moonlight-host.ps1 -SelfTest` | 0 | `74a0b86d` | `3.7-dev-2-moonlight-host.log` |
+| `tools/check-home-s10.ps1 -SelfTest` | 0 | `74a0b86d` | `3.7-dev-2-home-s10.log` |
+| `tools/test-coverage-map.ps1` | 1 | `74a0b86d` | tylko 64 linie `no inventory for runner`, bo bez `-InventoryDir`; `3.7-dev-2-coverage-map.log` |
+
+Czerwonych testów nie było. `npm ci` nie biegło, bo lockfile się nie zmienił. Pełna bramka biegnie przy scaleniu. Testy `Desktop` i punkty **Live** nie biegły (`live checks off`).
 
 ## Independent review
 
