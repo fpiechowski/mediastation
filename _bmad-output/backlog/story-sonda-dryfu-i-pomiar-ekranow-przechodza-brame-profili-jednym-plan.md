@@ -388,7 +388,7 @@ Etap dev (`bmad-build-auto`, `full`), 2026-12-27 i 2026-12-28, ran on ALDER (`B7
 
 Przegląd `bmad-review` (soczewki adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto), ran on ALDER (`B760 Pro RS/D4`), worktree `loud-frost`. Treść: diff od bazy `07049828fafff130207806b004e79d20d09a3801` do `bbee883c`. Soczewki redakcyjne nie dotyczą kodu.
 
-**Wynik:** 30 uwag: 11 poprawionych, 8 odłożonych, 11 odrzuconych. Commity: `417b050e` (kod i testy L4), `71918a16` (testy L3 i wpisy DW).
+**Wynik:** 30 uwag: 10 poprawionych, 8 odłożonych, 12 odrzuconych. Commity: `417b050e` (kod i testy L4), `71918a16` (testy L3 i wpisy DW).
 
 ### Poprawione
 
@@ -410,7 +410,7 @@ Przegląd `bmad-review` (soczewki adversarial, edge-case-hunter, verification-ga
 ### Odrzucone
 
 - Edge 10: ta sama uwaga co Adversarial 7; śledzi ją DW-544.
-- Adversarial 2 (środek kafelka poza oknem): silnik nie daje węzła dla punktu poza oknem, więc metoda odmawia. Pokazuje to pomiar na przewiniętej bramie.
+- Adversarial 2 (środek kafelka poza oknem): silnik nie daje węzła dla punktu poza oknem, więc metoda odmawia. Zmierzone dla punktu nad oknem; punkt pod oknem nie był mierzony, a najgorszy skutek to kliknięcie bez efektu (`still-gate`).
 - Adversarial 5, Edge 7 (billboard bez dwóch równych odczytów): AD-23 wprost żąda dwóch równych odczytów. Ryzyko jest w planie i w linii `Update` wpisu DW-544; rozstrzyga pierwszy bieg na koncie.
 - Adversarial 8 (`clicks` 1, gdy gniazdo odrzuci ramkę): metoda sprawdza gniazdo w tej samej chwili, bez `await` przed wysłaniem. AD-23 liczy błąd myszy jako 1 kliknięcie, a zawyżona liczba jest bezpieczna.
 - Adversarial 9 (jeden czworokąt dla każdego kafelka): punkt 3 AD-19 porównuje środki wszystkich kafelków, więc każdy musi mieć środek. Skutek to bezpieczna odmowa.
