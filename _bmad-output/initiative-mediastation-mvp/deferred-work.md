@@ -6864,3 +6864,21 @@ severity: medium (niezweryfikowane)
 reason: Dobry stan z AD-23 to ścieżka `/browse`, `nav-home`, brak bramy i dwa równe odczyty. Szkielet strony przed wczytaniem rzędów może to spełnić. Krok `modal` nie znajduje wtedy karty i bieg kończy się `error no-card`, choć kliknięcie przeszło. Rozstrzyga pierwszy bieg z bramą na koncie.
 owner: backlog
 status: open
+
+### DW-NEW-backlog-65-3: na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/cdp.mjs` (`clickFirstProfile`), AD-19 „jedno kliknięcie na bramie profili”
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium
+reason: Zmierzone w Edge headless na fixture: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a `DOM.getContentQuads` i mysz liczą od okna. Bez przewinięcia punkt jest ten sam. Gdy brama jest przewinięta o więcej niż kafelek, metoda odmawia bez kliknięcia (przypadek L3 w `web/page/edge/cdp-profile-click.edge.test.ts`), więc każdy taki bieg kończy się `error profile-gate`. Gdy przewinięcie jest mniejsze niż pół kafelka, punkt 5 przechodzi na innym miejscu kafelka i nie widzi elementu, który leży nad klikanym punktem. Świeżo otwarta brama nie powinna być przewinięta, ale na koncie nikt tego nie sprawdził. Naprawa zmienia zamkniętą tabelę AD-19 (inna para `x`, `y` w `DOM.getNodeForLocation` albo nowe polecenie odczytu przewinięcia), więc najpierw decyduje Winston.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-65-4: teksty po backlog-65 dalej mówią, że `account-read` nie wysyła żadnego `Input.*`
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs:9`, `tools/drift-probe-screens.mjs:19`; `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-19, AD-23, „do zbudowania, backlog-65”)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: low
+reason: Dwa komentarze modułu ekranów mówią, że tryb nie wysyła żadnego `Input.*`. Od backlog-65 jedno wejście wysyła `clickFirstProfile`. AD-19 i AD-23 dalej opisują kliknięcie jako „do zbudowania”, a bramę jako `error unexpected-screen`. Oba pliki są poza listą zmian ticketu. Naprawa: poprawić dwa komentarze i stan w architekturze (Winston) po scaleniu.
+owner: backlog
+status: open
