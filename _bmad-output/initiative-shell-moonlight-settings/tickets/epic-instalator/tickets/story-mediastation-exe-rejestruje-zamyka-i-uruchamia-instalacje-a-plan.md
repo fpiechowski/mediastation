@@ -287,6 +287,26 @@ Live (not-applicable: live checks off):
 - Na działającej instalacji uruchom `<katalog instalacji>\<wersja>\MediaStation.exe --shutdown` -- expected: kod 0 przed upływem 15 s, `info superviseShutdown` w logu, zero procesów `MediaStation.exe` z tego katalogu, Edge i Moonlight działają. `not-applicable`, powód `live checks off`.
 - Wyłącz start z Windows w ustawieniach, uruchom `tools/install.ps1` z tą samą paczką, potem kliknij skrót MediaStation w menu Start -- expected: ustawienia dalej pokazują „Wyłączone”, a skrót uruchamia aplikację. `not-applicable`, powód `live checks off`.
 
+### Wyniki etapu dev (ALDER)
+
+Logi są w `%TEMP%\mediastation-briefs`.
+
+- `2241659a` ze zmianami roboczymi: bieg wybranych testów (log `6.2-dev-targeted-2.log`). App: 127 ze 128, Core: 483 z 483. Jeden czerwony test był celowy i tymczasowy (DW-597 przed poprawką).
+- `5dadb624`: `dotnet build` kod 1 (`CS0246` w `SetupModeTests.cs`, log `6.2-dev-build-0-failed.log`). Poprawka: `395426ad`.
+- `395426ad` (log `6.2-dev-verify-1.log`):
+  - `npm ci` i `npm run contracts` w `web/`: kod 0.
+  - `dotnet build`: kod 0, 0 błędów, 11 ostrzeżeń w plikach sprzed biletu (w tym NU1903 YamlDotNet).
+  - `dotnet test --filter "Category!=Desktop"`: kod 2, 8332 testy, 2 czerwone: `SupervisorKillTests.Killing_the_supervisor_leaves_its_child_running_and_starts_nothing_new` i `SupervisorBackoffTests.Every_exit_code_has_a_restart_decision` (log `6.2-dev-test-1-395426ad-red.log`). Poprawka: `6cdda433`.
+  - `tools/check-install.ps1 -SelfTest` (5.1 i pwsh 7): kod 0, `SELFTEST PASS: 54 cases`.
+  - `tools/check-checks-module.ps1 -NoDesktop` (5.1 i pwsh 7): kod 0, `All module cases passed.`
+- `6cdda433`:
+  - `tools/run-gates.ps1 -SelfTest` bez mutexu: pwsh 7 kod 0 (386 s), PowerShell 5.1 kod 0 (352 s), w obu `SELFTEST PASS (55 cases)`.
+  - `git grep -n "ScheduledTask" -- tools/install.ps1`: kod 1, brak trafień.
+  - `git grep -n "Kill(" -- src/MediaStation.App/Setup`: kod 0, tylko `InstallProcesses.cs` (28, 92, 113) i `ShutdownMode.cs` (62, 65, 89, 97).
+- `85ae2030` (scalony `master` `09880b1a`, bez konfliktów), pod mutexem (log `6.2-dev-verify-2.log`):
+  - `dotnet build`: kod 0 (17 s), 0 błędów, 17 ostrzeżeń w plikach, których bilet nie tworzy ani nie zmienia (w tym NU1903).
+  - `dotnet test --filter "Category!=Desktop"`: kod 0 (173 s), 8373 testy, 0 czerwonych (log `6.2-dev-test-2.log`).
+
 ## Auto Run Result
 
 Status: ready-for-dev
