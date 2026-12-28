@@ -594,3 +594,6 @@ function Press-WatchKey {
     $expected = if ($Trusted.Length -gt 0) { 1 } else { 0 }
     if ($new.Count -ne $expected -or ($expected -eq 1 -and $new[0].data.key -cne $Trusted)) { Problem "${Step}: trustedKeyDispatched x$($new.Count), keys [$(($new | ForEach-Object { $_.data.key }) -join ', ')], expected $expected of '$Trusted'" }
 }
+
+# The clock of the held key of step 14f: a function, so that the self-test of the step can run on simulated time.
+function New-HoldClock { return [System.Diagnostics.Stopwatch]::StartNew() }

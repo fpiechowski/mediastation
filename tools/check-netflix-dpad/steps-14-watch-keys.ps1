@@ -367,7 +367,7 @@ else {
         $from = [double](Get-WatchProbe).t
         $actionsMark = Get-Count -App $app -Msg 'action'
         $rightMark = Get-DispatchedOf -App $app -Key 'ArrowRight'
-        $clock = [System.Diagnostics.Stopwatch]::StartNew()
+        $clock = New-HoldClock
         $series = New-Object System.Collections.Generic.List[object]
         $heldPrompt = $null
         $series.Add([pscustomobject]@{ s = 0; dt = 0 })

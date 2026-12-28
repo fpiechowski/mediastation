@@ -124,6 +124,12 @@ function Report {
     else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
+# Backlog-67: a stub below stands in for New-HoldClock of the helpers, so this case takes the real one from the file: it gives a running stopwatch.
+$holdAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-netflix-dpad\helpers.ps1'), [ref]$null, [ref]$null)
+$holdSource = @($holdAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq 'New-HoldClock' })
+$realClock = if ($holdSource.Count -eq 1) { & { . ([scriptblock]::Create($holdSource[0].Extent.Text)); New-HoldClock } } else { $null }
+Report -Name 'hold-clock-of-the-helpers' -Ok ($realClock -is [System.Diagnostics.Stopwatch] -and $realClock.IsRunning) -Detail "functions $($holdSource.Count), type $(if ($null -ne $realClock) { $realClock.GetType().Name } else { 'none' })"
+
 # --- The simulated page and app. ---
 $WatchProbeExpression = 'PROBE'
 $WatchDomExpression = 'DOM'
@@ -369,6 +375,7 @@ function Set-SimMemory {
 function Start-Sleep {
     # The 4 s the step waits for the bar to hold do not pass here: nothing in the simulated player moves with time.
     param([double]$Seconds = 0, [int]$Milliseconds = 0)
+    $script:holdMs += 1000 * $Seconds + $Milliseconds
     if ($Seconds -ge 3 -or $Milliseconds -ge 3000) {
         # A side panel that Netflix closes while the step waits for it to stand.
         $s = $script:sim
@@ -377,6 +384,16 @@ function Start-Sleep {
         return
     }
     # Shorter waits do not sleep either: nothing in the simulated player moves with time, and the 500 ms after each press added minutes to the run.
+}
+# The clock of the held key of step 14f (New-HoldClock of the helpers) on simulated time: a wait of the step adds its length and each read adds 1 ms, so the
+# step takes no real time and its loop still ends.
+$script:holdMs = 0.0
+function New-HoldClock {
+    $script:holdMs = 0.0
+    $clock = New-Object psobject
+    $clock | Add-Member ScriptProperty ElapsedMilliseconds { $script:holdMs += 1; [long]$script:holdMs }
+    $clock | Add-Member ScriptProperty Elapsed { [TimeSpan]::FromMilliseconds($script:holdMs) }
+    return $clock
 }
 function Enter-Step { param([string]$Id, [string]$Title) }
 function Note { param([string]$Message) }
