@@ -565,7 +565,7 @@ describe('learning (AD-28)', () => {
     const stub = stubWebview();
     const onLearning = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
+    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
     return { ...stub, onLearning, send: (payload: unknown) => stub.emit({ v: 1, type: 'learning', payload }) };
   };
 

@@ -32,8 +32,8 @@ const pane = (): SettingsNav => ({ ...openSettings(initialSettingsNav), section:
 const walk = (nav: SettingsNav, ...kinds: Action['kind'][]): SettingsNav => kinds.reduce((state, kind) => applySettingsAction(state, action(kind), values, apps).nav, nav);
 
 describe('the section "Remote" (E04-REQ-07)', () => {
-  it('stands between the tiles and the general section, and the pane opens on "Restore the standard buttons"', () => {
-    const opened = walk(openSettings(initialSettingsNav), 'down', 'ok');
+  it('stands between Moonlight and the general section, and the pane opens on "Restore the standard buttons"', () => {
+    const opened = walk(openSettings(initialSettingsNav), 'down', 'down', 'ok');
     expect(opened).toMatchObject({ section: 'remote', view: 'pane', remoteRow: 'reset' });
   });
 

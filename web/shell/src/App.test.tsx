@@ -357,6 +357,8 @@ describe('the learning of the remote over the App (AD-28)', () => {
     press('up');
     press('up');
     press('ok');
+    // "Moonlight" stands between the tiles and "Remote".
+    press('down');
     press('down');
     press('ok');
     press('down');
