@@ -3,7 +3,7 @@ title: 'Sekcja Moonlight pokazuje program, komputery i drogę do dodania kompute
 type: feature
 ticket: '8'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '68b7797a12bc94e10624f22c6f326e5272f17bd6'
 route: full
 route_source: pinned
