@@ -261,7 +261,7 @@ Etap dev, 2026-12-27, ran on ALDER (płyta `B760 Pro RS/D4`).
 | `dotnet test --filter "Category!=Desktop"` | `9cef0934` | kod 0, 8004 passed, 0 failed, 0 skipped (`6.1-dev-test-1.log`) |
 | `powershell ... tools/run-gates.ps1 -SelfTest` i `pwsh ... -SelfTest` | `9cef0934` | kod 0, `SELFTEST PASS` (55 przypadków) w obu |
 | `git diff --stat ba01ba17..HEAD` | `0819ecf8` | tylko `tools/installer/`, `InnoPinScriptTests.cs`, bilet 6.1 i ten plan |
-| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.1` | `0819ecf8` | kod 0, `GATE PASS`; `DOTNET passed=8004 failed=0 skipped=0`, `MAP gap=0` (`6.1-dev-gate-1.log`) |
+| `pwsh -NoProfile -File tools/run-gates.ps1 -Ref 6.1` | `0819ecf8` | kod 0, `GATE PASS`; `DOTNET passed=8004 failed=0 skipped=0`, `MAP gap=0` (`6.1-dev-gate-1.log`); około 7009 s razem z czekaniem na mutex (21:37:06 do 23:33:55) |
 
 Logi leżą w `%TEMP%\mediastation-briefs`. Linie `PASS` próby (identyczne w obu powłokach): `compiler`, `stub`; dla kodów 0, 20, 21, 22, 23: `install-exit-<k>`, `uninstall-string-silent-<k>`, `uninstall-exit-<k>`, `key-removed-<k>`; `form-empty-0`, `form-empty-20`, `form-empty-21`, `form-empty-22`, `form-ticked-23`; `abort-exit-code`, `abort-keeps-install`, `abort-second-uninstall`; `clean`, `machine` (1115 wpisów, 0 dodanych, 0 usuniętych).
 
