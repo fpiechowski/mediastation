@@ -437,3 +437,44 @@ Etap dev na **ALDER**, 2026-12-28. Etap planu (ta sama maszyna) przeszedł bramk
 - Prawdziwy klient Moonlight (okno, czas 3 s, kody wyjścia) sprawdza dopiero odbiór na UM760.
 - Do 3.12 okno całej aplikacji Moonlight i sesja mogą żyć naraz (bez skutku w produkcji przed 3.10).
 - Zrzuty L3 pochodzą z Edge bez okna.
+
+## Independent review
+
+Etap przeglądu (`bmad-review`, sesja `f2db60c5-6ebf-4b87-8a0a-92eaebb4ab20`) na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28.
+
+**Zakres.** Różnica między automatycznym scaleniem `640d03dc` z `master` (`b1d46b75`) a `1ae24e9e`. Zawiera kod 3.6 i rozwiązania konfliktów z `cd79dda0`, `6c5c2dc2`, `02eb8862`, `b9eeb131` i `baa15058`. Bez planu i bez `deferred-work.md` (rozwiązanie konfliktu w tym pliku sprawdzone osobno, bez uwag).
+
+**Soczewki:** `adversarial` (14 uwag), `edge-case-hunter` (13), `verification-gap` (11). Razem 38 uwag: 27 `patch`, 0 `defer`, 11 `reject`. Żadna soczewka nie znalazła straconego ani podwojonego kodu po scaleniach.
+
+### Poprawione
+
+- `[high]` ADV1, EC1: okno Qt bierze pierwszy plan w czasie oceny końca, a potem klient się kończy. Wejście zostawało w trybie `app` bez aplikacji, więc pilot nie działał w Shellu, a Home tego nie naprawiał. Teraz `OnSessionExited` pokazuje Shell i oddaje mu wejście. Test: `A_client_that_ends_in_the_foreground_during_the_evaluation_gives_the_input_back`.
+- `[medium]` EC2, ADV9: drugie OK na okładce żywej gry, po powrocie do okna, pytało komputer, zamykało obraz i uruchamiało grę od nowa. `launchGame` przy sesji na pierwszym planie daje teraz `busy`. Test: `A_second_request_after_the_return_to_the_window_keeps_the_picture`.
+- `[medium]` ADV2, EC3, EC4, EC12: klient bez okna, który przeżył termin `Starting` i termin `Stopping`, nie liczył się jako żywy (`RootPid` 0). Następny start nie czekał na jego koniec. `SessionClientAlive` liczy teraz też `StopFailed`. Test: `A_client_without_a_window_that_does_not_end_is_closed_again_before_the_next_start`.
+- `[medium]` ADV7, EC5, VG2: ukrycie komputera nie anulowało czekającego startu, a w czasie ukrywania Core przyjmował nowy start. Gra ruszała na komputerze bez kafelka. Ukrycie daje teraz tej prośbie `cancelled`, a nowa prośba dostaje `busy`. To zmienia odrzucenie BH2 i E6 z etapu dev: okno czasu trwa do terminu `Stopping`, a nie 2 s. Testy: `Hiding_a_computer_cancels_its_waiting_start_and_takes_no_new_one`, `A_hide_that_waits_for_the_client_starts_no_game_on_that_computer`.
+- `[medium]` ADV3: `launchGame` nie kończył czekającego opuszczenia aplikacji `web`, więc jej wyciszenie i minimalizacja szły po aktywacji okna gry. `EndLeavesBeforeDecision` zna teraz `LaunchGame`. Test: `A_return_to_the_game_ends_the_leave_of_a_web_application_first`.
+- `[low]` EC6, ADV8 (część o braku Moonlight): Moonlight znika w czasie czekania na koniec klienta, a pasek mówił „Nie udało się połączyć z grą”. `StartGame` sprawdza to teraz drugi raz, a każde `moonlightMissing` pokazuje linię z 3.8. Test: `Moonlight_that_goes_away_while_the_client_of_before_ends_gives_moonlightMissing`.
+- `[low]` EC8: linia o nieudanym zamknięciu zostawała po „Sprawdź ponownie”. Przycisk komunikatu teraz ją kasuje. Test w `computerNav.test.ts`.
+- `[low]` ADV12: znacznik „Jeden klient naraz” w AD-30 nie wymieniał kafelka całej aplikacji. Dopisany do biletu 3.12, którego E03-REQ-15 mówi „cokolwiek z Moonlight”.
+- `[medium]` ADV14, VG1: brak testów ryzykownych kolejności końca i startu — testy wyżej oraz `A_client_that_ends_while_a_start_waits_leaves_no_late_result`.
+- `[medium]` VG3, VG4: brak testu hosta dla przejętego klienta sesji i dla zamknięcia przez okno Qt — dwa testy w `MoonlightHostTests`.
+- `[medium]` VG5, VG6: brak testu odciszenia przed `StopApp` i zapomnienia reguły po końcu procesu — asercje w dwóch testach i `A_retry_after_a_client_that_ended_starts_at_once`.
+- `[medium]` VG7, VG8, VG9: brak testu zmiany listy w czasie prośby, startu obok innej aplikacji i ukrycia w czasie `Starting` — trzy testy w `OrchestratorGameSessionTests`.
+- `[low]` VG10, VG11: brak testu wolnego id wpisu sesji i kliknięcia okładki z fokusem na pasku — testy w `MoonlightProgramTests` i `computerNav.test.ts`.
+
+### Odrzucone
+
+- `[low]` ADV4: [Wróć do gry] przy grze spoza listy nic nie uruchamia — Design Notes opisują tę drogę: `unknownGame` i nowy odczyt listy.
+- `[low]` ADV5: `conflict` bez komunikatu — intencja oddaje dialog biletowi 3.7.
+- `[low]` ADV6: prośba w czasie oceny kasuje wynik także wtedy, gdy nic nie rusza — Design Notes mówią: „Nowy `launchGame` w czasie oceny kończy ją bez wyniku”. Gdy komputer nie odpowiada, ekran i tak pokazuje komunikat stanu.
+- `[low]` ADV8 (część o drugiej aplikacji w `Starting`): restart sprzed prośby ma stare `transitionId`, więc jego okno i tak idzie w tło. Odmowa cofałaby nowszą decyzję użytkownika.
+- `[low]` ADV10: brak terminu w Core dla pytania po końcu — plan zostawia tu terminy katalogu (2 s i 5 s).
+- `[low]` ADV11: linia o nieudanym zamknięciu może nazwać starszą grę — tylko po dwóch przekroczonych terminach z rzędu; poprawka wymaga nowego pola w kontrakcie.
+- `[false]` ADV13: „[do zbudowania]” obok „[zbudowane]” — konwencja dokumentu (jak BH12).
+- `[low]` EC7: `computerOff`, gdy w tej samej chwili zniknęło okno poprzedniej gry, zostawia siatkę — pytanie po końcu ustawia stan komputera, a pasek mówi o utracie połączenia.
+- `[false]` EC9: brak blokady 500 ms, gdy pasek zmienia grę — fokus się nie rusza, a przycisk prowadzi do gry, która naprawdę działa.
+- `[low]` EC10: wyjście z ekranu i powrót przed odpowiedzią gubi jej komunikat — stan komputera pokazuje linia pod nazwą.
+- `[low]` EC11: `CommandFailed` startu nie wysyła `StopApp` — host sam zabija klienta w `FailStartedProcess`, a Core czeka teraz na koniec poprzedniego. Zostaje wyjątek hosta po starcie procesu, taki sam dla każdego kafelka od MVP.
+- `[low]` EC13: ponowienie tej samej gry nie zapamiętuje jej jako własnej — dotyczy tylko prośby w czasie oceny końca, która sama się nie uda. Pewny odczyt i tak pokazuje grę.
+
+EC2 i ADV9, a także ADV8 i EC6 opisują te same miejsca. ADV8 ma jedną część poprawioną i jedną odrzuconą; w liczbach jest po stronie `patch`.
