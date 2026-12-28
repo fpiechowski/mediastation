@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace MediaStation.Core.Tests;
 
@@ -142,59 +143,89 @@ public class ProcessPoolScriptTests
         Assert.Equal(new[] { "RESULTS 0 1 2", "STARTED 2 1 0", "SLOWFIRST 0:0 1:0 2:0" }, lines);
     }
 
-    // REQ-10: the output file of a timed out run is held by a grandchild whose parent has ended, so the list of processes does not lead to it.
-    [Theory]
-    [InlineData("powershell")]
-    [InlineData("pwsh")]
-    public void A_run_past_its_limit_is_stopped_with_its_orphan_grandchild_and_the_next_run_goes_on(string host)
+    // The cases that wait for the limit of a run are a class of their own, so that xUnit runs them beside the other cases and the step dotnet-test does
+    // not get longer.
+    public sealed class Limits
     {
-        var lines = RunCase(host, """
-            $grandchild = ConvertTo-Arguments -Text 'Start-Sleep -Seconds 120'
-            $middle = ConvertTo-Arguments -Text ("`$g = Start-Process -FilePath '$shell' -ArgumentList '$grandchild' -NoNewWindow -PassThru; Set-Content -LiteralPath '$w\grandchild.pid' -Value `$g.Id")
-            $text = "[Console]::Out.WriteLine('partial line'); [Console]::Out.Flush(); `$m = Start-Process -FilePath '$shell' -ArgumentList '$middle' -NoNewWindow -PassThru; `$m.WaitForExit(); Start-Sleep -Seconds 120"
-            $results = @(Invoke-ProcessPool -Runs @((New-Run -Name 'hang' -Text $text -Limit 0.25), (New-Run -Name 'next' -Text 'exit 0')) -Limit 1)
-            "HANG started=$($results[0].Started) ok=$($results[0].Ok) timedOut=$($results[0].TimedOut) code=$($results[0].Code)"
-            "NEXT ok=$($results[1].Ok)"
-            "OUT $(Get-Lines -Name 'hang')"
-            $pidPath = Join-Path $Work 'grandchild.pid'
-            if (-not (Test-Path -LiteralPath $pidPath)) { 'ORPHAN not started' }
-            else {
-                $id = [int](Get-Content -LiteralPath $pidPath)
-                $until = (Get-Date).AddSeconds(10)
-                while ($null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
-                if ($null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) { 'ORPHAN gone' } else { Stop-Process -Id $id -Force; 'ORPHAN alive' }
-            }
-            # A file that a process holds open for a write can still be read.
-            $heldPath = Join-Path $Work 'held.txt'
-            $holder = New-Object System.IO.FileStream($heldPath, 'Create', 'Write', 'ReadWrite')
-            try { $holder.Write([byte[]](97, 98, 99), 0, 3); $holder.Flush(); "HELD $(Read-SharedText -Path $heldPath)" }
-            finally { $holder.Dispose() }
-            "MISSING [$(Read-SharedText -Path (Join-Path $Work 'no-such.txt'))]"
-            """);
+        // REQ-10: the output file of a timed out run is held by a grandchild whose parent has ended, so the list of processes does not lead to it.
+        [Theory]
+        [InlineData("powershell")]
+        [InlineData("pwsh")]
+        public void A_run_past_its_limit_is_stopped_with_its_orphan_grandchild_and_the_next_run_goes_on(string host)
+        {
+            var lines = RunCase(host, """
+                $grandchild = ConvertTo-Arguments -Text 'Start-Sleep -Seconds 120'
+                $middle = ConvertTo-Arguments -Text ("`$g = Start-Process -FilePath '$shell' -ArgumentList '$grandchild' -NoNewWindow -PassThru; Set-Content -LiteralPath '$w\grandchild.pid' -Value `$g.Id")
+                $text = "[Console]::Out.WriteLine('partial line'); [Console]::Out.Flush(); `$m = Start-Process -FilePath '$shell' -ArgumentList '$middle' -NoNewWindow -PassThru; `$m.WaitForExit(); Start-Sleep -Seconds 120"
+                $results = @(Invoke-ProcessPool -Runs @((New-Run -Name 'hang' -Text $text -Limit 0.5), (New-Run -Name 'next' -Text 'exit 0')) -Limit 1)
+                "HANG started=$($results[0].Started) ok=$($results[0].Ok) timedOut=$($results[0].TimedOut) code=$($results[0].Code)"
+                "NEXT ok=$($results[1].Ok)"
+                "OUT $(Get-Lines -Name 'hang')"
+                $pidPath = Join-Path $Work 'grandchild.pid'
+                if (-not (Test-Path -LiteralPath $pidPath)) { 'ORPHAN not started' }
+                else {
+                    $id = [int](Get-Content -LiteralPath $pidPath)
+                    $until = (Get-Date).AddSeconds(10)
+                    while ($null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+                    if ($null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) { 'ORPHAN gone' } else { Stop-Process -Id $id -Force; 'ORPHAN alive' }
+                }
+                # A file that a process holds open for a write can still be read.
+                $heldPath = Join-Path $Work 'held.txt'
+                $holder = New-Object System.IO.FileStream($heldPath, 'Create', 'Write', 'ReadWrite')
+                try { $holder.Write([byte[]](97, 98, 99), 0, 3); $holder.Flush(); "HELD $(Read-SharedText -Path $heldPath)" }
+                finally { $holder.Dispose() }
+                "MISSING [$(Read-SharedText -Path (Join-Path $Work 'no-such.txt'))]"
+                """);
 
-        Assert.Equal(
-            new[] { "HANG started=True ok=False timedOut=True code=-1", "NEXT ok=True", "OUT partial line", "ORPHAN gone", "HELD abc", "MISSING []" },
-            lines);
-    }
+            Assert.Equal(
+                new[] { "HANG started=True ok=False timedOut=True code=-1", "NEXT ok=True", "OUT partial line", "ORPHAN gone", "HELD abc", "MISSING []" },
+                lines);
+        }
 
-    [Theory]
-    [InlineData("powershell")]
-    [InlineData("pwsh")]
-    public void A_run_that_does_not_start_is_a_result_and_the_limit_of_a_run_counts_from_the_start_of_its_process(string host)
-    {
-        // Four runs of 4 s each, one at a time, with a limit of 15 s: together they are longer than the limit.
-        var lines = RunCase(host, """
-            $bad = New-Run -Name 'bad' -Text 'exit 0'
-            $bad.FilePath = Join-Path $Work 'no-such.exe'
-            $slow = @(foreach ($n in 1..4) { New-Run -Name "s$n" -Text 'Start-Sleep -Seconds 4' -Limit 0.25 })
-            $watch = [System.Diagnostics.Stopwatch]::StartNew()
-            $results = @(Invoke-ProcessPool -Runs (@($bad) + $slow) -Limit 1)
-            "BAD started=$($results[0].Started) ok=$($results[0].Ok) reason=$($results[0].StartError -ne '')"
-            "SLOW $(@($results | Select-Object -Skip 1 | ForEach-Object { $_.Ok }) -join ' ')"
-            "LONGER $($watch.Elapsed.TotalSeconds -gt 15)"
-            """);
+        [Theory]
+        [InlineData("powershell")]
+        [InlineData("pwsh")]
+        public void A_run_that_does_not_start_is_a_result_and_the_limit_of_a_run_counts_from_the_start_of_its_process(string host)
+        {
+            // Four runs of 8 s each, one at a time, with a limit of 30 s: together they are longer than the limit, and each has a wide margin under load.
+            var lines = RunCase(host, """
+                $bad = New-Run -Name 'bad' -Text 'exit 0'
+                $bad.FilePath = Join-Path $Work 'no-such.exe'
+                $slow = @(foreach ($n in 1..4) { New-Run -Name "s$n" -Text 'Start-Sleep -Seconds 8' -Limit 0.5 })
+                $watch = [System.Diagnostics.Stopwatch]::StartNew()
+                $results = @(Invoke-ProcessPool -Runs (@($bad) + $slow) -Limit 1)
+                "BAD started=$($results[0].Started) ok=$($results[0].Ok) reason=$($results[0].StartError -ne '')"
+                "SLOW $(@($results | Select-Object -Skip 1 | ForEach-Object { $_.Ok }) -join ' ')"
+                "LONGER $($watch.Elapsed.TotalSeconds -gt 30)"
+                """);
 
-        Assert.Equal(new[] { "BAD started=False ok=False reason=True", "SLOW True True True True", "LONGER True" }, lines);
+            Assert.Equal(new[] { "BAD started=False ok=False reason=True", "SLOW True True True True", "LONGER True" }, lines);
+        }
+
+        // REQ-10: without a job object (its type did not compile) the list of processes stops the tree of a run past its limit.
+        [Theory]
+        [InlineData("powershell")]
+        [InlineData("pwsh")]
+        public void Without_a_job_object_the_limit_still_stops_the_run_and_its_child(string host)
+        {
+            var lines = RunCase(host, """
+                function Initialize-ProcessJobType { return $false }
+                $child = ConvertTo-Arguments -Text 'Start-Sleep -Seconds 120'
+                $text = "`$c = Start-Process -FilePath '$shell' -ArgumentList '$child' -NoNewWindow -PassThru; Set-Content -LiteralPath '__W__\child.pid' -Value `$c.Id; Start-Sleep -Seconds 120"
+                $results = @(Invoke-ProcessPool -Runs @(New-Run -Name 'hang' -Text $text -Limit 0.5))
+                "HANG ok=$($results[0].Ok) timedOut=$($results[0].TimedOut) code=$($results[0].Code)"
+                $pidPath = Join-Path $Work 'child.pid'
+                if (-not (Test-Path -LiteralPath $pidPath)) { 'CHILD not started' }
+                else {
+                    $id = [int](Get-Content -LiteralPath $pidPath)
+                    $until = (Get-Date).AddSeconds(10)
+                    while ($null -ne (Get-Process -Id $id -ErrorAction SilentlyContinue) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+                    if ($null -eq (Get-Process -Id $id -ErrorAction SilentlyContinue)) { 'CHILD gone' } else { Stop-Process -Id $id -Force; 'CHILD alive' }
+                }
+                """);
+
+            Assert.Equal(new[] { "HANG ok=False timedOut=True code=-1", "CHILD gone" }, lines);
+        }
     }
 
     [Theory]
@@ -231,8 +262,12 @@ public class ProcessPoolScriptTests
         var report = run.Lines.Where(line => line.StartsWith("PASS ", StringComparison.Ordinal) || line.StartsWith("FAIL ", StringComparison.Ordinal) || line.StartsWith("SELFTESTS ", StringComparison.Ordinal)).ToArray();
         var expected = new[] { "PASS check-a [5.1] ", "PASS check-a [7] ", "PASS check-b [5.1] ", "PASS check-b [7] ", "PASS node --test ", "SELFTESTS PASS: 2 checks x 2 editions + node --test (1 files), " };
         Assert.True(run.ExitCode == 0 && report.Length == expected.Length && report.Zip(expected).All(pair => pair.First.StartsWith(pair.Second, StringComparison.Ordinal)), string.Join(Environment.NewLine, run.Lines));
-        Assert.Contains(run.Lines, line => line.StartsWith("ended check-a [5.1] ", StringComparison.Ordinal));
+        Assert.Contains(run.Lines, line => line.StartsWith("ended check-a [5.1] ", StringComparison.Ordinal) && line.EndsWith(", PASS", StringComparison.Ordinal));
         Assert.Contains(run.Lines, line => line.StartsWith("ended node --test ", StringComparison.Ordinal));
+        // The line of a run comes when the run ends, not at its place in the report: check-b ends before the report of the slow check-a.
+        var endedB = Array.FindIndex(run.Lines, line => line.StartsWith("ended check-b [7] ", StringComparison.Ordinal));
+        var reportA = Array.FindIndex(run.Lines, line => line.StartsWith("PASS check-a [5.1] ", StringComparison.Ordinal));
+        Assert.True(endedB >= 0 && endedB < reportA, string.Join(Environment.NewLine, run.Lines));
     }
 
     // Each run of a stub writes its own lines, waits for its other edition and fails: exit code 3 means that the two editions did not run at once. With fewer
@@ -276,6 +311,7 @@ public class ProcessPoolScriptTests
                 Assert.True(at >= 0, all);
                 var under = run.Lines.Skip(at + 1).TakeWhile(line => line.StartsWith("     ", StringComparison.Ordinal)).Select(line => line.Trim()).ToArray();
                 Assert.Equal(new[] { "exit code 1", $"out of {check} {edition}", $"err of {check} {edition}" }, under);
+                Assert.Contains(run.Lines, line => line.StartsWith($"ended {check} [{edition}] ", StringComparison.Ordinal) && line.EndsWith(", FAIL", StringComparison.Ordinal));
             }
         }
     }
@@ -347,6 +383,75 @@ public class ProcessPoolScriptTests
         Assert.Contains(lines, line => line.StartsWith("FAIL check-x [7] ", StringComparison.Ordinal));
         Assert.Contains(lines, line => line.Contains("the gate could not judge the step: boom in the judging", StringComparison.Ordinal));
         Assert.Contains(lines, line => line.Contains("a line of the step", StringComparison.Ordinal));
+    }
+
+    // REQ-10: an error of the pool itself is a FAIL of each step that has no result, so the gate still ends with its report.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void An_error_of_the_pool_is_a_fail_of_each_step_that_has_no_result(string host)
+    {
+        var lines = RunCase(host, GateLoader + """
+            function Invoke-ProcessPool { throw 'boom in the pool' }
+            $steps = @(Get-PureCheckSteps -TrxDir $Work -SelfTestsDir $Work)
+            $single = Invoke-GateStep -Step $steps[0] -Folder $Work -TrxDir $Work
+            "SINGLE ok=$($single.Ok)"
+            $results = @(Invoke-PureSteps -Steps $steps -Folder $Work -TrxDir $Work)
+            "ALL $($results.Count) $(@($results | Where-Object { $_.Ok }).Count)"
+            """);
+
+        Assert.Contains("SINGLE ok=False", lines);
+        Assert.Contains("ALL 14 0", lines);
+        Assert.Single(lines, line => line.Contains("the pool failed: boom in the pool", StringComparison.Ordinal));
+        Assert.Equal(14, lines.Count(line => line.Contains("the pool gave no result for this run: boom in the pool", StringComparison.Ordinal)));
+    }
+
+    // REQ-02 and REQ-05: the script of the dev and review stages reports each pure check in both editions in the order of the table, and one red run is a
+    // red script. The checks here are stubs beside copies of the scripts.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void The_pure_check_runner_reports_the_runs_in_the_order_of_the_table_and_ends_with_1_when_one_is_red(string host)
+    {
+        using var folder = new TempFolder();
+        var tools = Directory.CreateDirectory(Path.Combine(folder.Path, "tools")).FullName;
+        foreach (var file in new[] { "run-pure-checks.ps1", "run-gates.ps1", "process-pool.ps1" })
+        {
+            File.Copy(Path.Combine(FindRepoRoot(), "tools", file), Path.Combine(tools, file));
+        }
+
+        var checks = Regex.Matches(File.ReadAllText(Path.Combine(tools, "run-gates.ps1")), "Check = '(check-[a-z0-9-]+)'; Args = ").Select(match => match.Groups[1].Value).ToArray();
+        Assert.True(checks.Length > 1, "no pure check table in run-gates.ps1");
+        const string Stub = """
+            param([switch]$NoDesktop)
+            Write-Output 'CASE PASS stub-case'
+            if ($NoDesktop) { Write-Output 'NODESKTOP excluded=0'; Write-Output 'DEFERRED excluded=0' }
+
+            """;
+        foreach (var check in checks)
+        {
+            File.WriteAllText(Path.Combine(tools, check + ".ps1"), Stub + "exit 0\r\n");
+        }
+
+        var runs = checks.SelectMany(check => new[] { $"{check} [5.1] ", $"{check} [7] " }).ToArray();
+        var red = $"{checks[1]} [7] ";
+        foreach (var fails in new[] { false, true })
+        {
+            if (fails)
+            {
+                File.WriteAllText(Path.Combine(tools, checks[1] + ".ps1"), Stub + "if ($PSVersionTable.PSVersion.Major -ge 7) { exit 1 }\r\nexit 0\r\n");
+            }
+
+            var run = Run(host, Path.Combine(tools, "run-pure-checks.ps1"), folder.Path, "-OutputDir", Path.Combine(folder.Path, "out"));
+
+            var all = string.Join(Environment.NewLine, run.Lines);
+            var report = run.Lines.Where(line => line.StartsWith("PASS ", StringComparison.Ordinal) || line.StartsWith("FAIL ", StringComparison.Ordinal) || line.StartsWith("PURE ", StringComparison.Ordinal)).ToArray();
+            var expected = runs.Select(name => (fails && name == red ? "FAIL " : "PASS ") + name)
+                .Append(fails ? $"PURE FAIL: {runs.Length} runs, 1 failed, " : $"PURE PASS: {runs.Length} runs, 0 failed, ").ToArray();
+            Assert.True(run.ExitCode == (fails ? 1 : 0), all);
+            Assert.True(report.Length == expected.Length && report.Zip(expected).All(pair => pair.First.StartsWith(pair.Second, StringComparison.Ordinal)), all);
+            Assert.True(File.Exists(Path.Combine(folder.Path, "out", "inventory", "cases.jsonl")), all);
+        }
     }
 
     // The lines of a case script after the preamble: it must end with code 0 and write all its lines.

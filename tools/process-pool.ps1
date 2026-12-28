@@ -71,7 +71,8 @@ function Stop-OwnTree {
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     $jobStopped = $Job -eq [System.IntPtr]::Zero
     do {
-        $all = @(Get-CimInstance Win32_Process)
+        # A WMI service that does not answer must not block the pool: past the timeout the list is empty and the job is stopped all the same.
+        $all = @(Get-CimInstance Win32_Process -OperationTimeoutSec 10 -ErrorAction SilentlyContinue)
         $byId = @{}
         foreach ($process in $all) { $byId[[int]$process.ProcessId] = $process }
         $new = New-Object System.Collections.Generic.List[int]
@@ -115,7 +116,12 @@ function Start-PoolChild {
     $process = $null
     $startError = ''
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
-    try { $process = Start-Process @arguments }
+    $handle = $null
+    try {
+        $process = Start-Process @arguments
+        # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran, so the handle is read at once, before any other work.
+        $handle = $process.Handle
+    }
     catch { $startError = $_.Exception.Message }
     finally {
         foreach ($name in $saved.Keys) {
@@ -123,12 +129,8 @@ function Start-PoolChild {
         }
     }
     $job = [System.IntPtr]::Zero
-    if ($null -ne $process) {
-        # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
-        $handle = $process.Handle
-        # A child that ended before the read of its handle has none; it needs no job.
-        if ($UseJob -and $null -ne $handle) { $job = [MediaStationTools.ProcessJob]::Create($handle) }
-    }
+    # A child that ended before the read of its handle has none; it needs no job.
+    if ($UseJob -and $null -ne $handle) { $job = [MediaStationTools.ProcessJob]::Create($handle) }
     return [pscustomobject]@{ Process = $process; Job = $job; Watch = $watch; StartError = $startError; Index = 0; Group = ''; LimitMinutes = [double]$Run.LimitMinutes }
 }
 
@@ -183,7 +185,11 @@ function Invoke-ProcessPool {
                     if ($child.Watch.Elapsed.TotalMinutes -lt $child.LimitMinutes) { continue }
                     $timedOut = $true
                     Stop-OwnTree -RootPid $child.Process.Id -Job $child.Job
-                    [void]$child.Process.WaitForExit(10000)
+                    # With no job object and no list of processes nothing stopped the child yet.
+                    if (-not $child.Process.WaitForExit(10000)) {
+                        try { $child.Process.Kill() } catch { }
+                        [void]$child.Process.WaitForExit(10000)
+                    }
                 }
                 $child.Watch.Stop()
                 $code = if ($timedOut) { -1 } else { $child.Process.ExitCode }
@@ -200,8 +206,14 @@ function Invoke-ProcessPool {
         }
     }
     finally {
-        # A caller that stops early (an error in the pipeline) leaves no child of this pool behind.
-        foreach ($child in $live) { if (-not $child.Process.HasExited) { Stop-OwnTree -RootPid $child.Process.Id -Job $child.Job } }
+        # A caller that stops early (an error in the pipeline) leaves no child of this pool behind, also no descendant of a child that already ended.
+        foreach ($child in $live) {
+            if (-not $child.Process.HasExited) { Stop-OwnTree -RootPid $child.Process.Id -Job $child.Job }
+            if ($child.Job -ne [System.IntPtr]::Zero) {
+                [MediaStationTools.ProcessJob]::Terminate($child.Job)
+                [MediaStationTools.ProcessJob]::Close($child.Job)
+            }
+        }
     }
 }
 

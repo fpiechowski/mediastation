@@ -259,6 +259,7 @@ function Read-LogText {
 
 function Merge-StepLog {
     # The log of a step is its stdout, then its stderr, in one file. Returns '' or the reasons why a file was not read or the log not written; it does not throw.
+    # The two files stay when there is a reason: they are then the only full record of the step.
     param([string]$OutPath, [string]$ErrPath, [string]$LogPath)
     $problems = New-Object System.Collections.Generic.List[string]
     $text = ''
@@ -268,7 +269,7 @@ function Merge-StepLog {
     }
     try { [System.IO.File]::WriteAllText($LogPath, $text, (New-Object System.Text.UTF8Encoding($false))) }
     catch { $problems.Add(('could not write {0}: {1}' -f $LogPath, ($_.Exception.Message -replace '\s+', ' '))) }
-    Remove-Item -LiteralPath $OutPath, $ErrPath -Force -ErrorAction SilentlyContinue
+    if ($problems.Count -eq 0) { Remove-Item -LiteralPath $OutPath, $ErrPath -Force -ErrorAction SilentlyContinue }
     return ($problems.ToArray() -join '; ')
 }
 
@@ -681,11 +682,12 @@ function Get-StubScript {
         if ($Case -eq 'pure-fail-among-parallel') { $text += "; Write-Output 'MARK $Step start'; Start-Sleep -Milliseconds 300; Write-Output 'MARK $Step end'" }
         # Backlog-67: pure-timeout: one check sleeps past the time limit; the others end.
         if ($Case -eq 'pure-timeout' -and $Step -eq 'check-run-entries [5.1]') { $text += "; Start-Sleep -Seconds 120" }
-        # Backlog-67: pure-report-order: the first run of the table waits for a marker of the last one, so it ends last. With 4 processors or more the pool has 2 runs at
-        # once, so a missing marker means that the runs did not run at once; with fewer the pool runs one at a time and the first run does not wait.
-        $marker = (Join-Path (Split-Path -Parent $TrxDir) 'stub-last.marker').Replace("'", "''")
-        if ($Case -eq 'pure-report-order' -and $Step -eq ($noDesktopCheck + ' [5.1]')) { $text += "; if ([Environment]::ProcessorCount -ge 4) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath '$marker') -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }; if (-not (Test-Path -LiteralPath '$marker')) { Write-Output 'stub: the last check did not run beside the first'; exit 1 } }" }
-        if ($Case -eq 'pure-report-order' -and $Step -eq 'check-log-append [7]') { $text += "; Set-Content -LiteralPath '$marker' -Value done" }
+        # Backlog-67: pure-report-order: the first run of the table waits for a marker of the second one, which starts beside it, and then 1 s more, so a later run
+        # ends before it. With 4 processors or more the pool has 2 runs at once, so a missing marker means that the runs did not run at once; with fewer the pool
+        # runs one at a time and the first run does not wait.
+        $marker = (Join-Path (Split-Path -Parent $TrxDir) 'stub-second.marker').Replace("'", "''")
+        if ($Case -eq 'pure-report-order' -and $Step -eq ($noDesktopCheck + ' [5.1]')) { $text += "; if ([Environment]::ProcessorCount -ge 4) { `$until = (Get-Date).AddSeconds(60); while (-not (Test-Path -LiteralPath '$marker') -and (Get-Date) -lt `$until) { Start-Sleep -Milliseconds 100 }; if (-not (Test-Path -LiteralPath '$marker')) { Write-Output 'stub: the second check did not run beside the first'; exit 1 }; Start-Sleep -Seconds 1 }" }
+        if ($Case -eq 'pure-report-order' -and $Step -eq ($noDesktopCheck + ' [7]')) { $text += "; Set-Content -LiteralPath '$marker' -Value done" }
         # Ticket 3.5: every pure check prints a line CASE. The case bad-case-line prints a line that is not a CASE line in one step and the same case twice in another.
         if ($Case -eq 'bad-case-line' -and $Step -eq 'check-dpad-verdict [7]') { $text += "; Write-Output 'CASE OK stub-case'" }
         elseif ($failsHere) { $text += "; Write-Output 'CASE FAIL stub-case'; Write-Output '    stub detail of the failure'" }
@@ -876,7 +878,11 @@ function Invoke-GateStep {
         Write-StepVerdict -Name $Step.Name -Seconds 0 -Ok $false -Reason $Step.HostError -LogPath ''
         return [pscustomobject]@{ Name = $Step.Name; Ok = $false; Seconds = 0.0; Trx = $null; Desktop = $null; Pure = $Step.Pure; Check = $Step.Check; Excluded = $null; Deferred = $null; Map = $null; Version = $null }
     }
-    if ($null -eq $Run) { $Run = @(Invoke-ProcessPool -Runs @(New-StepRun -Step $Step -Folder $Folder))[0] }
+    if ($null -eq $Run) {
+        # An error of the pool itself is a FAIL of the step with its text, so the gate still ends with its report (REQ-10).
+        try { $Run = @(Invoke-ProcessPool -Runs @(New-StepRun -Step $Step -Folder $Folder))[0] }
+        catch { $Run = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = ('the pool failed: ' + ($_.Exception.Message -replace '\s+', ' ')); LimitMinutes = 0.0 } }
+    }
     $mergeProblem = Merge-StepLog -OutPath $outPath -ErrPath $errPath -LogPath $logPath
     $ok = $Run.Ok
     $reason = ''
@@ -1044,14 +1050,19 @@ function Invoke-PureSteps {
     param([object[]]$Steps, [string]$Folder, [string]$TrxDir)
     $runs = @(foreach ($step in $Steps) { if ($step.HostError -eq '') { New-StepRun -Step $step -Folder $Folder } })
     $at = 0
-    Invoke-ProcessPool -Runs $runs -Limit (Get-ParallelLimit) | ForEach-Object {
-        $done = $_
-        while ($at -lt $Steps.Count -and $Steps[$at].HostError -ne '') { Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir; $at++ }
-        Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir -Run $done
-        $at++
+    $poolError = ''
+    try {
+        Invoke-ProcessPool -Runs $runs -Limit (Get-ParallelLimit) | ForEach-Object {
+            $done = $_
+            while ($at -lt $Steps.Count -and $Steps[$at].HostError -ne '') { Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir; $at++ }
+            Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir -Run $done
+            $at++
+        }
     }
+    # An error of the pool itself must not end the gate with no report (REQ-10): each step that has no result yet is a FAIL with its text.
+    catch { $poolError = ': ' + ($_.Exception.Message -replace '\s+', ' ') }
     for (; $at -lt $Steps.Count; $at++) {
-        $lost = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = 'the pool gave no result for this run'; LimitMinutes = 0.0 }
+        $lost = [pscustomobject]@{ Started = $false; Ok = $false; Seconds = 0.0; Code = $null; TimedOut = $false; StartError = ('the pool gave no result for this run' + $poolError); LimitMinutes = 0.0 }
         Invoke-GateStep -Step $Steps[$at] -Folder $Folder -TrxDir $TrxDir -Run $lost
     }
 }
@@ -1265,7 +1276,7 @@ function Invoke-SelfTest {
         # step-timeout: the limit is 15 s a step; the stub of npm-test starts a grandchild and sleeps, so the step times out and the tree must be stopped.
         [pscustomobject]@{ Name = 'step-timeout'; Stub = 'step-timeout'; Exit = 'nonzero'; Has = @('FAIL npm-test ', 'timed out after 0.25 min, the process tree was stopped', 'GATE FAIL'); Not = @('FAIL dotnet-test', 'GATE PASS'); StepTimeoutMinutes = '0.25'; MinSeconds = 15; GoneFile = 'stub-grandchild.pid'; LogFile = 'npm-test.log'; LogHas = 'stub npm-test partial log line before the sleep'; Present = @('npm-test.log') }
         # no-host: the child runs with a PATH that has no folder with pwsh.exe, so the seven steps [7] are a FAIL with the reason and the steps [5.1] are not.
-        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true }
+        [pscustomobject]@{ Name = 'no-host'; Stub = 'all-pass'; Exit = 'nonzero'; Has = @('FAIL check-dpad-verdict [7] ', 'pwsh.exe (PowerShell 7) not found', 'CHECKS runs=14 failed=7 desktopExcluded=n/a deferred=n/a', 'GATE FAIL'); Not = @('FAIL check-dpad-verdict [5.1]', 'FAIL dotnet-test', 'GATE PASS'); HidePwsh = $true; Order = @(foreach ($row in $pureCheckTable) { 'PASS {0} [5.1] ' -f $row.Check; 'FAIL {0} [7] ' -f $row.Check }) }
         # Backlog-67 (REQ-10): the limit of a step ends with a report. step-timeout-orphan: a grandchild whose parent ended holds the output file of the step; the job object
         # of the step stops it. step-output-held: a process of the self-test, outside the tree of the step, holds the file open for a write; the step log still has its text.
         # In both the next steps run.

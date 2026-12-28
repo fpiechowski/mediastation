@@ -20,7 +20,7 @@
     process: past it the runner stops the process tree of that child, and the run is a FAIL. It stops no other process. A self-test starts no app,
     no Edge and no Netflix and does not touch the user's config. A self-test runs beside its other edition and beside the other self-tests, so it
     uses folders, ports and names of its own; node --test keeps its own file concurrency. As soon as a run ends the runner prints
-    `ended <check> [5.1|7] <s> s`, so a run that the gate stops at its step limit still shows which runs ended. The report is in the order of the
+    `ended <check> [5.1|7] <s> s, PASS|FAIL`, so a run that the gate stops at its step limit still shows which runs ended and which were red. The report is in the order of the
     list, not in the order the runs end: per run
     `PASS|FAIL <check> [5.1|7] <s> s`, for a FAIL the last 20 lines of the output, then
     `SELFTESTS PASS|FAIL: <n> checks x 2 editions[ + node --test (<k> files)], <total> s` (the sum of the times of the runs, not the wall time) and the
@@ -202,7 +202,7 @@ try {
     $onEnd = {
         param($Result)
         $ended = $planned[$Result.Index]
-        Write-Host ('ended {0}{1} {2} s' -f $ended.Check, $(if ($ended.Edition -eq '') { '' } else { ' [' + $ended.Edition + ']' }), (Format-Seconds $Result.Seconds))
+        Write-Host ('ended {0}{1} {2} s, {3}' -f $ended.Check, $(if ($ended.Edition -eq '') { '' } else { ' [' + $ended.Edition + ']' }), (Format-Seconds $Result.Seconds), $(if ($Result.Ok) { 'PASS' } else { 'FAIL' }))
     }
     Invoke-ProcessPool -Runs $planned.ToArray() -Limit (Get-ParallelLimit) -StartFromEnd -OnEnd $onEnd | ForEach-Object {
         $item = $planned[$_.Index]
