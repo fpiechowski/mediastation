@@ -98,6 +98,16 @@ public class NativeAdoptionProcessTests
     [Fact]
     public async Task A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported()
     {
+        // A token with SeDebugPrivilege passes over the rights of the child, and a CI runner with administrator rights can have it enabled.
+        try
+        {
+            Process.LeaveDebugMode();
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1300)
+        {
+            // ERROR_NOT_ALL_ASSIGNED: the token does not hold the privilege.
+        }
+
         var folder = Path.Combine(Path.GetTempPath(), "ms refuse " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         Process? child = null;
@@ -133,7 +143,7 @@ public class NativeAdoptionProcessTests
             // Windows refuses here what it refuses for a program with higher rights: the wait throws, the read does not.
             using (var opened = Process.GetProcessById(child!.Id))
             {
-                Assert.Equal(5, (await Assert.ThrowsAsync<Win32Exception>(() => opened.WaitForExitAsync(Ct))).NativeErrorCode);
+                Assert.Equal(5, (await Assert.ThrowsAsync<Win32Exception>(() => opened.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct))).NativeErrorCode);
                 Assert.False(opened.HasExited);
             }
 

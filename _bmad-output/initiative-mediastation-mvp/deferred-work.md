@@ -6566,7 +6566,7 @@ reason: Windows nie przepuszcza `WM_CLOSE` do okna procesu z wyższymi prawami i
 breaks: E02-REQ-13 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.12 [2026-12-27 (auto), Sofia]
 status: done 2026-12-27
-resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`).
+resolution: ticket 2.12: po etapach stopu host sprawdza, czy proces korzenia sesji się skończył, a odmowa odczytu nie oznacza końca. Gdy proces dalej działa, stop daje `CommandFailed` i `appStopFailed`, a po terminie `appCloseFailed`; host pamięta proces, więc nie uruchamia drugiej kopii. Właściciel okna o tym nie decyduje. Testy `A_stop_that_the_process_survives_fails_and_reports_no_exit`, `A_start_after_a_failed_stop_starts_no_second_process`, `A_process_that_windows_does_not_let_read_is_not_reported_as_ended`, `A_hide_of_a_program_that_cannot_be_closed_keeps_the_tile` i `A_removal_of_a_program_that_cannot_be_closed_keeps_the_tile`. Nikt nie uruchomił tego na żywo z programem z prawami administratora (`live checks off`). Kopia z prawami administratora, która zostaje po końcu procesu korzenia, to DW-NEW-2.12-5 i DW-609.
 
 ### DW-609: host nie widzi kopii programu, która dostaje prawa administratora po starcie
 origin: niezależny przegląd 2.10, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6907,6 +6907,7 @@ status: open
 ### DW-NEW-2.12-6: przypadek `idle-facts-reads-after-window` pada, gdy ktoś używa komputera w czasie bramki
 origin: bramka niezależnego przeglądu 2.12 na `40071be8`, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/check-checks-module.ps1` (przypadek `idle-facts-reads-after-window`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-kafelek-zostaje-gdy-programu-nie-da-sie-zamknac-plan.md`
 severity: low
 reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
 owner: backlog
