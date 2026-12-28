@@ -55,6 +55,13 @@ deferred:
     location: |-
       src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs (OnUnpinGame, DisconnectUnpinned)
     severity: medium
+  - summary: |-
+      DW-NEW-3.9-4: test okładek z 3.11 czyta log, zanim adapter go zapisze.
+    evidence: |-
+      `ReadGamesAsync` wysyła odpowiedź przed wpisami logu, a `Read` w teście czeka tylko na odpowiedź.
+    location: |-
+      tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs (Read)
+    severity: low
 ---
 
 <intent-contract>
