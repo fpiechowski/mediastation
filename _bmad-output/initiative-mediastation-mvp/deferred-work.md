@@ -7264,3 +7264,13 @@ evidence: `OnUnpinGame` nie anuluje prośby o start, a `DisconnectUnpinned` dzia
 reason: Matryca 3.9 każe „zero `StopApp`” przy odpięciu w trakcie startu i nie mówi o ukrytym komputerze. Naprawa: przy ukrytym komputerze anulować czekający start jak `HideAfterSession`, a w `Starting` rozłączyć klienta po wejściu w `Background`.
 owner: backlog
 status: open
+
+### DW-NEW-3.9-4: test okładek z 3.11 czyta log, zanim adapter go zapisze
+origin: etap dev biletu 3.9 (scalenie `master`), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`), `tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs` (`Read`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
+severity: low
+evidence: `dotnet test --filter "Category!=Desktop"` na `97908a40`: 1 czerwony z 9354, `A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(content: "page")`, `Assert.Single() Failure: The collection did not contain any matching items`, a w logu testu jest tylko `moonlightCoversSaved`. Kod i test są takie same jak na `master` (`git diff master HEAD` puste).
+reason: `ReadGamesAsync` wysyła `MoonlightGamesRead` przed wpisami `moonlightCoversSaved` i `moonlightCoversMissing`. `Read` w teście czeka tylko na odpowiedź, więc pod obciążeniem asercja biegnie przed wpisem. Naprawa: zapisać oba wpisy przed odpowiedzią albo kazać testowi poczekać na wpis.
+owner: backlog
+status: open
