@@ -82,7 +82,7 @@ public sealed partial class Orchestrator
     /// <summary>
     /// What an Action does while a learning runs, or <c>null</c> when it goes the usual way. A step takes no Action: the policy gives none, except the
     /// Home of the remote over a foreign window, which ends the step and goes on. In the trial Back, Home (short and long) and Keyboard are only
-    /// confirmed on the screen; the arrows and OK go to the Shell.
+    /// confirmed on the screen; the arrows and OK go to the Shell. An application that came in front during the write has its buttons back.
     /// </summary>
     private OrchestratorResult? OnLearningAction(ActionMessage action)
     {
@@ -102,7 +102,8 @@ public sealed partial class Orchestrator
             return null;
         }
 
-        if (action.Kind is not (ActionKind.Back or ActionKind.Home or ActionKind.Keyboard))
+        if (action.Kind is not (ActionKind.Back or ActionKind.Home or ActionKind.Keyboard)
+            || (_learning.State == LearningState.Saving && _mode != InputMode.Shell))
         {
             return null;
         }

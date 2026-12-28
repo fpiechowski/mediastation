@@ -270,6 +270,38 @@ public sealed class InputHubOskBackTests
         Assert.Empty(rig.Errors);
     }
 
+    [Fact]
+    public void In_the_step_of_the_learning_the_hub_queues_the_answer_of_a_hid_button()
+    {
+        using var rig = new Rig();
+        Assert.True(rig.Routing.Apply(new SetInputRouting(1, InputMode.Learning, null, PointerPolicy.Blocked, 1, LearnId: 7)));
+
+        rig.Hub.DeliverHidConsumer(DonglePath, HidTime, 0x00CF);
+        Assert.False(rig.Queue.TryDequeue(out _));
+        rig.Hub.DeliverHidConsumer(DonglePath, HidTime + 200, 0);
+
+        Assert.True(rig.Queue.TryDequeue(out var message));
+        var button = Assert.IsType<RawButtonObserved>(message);
+        Assert.Equal((7L, ButtonSource.Hid, 0x00CF, ButtonPress.Short), (button.LearnId, button.Source!.Value, button.Code!.Value, button.Press));
+        Assert.False(rig.Queue.TryDequeue(out _));
+        Assert.Empty(rig.Errors);
+    }
+
+    [Fact]
+    public void In_the_step_of_the_learning_the_timer_of_the_hub_queues_the_held_back()
+    {
+        using var rig = new Rig();
+        Assert.True(rig.Routing.Apply(new SetInputRouting(1, InputMode.Learning, null, PointerPolicy.Blocked, 1, LearnId: 7)));
+
+        Assert.True(rig.HoldKeyboard(Escape, ms: 600));
+
+        Assert.True(rig.Queue.TryDequeue(out var message));
+        var button = Assert.IsType<RawButtonObserved>(message);
+        Assert.Equal((7L, (ActionKind?)ActionKind.Back, ButtonPress.Long), (button.LearnId, button.KnownFunction, button.Press));
+        Assert.False(rig.Queue.TryDequeue(out _));
+        Assert.Empty(rig.Errors);
+    }
+
     private static string NormalizeKey(string key) => "0x" + Convert.ToInt32(key, 16).ToString("X2", System.Globalization.CultureInfo.InvariantCulture);
 
     private static string SamplePath()
@@ -473,6 +505,15 @@ public sealed class InputHubOskBackTests
         /// <summary>A press and a release of a key of the keyboard through the hook seam; <c>true</c> when both are swallowed.</summary>
         public bool PressKeyboard(uint vk) =>
             Key(vk, down: true, injected: false, HidTime + 20) & Key(vk, down: false, injected: false, HidTime + 120);
+
+        /// <summary>A key-down through the hook seam, then the deadline timer after <paramref name="ms"/>; returns whether the hook swallowed the key.</summary>
+        public bool HoldKeyboard(uint vk, int ms)
+        {
+            var swallowed = Key(vk, down: true, injected: false, HidTime + 20);
+            _time.Advance(TimeSpan.FromMilliseconds(ms));
+            Hub.OnTimer();
+            return swallowed;
+        }
 
         private bool Key(uint vk, bool down, bool injected, uint time)
         {

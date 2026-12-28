@@ -6853,3 +6853,13 @@ severity: medium
 reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-moonlight.ps1` czyta listę procesów raz, z `-ErrorAction SilentlyContinue`. Gdy odczyt zawiedzie albo nie ma w nim dziecka, dziecko żyje dalej i nic tego nie mówi. Atrapa w self-teście liczy dzieci tylko po `ParentProcessId`, więc po ponownym użyciu pid może policzyć obcy, starszy proces i dać czerwony przypadek. `run-gates.ps1` też zatrzymuje drzewo z jednego odczytu (błąd odczytu przerywa tam skrypt, więc zostaje tylko lista bez dziecka). Brak czasu startu w atrapie daje czerwień w reprodukcji na `probe-tiles.ps1`: 5 razy na 1738 iteracji, z obcymi procesami `msedge`, `chrome` i MSBuild. Objaw jest taki sam jak w czerwonej bramce ticketu backlog-66, ale log bramki nie podaje procesu, więc przyczyna tamtej czerwieni jest wnioskiem. Naprawa: wzór z `Stop-ProbeTree` i `Start-ProbeStandIn` w `tools/probe-tiles.ps1`.
 owner: backlog
 status: open
+
+### DW-NEW-4.1-1: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
+origin: niezależny przegląd 4.1 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/Input/RawInputBody.cs` (`TryReadHidUsage`), `src/MediaStation.Core/Input/InputPolicy.cs` (`OnHidConsumer`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
+severity: medium (unverified)
+reason: Czytnik zakłada, że raport Consumer to 16-bitowy usage: dwa bajty bez report ID albo bajty 1–2 po report ID. Do biletu 4.1 usage liczył się tylko dla urządzenia `remote` z `input.json`. Od 4.1 liczy się dla każdego urządzenia. Są dwa inne formaty. (1) Raport to mapa bitów, częsta w klawiaturach. Wtedy maska bitów staje się „usage”: można ją nauczyć jako przycisk, a bit głośności albo zasilania omija listę systemową AD-28. (2) Raport ma dwa bajty z report ID. Wtedy zwolnienie nigdy nie daje usage 0, więc krok nauki nie dostaje odpowiedzi i kończy się ciszą. Wniosek jest z kodu; nikt nie zmierzył takiego urządzenia. Naprawa: czytać usage przez `HidP_GetUsages` z danymi `RIDI_PREPARSEDDATA` urządzenia, a urządzenie bez tych danych pomijać w nauce. Dowód: testy na zapisanych raportach obu formatów i prawdziwy pilot na UM760.
+breaks: E04-REQ-01, E04-REQ-02 (epic-pilot-wersja-i-naprawa)
+owner: backlog
+status: open

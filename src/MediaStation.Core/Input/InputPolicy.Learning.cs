@@ -22,6 +22,9 @@ public sealed partial class InputPolicy
     // The HID usage that can be the answer of the step: it waits for its release and for the correlation window.
     private HidAnswer? _hidAnswer;
 
+    // The time of the last press or release of a key of the step: a usage that comes just after it is the report of that key.
+    private long? _learningKeyMs;
+
     /// <summary>
     /// Whether the key of this key-down is still held since a key-down that passed: an autorepeat, not a new press. A key with no hook event for
     /// <see cref="HookSilenceMs"/> has lost its key-up (see <see cref="IsKeyboardHoldSilent"/>).
@@ -49,7 +52,11 @@ public sealed partial class InputPolicy
         if (key.Transition == KeyTransition.Up)
         {
             var passed = _passedDown.Remove(key.VirtualKey);
-            _learningKeys.Remove(key.VirtualKey, out var pressed);
+            if (_learningKeys.Remove(key.VirtualKey, out var pressed))
+            {
+                _learningKeyMs = key.TimeMs;
+            }
+
             if (_holds.Release(id, out var held, out _))
             {
                 // A key that was held before the step has no press of the step: it is no answer.
@@ -80,11 +87,9 @@ public sealed partial class InputPolicy
             return PassDecision;
         }
 
-        // A usage that a key follows within the window is the report of that key: the key is the answer (AD-8).
-        if (_hidAnswer is { } hid && key.TimeMs - hid.TimeMs is >= 0 and <= CorrelationWindowMs)
-        {
-            _hidAnswer = null;
-        }
+        // A usage that still waits when a key comes is the report of that key: the key is the answer (AD-8). It waits up to its release, so a key that
+        // comes later than the window also takes it.
+        _hidAnswer = null;
 
         ActionKind? known = map.TryGetKey(key.VirtualKey, out var kind) ? kind : null;
         var source = ResolveSource(key);
@@ -103,6 +108,7 @@ public sealed partial class InputPolicy
 
         // A VK from 0xFF up is no key of its own, and the read of preferences.json skips it, so MediaStation cannot use it either.
         var system = known is null && (key.VirtualKey >= 0xFF || SystemButtons.IsSystemKey(key.VirtualKey));
+        _learningKeyMs = key.TimeMs;
         _learningKeys[key.VirtualKey] = new LearningKey(routing.LearnId ?? 0, known, system);
         _holds.Hold(id, known ?? ActionKind.Back, source, key.TimeMs, !system);
         if (known == ActionKind.Back)
@@ -114,20 +120,31 @@ public sealed partial class InputPolicy
     }
 
     /// <summary>
-    /// A usage of a HID button in the step. A usage that comes with a VK is answered by the key, and so is a usage while a key of the step is held
-    /// (AD-8). Every other usage waits: it answers at its release, not before the correlation window ends.
+    /// A usage of a HID button in the step. A usage that comes with a VK is answered by the key: a key that comes while the usage waits, a key of the
+    /// step that is still held, or one that went down or up within the correlation window (AD-8). Every other usage waits: it answers at its release,
+    /// not before the correlation window ends. Over a foreign window only Home acts, as out of the step.
     /// </summary>
-    private void OnLearningHid(string deviceKey, string? signature, HidConsumerReport report, InputRouting routing)
+    private InputDecision OnLearningHid(string deviceKey, string? signature, HidConsumerReport report, InputRouting routing)
     {
         _hidAnswer = null;
-        if (SystemButtons.IsCollidingUsage(report.Usage) || _learningKeys.Count > 0 || IsForeign())
+        ActionKind? known = _map.Current.TryGetHid(signature, report.Usage, out var kind) ? kind : null;
+        if (IsForeign())
         {
-            return;
+            return known == ActionKind.Home
+                ? new InputDecision(false, [new ActionMessage(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, report.TimeMs)])
+                : PassDecision;
         }
 
-        ActionKind? known = _map.Current.TryGetHid(signature, report.Usage, out var kind) ? kind : null;
+        if (SystemButtons.IsCollidingUsage(report.Usage)
+            || _learningKeys.Count > 0
+            || (_learningKeyMs is { } keyMs && Math.Abs(report.TimeMs - keyMs) <= CorrelationWindowMs))
+        {
+            return PassDecision;
+        }
+
         DateTimeOffset? longAt = known == ActionKind.Back ? _time.GetUtcNow().AddMilliseconds(_holds.LongPressMs) : null;
         _hidAnswer = new HidAnswer(deviceKey, report.Usage, report.TimeMs, routing.LearnId ?? 0, known, longAt, null);
+        return PassDecision;
     }
 
     private InputDecision OnHidRelease(string deviceKey, long timeMs)

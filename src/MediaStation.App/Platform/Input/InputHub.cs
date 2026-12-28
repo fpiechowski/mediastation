@@ -504,9 +504,9 @@ internal sealed unsafe class InputHub : IDisposable
 
     /// <summary>
     /// Timer progu long-press albo końca kalibracji: <see cref="IInputTarget.OnTimer"/> sam sprawdza termin
-    /// i nigdy nie połyka.
+    /// i nigdy nie połyka. Internal as a seam: the hub of a test has no window, so no timer calls it.
     /// </summary>
-    private void OnTimer()
+    internal void OnTimer()
     {
         try
         {

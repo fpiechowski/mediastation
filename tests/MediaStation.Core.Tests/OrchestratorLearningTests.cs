@@ -371,6 +371,38 @@ public class OrchestratorLearningTests
     }
 
     [Fact]
+    public void During_the_write_home_works_over_an_application_in_front()
+    {
+        var rig = NewRig();
+        var learnId = rig.Trial().Learning!.LearnId;
+        var write = Assert.Single(rig.Handle(new DecideLearning(learnId, Keep: true)).Commands.OfType<ApplyPreferenceChange>());
+        rig.Handle(new LaunchApp("netflix"));
+        rig.Handle(new AppWindowAttached("netflix", 0x1A2B, 4321, Adopted: false));
+
+        var home = rig.Handle(Press(ActionKind.Home));
+
+        Assert.Null(home.Learning);
+        Assert.Contains(home.Commands, command => command is ShowShell);
+        var saved = rig.Handle(new PreferencesChanged(write.CmdId, TwoApps().Preferences with { Learned = [Learned] }));
+        Assert.Equal(LearningResult.Saved, Message(saved).Result);
+    }
+
+    [Fact]
+    public void Keep_carries_the_start_values_that_are_not_on_disk_yet()
+    {
+        var start = TwoApps().Preferences with { UserName = "Eliza" };
+        var orchestrator = new CoreOrchestrator(
+            TwoApps() with { InitialPreferences = new InitializePreferences(start) }, new FakeTimeProvider(T0), new FakeLookup());
+        orchestrator.Handle(new OrchestratorStarted());
+        var learnId = orchestrator.Handle(new StartLearning(ActionKind.Home)).Learning!.LearnId;
+        orchestrator.Handle(Button(learnId));
+
+        var keep = orchestrator.Handle(new DecideLearning(learnId, Keep: true));
+
+        Assert.Equal(start, Assert.Single(keep.Commands.OfType<ApplyPreferenceChange>()).Initial);
+    }
+
+    [Fact]
     public void A_failed_reset_keeps_the_learned_buttons()
     {
         var rig = NewRig(Learned);

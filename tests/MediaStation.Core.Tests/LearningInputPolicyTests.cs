@@ -205,6 +205,113 @@ public class LearningInputPolicyTests
     }
 
     [Fact]
+    public void A_report_after_its_key_is_no_second_answer_while_the_key_is_held_and_after_its_release()
+    {
+        var held = Create();
+        held.Down(RareKey, 1000);
+        Silent(held.Hid(RareUsage, 1010));
+        Silent(held.Hid(0, 1090));
+        Silent(held.Advance(100));
+        Assert.Equal(ButtonSource.Key, Answer(held.Up(RareKey, 1100)).Source);
+
+        var released = Create();
+        released.Down(0x26, 1000);
+        Assert.Equal((ActionKind?)ActionKind.Up, Answer(released.Up(0x26, 1020)).KnownFunction);
+        Silent(released.Hid(RareUsage, 1030));
+        Silent(released.Hid(0, 1200));
+        Silent(released.Advance(200));
+
+        // The next press of a HID button is an answer again.
+        released.Hid(RareUsage, 3000);
+        Assert.Equal(ButtonSource.Hid, Answer(released.Hid(0, 3200)).Source);
+    }
+
+    [Theory]
+    [InlineData(995)]
+    [InlineData(1080)]
+    public void A_key_that_comes_while_its_report_waits_is_the_answer(long keyMs)
+    {
+        // The two clocks can put the key a little before the report, and a slow remote can send it after the correlation window.
+        var rig = Create();
+        rig.Hid(RareUsage, 1000);
+        rig.Down(RareKey, keyMs);
+
+        Silent(rig.Hid(0, 1200));
+        Silent(rig.Advance(200));
+
+        Assert.Equal(ButtonSource.Key, Answer(rig.Up(RareKey, 1210)).Source);
+    }
+
+    [Fact]
+    public void A_learned_hid_home_over_a_foreign_window_leads_home_from_the_step_too()
+    {
+        var rig = Create(learned: [new(ActionKind.Home, ButtonSource.Hid, 0x40), new(ActionKind.Up, ButtonSource.Hid, 0x41)]);
+        rig.Foreground.Managed = false;
+
+        var home = rig.Hid(0x40, 1000, OtherPath);
+
+        Assert.Equal(new Contracts.Action(ActionKind.Home, ActionPhase.Press, ActionSource.Remote, 1000), Assert.Single(home.Actions));
+        Assert.Null(home.Button);
+        Silent(rig.Hid(0, 1200, OtherPath));
+        Silent(rig.Hid(0x41, 1300, OtherPath));
+        Silent(rig.Hid(0, 1500, OtherPath));
+    }
+
+    [Fact]
+    public void A_back_that_ended_the_step_stays_silent_until_its_release()
+    {
+        var key = Create();
+        key.Down(Esc, 1000);
+        Answer(key.Advance(600));
+        key.Mode(InputMode.Shell);
+        var repeat = key.Down(Esc, 1650);
+        var up = key.Up(Esc, 1700);
+        Assert.True(repeat.Swallow);
+        Assert.True(up.Swallow);
+        Silent(repeat);
+        Silent(up);
+
+        var pad = Create();
+        pad.Policy.OnGamepad(new GamepadSnapshot(1000, [GamepadButton.B]));
+        Answer(pad.Advance(600));
+        pad.Mode(InputMode.Shell);
+        Silent(pad.Policy.OnGamepad(new GamepadSnapshot(1650, [GamepadButton.B])));
+        Silent(pad.Policy.OnGamepad(new GamepadSnapshot(1700, [])));
+    }
+
+    [Fact]
+    public void The_home_combination_held_out_of_the_step_gives_no_home()
+    {
+        var rig = Create();
+        Silent(rig.Policy.OnGamepad(new GamepadSnapshot(1000, [GamepadButton.Back, GamepadButton.Start])));
+        rig.Mode(InputMode.Shell);
+
+        Silent(rig.Policy.OnGamepad(new GamepadSnapshot(1100, [GamepadButton.Back, GamepadButton.Start])));
+    }
+
+    [Fact]
+    public void A_reset_of_the_hook_frees_the_presses_of_the_step()
+    {
+        var rig = Create();
+        rig.Down(RareKey, 1000);
+        rig.Policy.ResetHookState();
+
+        Silent(rig.Hid(RareUsage, 5000));
+        Assert.Equal(ButtonSource.Hid, Answer(rig.Hid(0, 5200)).Source);
+    }
+
+    [Fact]
+    public void A_passed_key_with_a_lost_release_answers_after_the_silence_limit()
+    {
+        var rig = Create(InputMode.Shell);
+        Assert.False(rig.Down(RareKey, 1000).Swallow);
+        rig.Mode(InputMode.Learning, 1);
+
+        Assert.True(rig.Down(RareKey, 1000 + InputPolicy.HookSilenceMs + 1).Swallow);
+        Assert.Equal(RareKey, Answer(rig.Up(RareKey, 4100)).Code);
+    }
+
+    [Fact]
     public void A_colliding_usage_is_no_answer_and_a_system_usage_has_no_code()
     {
         var rig = Create();

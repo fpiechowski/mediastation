@@ -385,8 +385,7 @@ public sealed partial class InputPolicy : IInputTarget
         var routing = _routing.Current;
         if (routing.Mode == InputMode.Learning)
         {
-            OnLearningHid(deviceKey, signature, report, routing);
-            return PassDecision;
+            return OnLearningHid(deviceKey, signature, report, routing);
         }
 
         _hidAnswer = null;

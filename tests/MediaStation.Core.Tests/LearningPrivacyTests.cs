@@ -21,9 +21,10 @@ namespace MediaStation.Core.Tests;
 /// <summary>The code of a button is in no log entry, no message and no <c>ToString()</c> (E04-REQ-09, AD-28).</summary>
 public sealed class LearningPrivacyTests : IDisposable
 {
-    // A code whose text nothing else of the run holds: 247 and F7.
+    // A code whose text nothing else of the run holds: 247, and 0xF7 as the input log writes a key.
     private const int Code = 0xF7;
     private static readonly string CodeText = Code.ToString(CultureInfo.InvariantCulture);
+    private static readonly string HexText = $"0x{Code:X2}";
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
 
     private readonly string _config = Directory.CreateTempSubdirectory("ms-learning-privacy-").FullName;
@@ -138,9 +139,12 @@ public sealed class LearningPrivacyTests : IDisposable
         loop.Post(new ReadinessReported());
 
         FromShell("""{"v":1,"type":"startLearning","payload":{"function":"home"}}""");
-        WaitFor(() => (string?)Last("learning")?["stage"] == "step");
+        WaitFor(() => (string?)Last("learning")?["stage"] == "step" && routing.Current.Mode == InputMode.Learning);
         var learnId = (long)Last("learning")!["learnId"]!;
-        loop.Post(new RawButtonObserved(learnId, ButtonSource.Key, null, ButtonPress.Short, false) { Code = Code });
+        // The press goes through the real policy with the trace of MS_INPUT_TRACE=1 around it.
+        var input = new TracingInputTarget(new InputPolicy(config.Input, time, routing, map: map), log, routing);
+        Assert.Null(input.OnKey(new KeyStroke(Code, KeyTransition.Down, false, 1000)).Button);
+        loop.Post(Assert.IsType<RawButtonObserved>(input.OnKey(new KeyStroke(Code, KeyTransition.Up, false, 1100)).Button));
         WaitFor(() => (string?)Last("learning")?["stage"] == "trial");
         FromShell($$$"""{"v":1,"type":"decideLearning","payload":{"learnId":{{{learnId}}},"keep":true}}""");
         WaitFor(() => (string?)Last("learning")?["result"] == "saved");
@@ -150,7 +154,10 @@ public sealed class LearningPrivacyTests : IDisposable
         Assert.Equal(["""{"function":"home","outcome":"learned"}"""], log.Data("learningStep"));
         Assert.Equal(["""{"added":1,"kept":true}"""], log.Data("learningFinished"));
         Assert.Contains(entries, entry => entry.Msg == "inputMap");
-        Assert.All(entries, entry => Assert.DoesNotContain(CodeText, entry.Line, StringComparison.Ordinal));
-        Assert.All(view.Sent, message => Assert.DoesNotContain(CodeText, message.ToJsonString(), StringComparison.Ordinal));
+        foreach (var text in new[] { CodeText, HexText })
+        {
+            Assert.All(entries, entry => Assert.DoesNotContain(text, entry.Line, StringComparison.OrdinalIgnoreCase));
+            Assert.All(view.Sent, message => Assert.DoesNotContain(text, message.ToJsonString(), StringComparison.OrdinalIgnoreCase));
+        }
     }
 }

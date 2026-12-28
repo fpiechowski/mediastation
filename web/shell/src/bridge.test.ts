@@ -251,6 +251,9 @@ describe('settings and settingResult (AD-16)', () => {
     send({ ...settings, rev: 4, tiles: [{ ...settings.tiles[0], hidden: 'no' }] });
     send({ ...settings, rev: 5, tiles: [{ ...settings.tiles[0], kind: 'other' }] });
     send({ ...settings, rev: 6, userName: null });
+    send({ ...settings, rev: 6, remote: undefined });
+    send({ ...settings, rev: 6, remote: [{ function: 'volumeUp', learned: true }] });
+    send({ ...settings, rev: 6, remote: [{ function: 'ok', learned: 'yes' }] });
     send(null);
     expect(onSettings).toHaveBeenCalledTimes(1);
 
