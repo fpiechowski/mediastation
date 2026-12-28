@@ -2059,12 +2059,13 @@ test('clickFirstProfile (AD-19): the only call in tools/ outside the tests is in
   const tools = new URL('./', import.meta.url);
   const files = readdirSync(tools, { recursive: true })
     .map((name) => String(name).split('\\').join('/'))
-    .filter((name) => /\.(mjs|ps1)$/.test(name) && !name.endsWith('.test.mjs') && !name.includes('node_modules'));
+    .filter((name) => /\.([cm]?[jt]s|ps1|psm1)$/.test(name) && !name.endsWith('.test.mjs') && name !== 'cdp.d.mts' && !name.includes('node_modules'));
   assert.ok(files.includes('cdp.mjs') && files.includes('drift-probe-capture.mjs'));
   const calls = [];
   for (const name of files) {
     const code = codeOf(`./${name}`);
-    const found = code.replace('async clickFirstProfile() {', '').match(/clickFirstProfile\s*\(/g) ?? [];
+    // The bare name: a call through brackets, an alias or `.call` counts too.
+    const found = code.replace('async clickFirstProfile() {', '').match(/clickFirstProfile/g) ?? [];
     for (let index = 0; index < found.length; index++) calls.push(name);
     assert.ok(!/cdp\.mjs\?/.test(code), `${name} imports a second instance of cdp.mjs`);
   }

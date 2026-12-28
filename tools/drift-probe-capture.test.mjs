@@ -88,10 +88,10 @@ function healthyHtml(url) {
 // `state` is what a test changes: `htmlFor(url, read)` is the outer HTML (`read` counts the reads since the start), `frameUrl(url)` the address of the main frame
 // after a navigation, `sendLoad` whether `Page.loadEventFired` follows, `fail` the methods that get an error. For the click on the profile gate: `failIf(command)`
 // gives an error answer, `gateAddress` is the `documentURL` of the tree of `depth: -1`, `hit` the node at the point, `clicks` counts the released mouse and
-// `onInput(command, send)` runs after the answer to a mouse command and `beforeInput(command, send)` before it. `documentAddress` is the `documentURL` of the reads of the page (default: the address of the frame).
+// `onInput(command, send)` runs after the answer to a mouse command and `beforeInput(command, send)` before it; `beforeQuads(command, send)` runs before the answer to `DOM.getContentQuads`. `documentAddress` is the `documentURL` of the reads of the page (default: the address of the frame).
 async function startServer() {
   const state = { htmlFor: (url) => healthyHtml(url), frameUrl: (url) => url, sendLoad: true, loadDelayMs: 0, loadSent: false, fail: new Set(), current: null, reads: 0, served: [] };
-  Object.assign(state, { failIf: () => false, gateAddress: null, hit: TILE_IDS[0], quads: tileQuads, clicks: 0, onInput: null, beforeInput: null, documentAddress: null, loadedAt: null, gateReadAt: null });
+  Object.assign(state, { failIf: () => false, gateAddress: null, hit: TILE_IDS[0], quads: tileQuads, clicks: 0, onInput: null, beforeInput: null, beforeQuads: null, documentAddress: null, loadedAt: null, gateReadAt: null });
   const received = [];
   const sockets = new Set();
   let url = '';
@@ -139,6 +139,7 @@ async function startServer() {
         } else if (command.method === 'DOM.getDocument') {
           send({ id: command.id, result: { root: { nodeId: 1, nodeName: '#document', documentURL: state.documentAddress?.() ?? state.frameUrl(state.current), children: [{ nodeId: 2, nodeName: 'HTML' }] } } });
         } else if (command.method === 'DOM.getContentQuads') {
+          state.beforeQuads?.(command, send);
           send({ id: command.id, result: { quads: state.quads(command.params.backendNodeId) } });
         } else if (command.method === 'DOM.getNodeForLocation') {
           send({ id: command.id, result: { backendNodeId: state.hit } });
@@ -167,6 +168,9 @@ async function startServer() {
     received,
     methods: () => received.map((command) => command.method),
     navigations: () => received.filter((command) => command.method === 'Page.navigate').map((command) => new URL(command.params.url)),
+    dropSockets() {
+      for (const socket of sockets) socket.destroy();
+    },
     async close() {
       for (const socket of sockets) socket.destroy();
       server.closeAllConnections();
@@ -1200,6 +1204,34 @@ test('gate REQ-01: the click waits for the time of the gate since the load event
   });
 });
 
+test('gate REQ-01 (AD-23, "ustalona strona"): a gate that never gives two equal reads gets no click and is no-target', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = (_url, read) => `${GATE_HTML}<!-- read ${read} -->`;
+    const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 200 } });
+    assertGateError(done, 'no-target', 0);
+    assert.match(done.result.detail, /the gate did not settle/);
+    assert.equal(done.result.gate.seen, true);
+    assert.equal(done.result.screens[0].settled, false);
+    assert.equal(server.state.gateReadAt, null, 'the method is not called');
+    assert.deepEqual(inputsOf(server), []);
+    assert.deepEqual(rawOf(done.result), ['profiles.html']);
+  });
+});
+
+test('gate REQ-08: a connection that closes after the click ends the wait at once and is other-page, never still-gate of an older read', async () => {
+  await withRun(async ({ server, go }) => {
+    server.state.htmlFor = gateThen(server, () => GATE_HTML);
+    server.state.onInput = (command) => {
+      if (command.params.type === 'mouseReleased') setTimeout(() => server.dropSockets(), 100);
+    };
+    const started = Date.now();
+    const done = await goGate(go, { limits: { ...GATE_LIMITS, screen: 60_000 } });
+    assertGateError(done, 'other-page', 1);
+    assert.equal(done.result.detail, 'other-page; clicks 1; the connection to Edge closed after the click');
+    assert.ok(Date.now() - started < 30_000, 'the run does not wait for the time of the screen');
+  });
+});
+
 test('gate REQ-03, REQ-09: with no gate on browse there is no input, also with a gate on /ProfilesGate', async () => {
   await withRun(async ({ server, go }) => {
     const { code, result } = await goGate(go);
@@ -1433,6 +1465,19 @@ test('gate REQ-17: an address outside the list before the click or on a later st
     assert.equal(server.state.gateReadAt, null, 'the method is not called');
     assert.deepEqual(inputsOf(server), []);
   });
+  // While the method reads the gate, before any mouse frame: the same rule, with no click.
+  for (const [url, shown] of [['https://www.netflix.com/', '/'], ['https://www.netflix.com/account/abc123', '/account/<id>']]) {
+    await withRun(async ({ server, go }) => {
+      server.state.htmlFor = gateThen(server);
+      server.state.beforeQuads = (_command, send) => send({ method: 'Page.frameNavigated', params: { frame: { id: 'F1', url } } });
+      const { code, result } = await goGate(go);
+      assert.equal(code, 1);
+      assert.equal(result.reason, 'left-allowed-paths', JSON.stringify(result));
+      assert.equal(result.detail, `the page left its allowed paths: ${shown}`);
+      assert.deepEqual(result.gate, { seen: true, clicks: 0, word: null });
+      assert.deepEqual(inputsOf(server), []);
+    });
+  }
   // After the browse screen: the rule of today.
   await withRun(async ({ server, go }) => {
     server.state.htmlFor = gateThen(server);

@@ -22,7 +22,7 @@
 // written as `stop-<file>`, and a page that is not the expected screen as `unexpected-<file>`, never under the name of the screen: the assessment reads only the names of
 // `screens.json`. The two kinds of file are the evidence for DW-529 and DW-530.
 // The profile gate (AD-23 "Brama profili", AD-19; backlog-65). When the page of the step `browse` is the gate, its HTML is the dump of the step `profiles`
-// (`profiles.html`), the run waits `limits.gate` from the load event and calls `clickFirstProfile()` of the client once: the one click of the run, on the first
+// (`profiles.html`), and it has settled, the run waits `limits.gate` from the load event and calls `clickFirstProfile()` of the client once: the one click of the run, on the first
 // profile tile. Then it reads the page until it is `/browse` with `nav-home`, twice in a row, or the time of the screen ends. A run that met the gate does not open
 // `/ProfilesGate`. A gate that stays, comes back or cannot be clicked is `error` with the reason `profile-gate`; `detail` starts with `<word>; clicks <0|1>`
 // (`no-target`, `moved`, `click-failed`, `still-gate`, `other-page`, `gate-again`, `left-paths`). The HTML of the gate never gets the name of another screen.
@@ -367,6 +367,8 @@ async function passGate({ cdp, plan, step, state, limits, rawDir, loadedAt, gate
 
   // The click needs the time of the gate since its load event (AD-19). With no load event there is no such time, so no click.
   if (loadedAt === null) return { verdict: gateFailure(state, 'no-target', `the page had no load event; the gate is saved as ${file}`) };
+  // AD-23 allows the click only on a page that has settled: a gate that still changes at the end of its time gets none.
+  if (!gatePage.settled) return { verdict: gateFailure(state, 'no-target', `the gate did not settle; it is saved as ${file}`) };
   await sleep(loadedAt + limits.gate - Date.now());
   assertInside(cdp);
 
@@ -395,6 +397,8 @@ async function passGate({ cdp, plan, step, state, limits, rawDir, loadedAt, gate
       // Read again; a page that left the list ends here.
     }
     assertInside(cdp);
+    // A closed client gives no read any more: an older read of the gate would say `still-gate` of a browser that is gone.
+    if (cdp.closeCode !== null) return { verdict: gateFailure(state, 'other-page', 'the connection to Edge closed after the click') };
     if (next !== null) {
       next.classification = classifyPage({ url: next.url, html: next.html });
       next.markers = screenMarkers(next.html);
