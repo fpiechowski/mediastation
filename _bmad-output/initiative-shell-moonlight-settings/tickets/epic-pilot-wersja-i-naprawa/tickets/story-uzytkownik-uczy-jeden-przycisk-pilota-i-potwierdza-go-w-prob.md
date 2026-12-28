@@ -16,7 +16,7 @@ hitl: false
 risk: high
 tracker_id: "MED-218"
 remote: "nimbalyst://MED-218"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Użytkownik uczy jeden przycisk pilota i potwierdza go w próbie
