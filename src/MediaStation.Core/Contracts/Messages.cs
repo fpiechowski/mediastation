@@ -161,7 +161,10 @@ public sealed record UpdateStaged(string Version, string Path) : Event;
 /// The other windows of the app besides <see cref="Hwnd"/> (AD-31, the windows that a website tile opens), or <c>null</c> when there are none. Only BrowserHost
 /// sends it, for a website tile; Home minimizes all of them. <c>null</c> rather than an empty list, because the record compares the list by reference.
 /// </param>
-public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null, IReadOnlyList<long>? OtherHwnds = null) : Event;
+public sealed record AppWindowAttached(string AppId, long Hwnd, int RootPid, [property: JsonRequired] bool Adopted, bool? Elevated = null, IReadOnlyList<long>? OtherHwnds = null, AttachedGame? Game = null) : Event;
+
+/// <summary>The game of a client that the Moonlight host adopted for the game session (AD-30), from the games of <see cref="ProbeExisting"/>.</summary>
+public sealed record AttachedGame(string HostId, int GameId);
 
 /// <summary>
 /// Proces aplikacji zakończył się (AD-4): host raportuje fakt, który zamyka <c>Stopping</c> (AD-10) bez czekania

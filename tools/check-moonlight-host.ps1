@@ -28,7 +28,7 @@
           `failed>stopping>notRunning` within 10 s and no new warn.
       M3  (ticket 10.4; runs whenever the check runs, needs no reachable stream host: the tile points at the missing host; the check still needs an installed client and a moonlight entry or -MoonlightHost, else exit 2 before M1) `settings.json` with `moonlightExe` = `<evidence>\no-such-client\Moonlight.exe`,
           the tile of M1: OK, and within 5 s `starting>failed` with `cause: CommandFailed`, one info `moonlightStartFailed {reason:
-          clientNotFound, path}`, `moonlightHostEnabled.clientExe` null, no `appLaunch`, no Moonlight process, and two warns
+          clientNotFound, programSource: given}`, `moonlightHostEnabled.programSource` null, the path in neither of them, no `appLaunch`, no Moonlight process, and two warns
           `commandFailed {errorCode: clientNotFound}` and `appStateChanged {to: failed}` (ticket 11.4, as in M2). Screenshot `m3-failed.png`. Zamknij as in M2.
       M1 (ticket 10.6): the close is `quit`. In the log of the stop: one `moonlightQuit {args: quit <host>}` and one `processExited {cause: stop}` less than 30 s later,
           `appStopped {stage: quit}`, `audioRuleApplied {rootPid, muted: false}` before `processExited`, `stopping>notRunning` with the cause `ProcessExited`; the shell is the
@@ -266,16 +266,20 @@ function Get-CloseFromFailedProblems {
     return $problems
 }
 
-# Ticket 10.4, M3: the client file is missing, so nothing was started and the host named the path it looked for.
+# Ticket 10.4, M3: the client file is missing, so nothing was started. The host names only where the path comes from, never the path (DW-660).
 function Get-NoClientProblems {
-    param([object[]]$Entries, [string]$ExpectedPath)
+    param([object[]]$Entries, [string]$MissingPath)
     $problems = @()
     $enabled = @($Entries | Where-Object { $_.msg -eq 'moonlightHostEnabled' })
     $failed = @($Entries | Where-Object { $_.msg -eq 'moonlightStartFailed' })
     $launch = @($Entries | Where-Object { $_.msg -eq 'appLaunch' })
     if ($enabled.Count -ne 1) { $problems += "moonlightHostEnabled x$($enabled.Count), expected 1" }
-    elseif ($null -ne $enabled[0].data.clientExe) { $problems += "moonlightHostEnabled clientExe is '$($enabled[0].data.clientExe)', expected null" }
-    if ($failed.Count -eq 1 -and [string]$failed[0].data.path -ne $ExpectedPath) { $problems += "moonlightStartFailed path is '$($failed[0].data.path)', expected '$ExpectedPath'" }
+    elseif ($enabled[0].data.PSObject.Properties.Name -notcontains 'programSource') { $problems += 'moonlightHostEnabled has no programSource' }
+    elseif ($null -ne $enabled[0].data.programSource) { $problems += "moonlightHostEnabled programSource is '$($enabled[0].data.programSource)', expected null" }
+    if ($failed.Count -eq 1 -and [string]$failed[0].data.programSource -ne 'given') { $problems += "moonlightStartFailed programSource is '$($failed[0].data.programSource)', expected 'given'" }
+    # The values of the two entries, so that the check does not depend on the JSON escapes.
+    $values = @(@($enabled) + @($failed) | ForEach-Object { $_.data.PSObject.Properties.Value })
+    if (@($values | Where-Object { ([string]$_).IndexOf($MissingPath, [StringComparison]::OrdinalIgnoreCase) -ge 0 }).Count -gt 0) { $problems += 'the path of the client is in the log' }
     if ($launch.Count -ne 0) { $problems += "appLaunch x$($launch.Count), expected 0" }
     return $problems
 }
@@ -688,12 +692,15 @@ if ($SelfTest) {
     Expect 'close from failed: a warn after Zamknij' (@(Get-CloseFromFailedProblems -Entries @($stopping, (T 'appStateChanged' 'stopping' 'notRunning' 102 'ProcessExited'), (E 'boom' @{} 'warn')) -AppId 'x')) 'warn/error after Zamknij: boom'
     Expect 'close from failed: no notRunning' (@(Get-CloseFromFailedProblems -Entries @($stopping) -AppId 'x')) 'failed>stopping and then stopping>notRunning'
     Expect 'close from failed: not from failed' (@(Get-CloseFromFailedProblems -Entries @((T 'appStateChanged' 'foreground' 'stopping' 100), (T 'appStateChanged' 'stopping' 'notRunning' 102)) -AppId 'x')) 'failed>stopping'
-    $enabledNull = E 'moonlightHostEnabled' @{ apps = 1; clientExe = $null }
-    Expect 'no client: nothing started' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe'))
-    Expect 'no client: client resolved' (@(Get-NoClientProblems -Entries @((E 'moonlightHostEnabled' @{ clientExe = 'C:\real\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'clientExe is'
-    Expect 'no client: other path' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\other\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'path is'
-    Expect 'no client: no moonlightHostEnabled' (@(Get-NoClientProblems -Entries @((E 'moonlightStartFailed' @{ reason = 'clientNotFound'; path = 'C:\none\Moonlight.exe' })) -ExpectedPath 'C:\none\Moonlight.exe')) 'moonlightHostEnabled x0'
-    Expect 'no client: a launch' (@(Get-NoClientProblems -Entries @($enabledNull, $launch) -ExpectedPath 'C:\none\Moonlight.exe')) 'appLaunch x1'
+    $enabledNull = E 'moonlightHostEnabled' @{ apps = 1; programSource = $null }
+    $noClient = E 'moonlightStartFailed' @{ reason = 'clientNotFound'; programSource = 'given' }
+    Expect 'no client: nothing started' (@(Get-NoClientProblems -Entries @($enabledNull, $noClient) -MissingPath 'C:\none\Moonlight.exe'))
+    Expect 'no client: client resolved' (@(Get-NoClientProblems -Entries @((E 'moonlightHostEnabled' @{ programSource = 'settings' })) -MissingPath 'C:\none\Moonlight.exe')) 'programSource is'
+    Expect 'no client: no programSource' (@(Get-NoClientProblems -Entries @((E 'moonlightHostEnabled' @{ apps = 1 })) -MissingPath 'C:\none\Moonlight.exe')) 'has no programSource'
+    Expect 'no client: other source' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; programSource = 'default' })) -MissingPath 'C:\none\Moonlight.exe')) 'programSource is'
+    Expect 'no client: the path in the log' (@(Get-NoClientProblems -Entries @($enabledNull, (E 'moonlightStartFailed' @{ reason = 'clientNotFound'; programSource = 'given'; path = 'C:\none\Moonlight.exe' })) -MissingPath 'C:\none\Moonlight.exe')) 'is in the log'
+    Expect 'no client: no moonlightHostEnabled' (@(Get-NoClientProblems -Entries @($noClient) -MissingPath 'C:\none\Moonlight.exe')) 'moonlightHostEnabled x0'
+    Expect 'no client: a launch' (@(Get-NoClientProblems -Entries @($enabledNull, $launch) -MissingPath 'C:\none\Moonlight.exe')) 'appLaunch x1'
     # Ticket 10.6: the stop of a live session through `quit`.
     function S { param([string]$Msg, [double]$At, $Data = @{}, [string]$Level = 'info') $e = E $Msg $Data $Level; $e | Add-Member -NotePropertyName ts -NotePropertyValue ([DateTimeOffset]::Parse('2026-11-24T12:00:00Z').AddSeconds($At).ToString('o')) -PassThru }
     function QuitRun {
@@ -1717,7 +1724,7 @@ try {
     Add-Problems (Get-FailureProblems -Entries $entries -AppId $AppId -Reasons @('clientNotFound'))
     Add-Problems (Get-FailTimingProblems -Entries $entries -AppId $AppId -LimitSeconds 5)
     Add-Problems (Get-FailedStartWarnProblems -Entries $entries -ErrorCode 'clientNotFound')
-    Add-Problems (Get-NoClientProblems -Entries @(Get-RunEntries -ProcessId $app.Id) -ExpectedPath $missingClient)
+    Add-Problems (Get-NoClientProblems -Entries @(Get-RunEntries -ProcessId $app.Id) -MissingPath $missingClient)
     if (-not $gone) { Problem 'M3: a Moonlight process runs although the client does not exist' }
     [void](Save-Evidence -Stage 'm3-failed' -Extra @{ moonlightExe = $missingClient; moonlightGone = $gone })
     Note '=== M3. Zamknij from Failed ==='

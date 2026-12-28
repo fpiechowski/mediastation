@@ -89,7 +89,7 @@ public class MoonlightHostTests
         Assert.Equal(MoonlightHost.Src, launch.Src);
         Assert.Equal(AppId, launch.Data!["appId"]);
         Assert.Equal(process.Id, launch.Data["pid"]);
-        Assert.Equal(@"C:\Program Files\Moonlight Game Streaming", launch.Data["workingDirectory"]);
+        Assert.DoesNotContain("workingDirectory", launch.Data.Keys);
         Assert.Equal(info.ArgumentList.ToArray(), Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["args"]));
         Assert.Contains("--display-mode borderless --mute-on-focus-loss", (string)launch.Data["commandLine"]!, StringComparison.Ordinal);
     }
@@ -339,7 +339,7 @@ public class MoonlightHostTests
         await StartAppMode(rig);
 
         var launch = Assert.Single(rig.Log.Entries, e => e.Msg == "appLaunch");
-        Assert.Equal($"\"{DefaultExe}\"", launch.Data!["commandLine"]);
+        Assert.Equal("Moonlight.exe", launch.Data!["commandLine"]);
         Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["args"]));
         Assert.Equal(["MEDIASTATION_DEV_HARNESS"], Assert.IsAssignableFrom<IReadOnlyList<string>>(launch.Data["removedEnvironment"]));
         Assert.Equal(QtClass, Assert.Single(rig.Log.Entries, e => e.Msg == "appWindowAttached").Data!["class"]);
@@ -906,7 +906,7 @@ public class MoonlightHostTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task A_missing_client_file_fails_the_start_with_its_path_and_starts_nothing(bool configured)
+    public async Task A_missing_client_file_fails_the_start_with_the_source_of_its_path_and_starts_nothing(bool configured)
     {
         var rig = new Rig { ExistingFiles = [], ConfiguredExe = configured ? @"D:\M\Moonlight.exe" : null };
 
@@ -917,7 +917,8 @@ public class MoonlightHostTests
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal(LogLevel.Info, failed.Level);
         Assert.Equal("clientNotFound", failed.Data!["reason"]);
-        Assert.Equal(configured ? @"D:\M\Moonlight.exe" : DefaultExe, failed.Data["path"]);
+        Assert.Equal(configured ? "given" : "default", failed.Data["programSource"]);
+        Assert.DoesNotContain("path", failed.Data.Keys);
         Assert.Empty(rig.Starts);
     }
 
@@ -926,7 +927,7 @@ public class MoonlightHostTests
     /// function the composition root uses, with the real <see cref="File.Exists"/>; the real host gets the same file and fails the start with it.
     /// </summary>
     [Fact]
-    public async Task A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path()
+    public async Task A_missing_client_file_logs_moonlightHostEnabled_with_programSource_null_and_fails_the_start_with_no_path()
     {
         AssertCompositionRootLogsHostEnabledFromTheConfiguredExe();
 
@@ -939,14 +940,20 @@ public class MoonlightHostTests
             Directory.CreateDirectory(Path.GetDirectoryName(present)!);
             File.WriteAllBytes(present, []);
 
-            var fields = MoonlightCli.HostEnabledFields(1, missing, programFiles, File.Exists);
+            var fields = MoonlightCli.HostEnabledFields(1, null, missing, programFiles, File.Exists);
 
-            Assert.Equal(["apps", "clientExe"], fields.Keys);
+            Assert.Equal(["apps", "programSource"], fields.Keys);
             Assert.Equal(1, fields["apps"]);
-            Assert.Null(fields["clientExe"]);
+            Assert.Null(fields["programSource"]);
             var line = JsonLinesLog.Format(Time0, LogLevel.Info, "app", "moonlightHostEnabled", fields, null);
-            Assert.Contains("\"clientExe\":null", line, StringComparison.Ordinal);
-            Assert.Equal(present, MoonlightCli.HostEnabledFields(1, present, programFiles, File.Exists)["clientExe"]);
+            Assert.Contains("\"programSource\":null", line, StringComparison.Ordinal);
+            Assert.Equal("settings", MoonlightCli.HostEnabledFields(1, null, present, programFiles, File.Exists)["programSource"]);
+            Assert.Equal("choice", MoonlightCli.HostEnabledFields(1, present, missing, programFiles, File.Exists)["programSource"]);
+            Assert.Null(MoonlightCli.HostEnabledFields(1, missing, present, programFiles, File.Exists)["programSource"]);
+            var installed = MoonlightCli.DefaultExecutable(programFiles);
+            Directory.CreateDirectory(Path.GetDirectoryName(installed)!);
+            File.WriteAllBytes(installed, []);
+            Assert.Equal("default", MoonlightCli.HostEnabledFields(1, null, null, programFiles, File.Exists)["programSource"]);
 
             var rig = new Rig(fileExists: File.Exists) { ConfiguredExe = missing };
             rig.Port.Start(new StartApp(1, AppId));
@@ -956,7 +963,8 @@ public class MoonlightHostTests
             var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
             Assert.Equal(LogLevel.Info, failed.Level);
             Assert.Equal("clientNotFound", failed.Data!["reason"]);
-            Assert.Equal(missing, failed.Data["path"]);
+            Assert.Equal("given", failed.Data["programSource"]);
+            Assert.DoesNotContain("no-such-client", JsonLinesLog.Format(Time0, LogLevel.Info, "host", failed.Msg, failed.Data, null), StringComparison.Ordinal);
             Assert.Empty(rig.Starts);
         }
         finally
@@ -992,7 +1000,7 @@ public class MoonlightHostTests
         var end = code.IndexOf("private static", start, StringComparison.Ordinal);
         var body = end > start ? code[start..end] : code[start..];
 
-        const string Call = "log.Info(Src, \"moonlightHostEnabled\", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Settings.MoonlightExe, programFiles, File.Exists));";
+        const string Call = "log.Info(Src, \"moonlightHostEnabled\", MoonlightCli.HostEnabledFields(config.Apps.Apps.OfType<MoonlightApp>().Count(), config.Preferences.MoonlightProgram, config.Settings.MoonlightExe, programFiles, File.Exists));";
         Assert.True(CountOf(body, Call) == 1, $"{path}: {Method} must log moonlightHostEnabled exactly once as: {Call}");
         const string ProgramFiles = "var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);";
         Assert.True(body.Contains(ProgramFiles, StringComparison.Ordinal), $"{path}: {Method} must have: {ProgramFiles}");
@@ -1062,7 +1070,7 @@ public class MoonlightHostTests
         Assert.Equal(new CommandFailed(1, ErrorCode.Unexpected), rig.Posted[0]);
         var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
         Assert.Equal("processStartFailed", failed.Data!["reason"]);
-        Assert.Equal("start failed", failed.Data["error"]);
+        Assert.Equal(nameof(InvalidOperationException), failed.Data["error"]);
     }
 
     [Fact]
@@ -2345,7 +2353,7 @@ public class MoonlightHostTests
     }
 
     [Fact]
-    public async Task Start_after_an_adopting_probe_reports_the_same_window_without_a_second_search()
+    public async Task Start_after_an_adopting_probe_reports_the_same_window_and_starts_nothing()
     {
         var rig = new Rig();
         rig.Client(LivePid);
@@ -2356,7 +2364,8 @@ public class MoonlightHostTests
         await rig.Settled(3);
 
         Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), new CommandCompleted(2)], rig.Posted.Skip(1));
-        Assert.Equal(1, rig.ProcessListings);
+        // The probe and the start read the processes once each; the start reads them for a client of no entry (AD-30).
+        Assert.Equal(2, rig.ProcessListings);
         Assert.Empty(rig.Starts);
     }
 
@@ -2377,7 +2386,7 @@ public class MoonlightHostTests
         Assert.Equal([new AppWindowAttached(AppId, started.Id + 1, started.Id, Adopted: false), new CommandCompleted(2)], rig.Posted.Skip(1));
         Assert.Single(rig.Starts);
         Assert.True(client.HasExited);
-        Assert.Equal(1, rig.ProcessListings);
+        Assert.Equal(2, rig.ProcessListings);
         Assert.DoesNotContain(rig.Posted, m => m is ProcessExited);
     }
 
@@ -2786,6 +2795,181 @@ public class MoonlightHostTests
         Assert.Equal("stoppedDuringStart", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed").Data!["reason"]);
         Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "appWindowAttached");
         Assert.True(process.HasExited);
+    }
+
+    // --- One Moonlight client at a time (ticket 3.12, AD-30) ---
+
+    private const string ComputerId = "host-00000000-0000-4000-8000-000000000001";
+    private const string ComputerUuid = "00000000-0000-4000-8000-000000000001";
+
+    private static readonly ProbeGame[] Games =
+    [
+        new ProbeGame(ComputerId, 1, ComputerUuid, "TEST-GAME-1"),
+        new ProbeGame(ComputerId, 2, ComputerUuid, "TEST-GAME-2"),
+    ];
+
+    private static string StreamLine(string host, string game) => $"\"{DefaultExe}\" stream {host} {game} --display-mode borderless";
+
+    [Fact]
+    public async Task A_start_closes_a_client_with_no_stream_window_before_it_starts_the_stream()
+    {
+        var rig = new Rig();
+        var old = rig.Client(LivePid, window: false);
+        rig.Windows.Add(new WindowInfo(LivePid + 1, LivePid, QtClass, Visible: true, HasOwner: false));
+
+        await rig.StartAttached(1);
+
+        Assert.True(old.HasExited);
+        Assert.Single(rig.Starts);
+        Assert.Empty(rig.QuitStarts);
+        var closed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightForeignClientClosed");
+        Assert.Equal(AppId, closed.Data!["appId"]);
+        Assert.Equal(LivePid, closed.Data["pid"]);
+        Assert.Equal("noStreamWindow", closed.Data["reason"]);
+        Assert.Equal(true, closed.Data["graceful"]);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(" stream beta Desktop")]
+    public async Task A_start_closes_a_client_of_a_line_that_no_entry_has(string arguments)
+    {
+        var rig = new Rig();
+        var old = rig.Client(LivePid, commandLine: $"\"{DefaultExe}\"{arguments}");
+
+        await rig.StartAttached(1);
+
+        Assert.True(old.HasExited);
+        Assert.Equal([LivePid + 1L], rig.PostedCloses);
+        Assert.Empty(rig.QuitStarts);
+        Assert.Equal("unknownLine", Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightForeignClientClosed").Data!["reason"]);
+    }
+
+    [Fact]
+    public async Task A_start_takes_over_one_of_two_clients_of_the_entry_and_closes_the_other()
+    {
+        var rig = new Rig();
+        var taken = rig.Client(LivePid);
+        var other = rig.Client(LivePid + 100);
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.Settled(2);
+
+        Assert.Equal([new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true), new CommandCompleted(1)], rig.Posted);
+        Assert.False(taken.HasExited);
+        Assert.True(other.HasExited);
+        Assert.Empty(rig.Starts);
+        Assert.Empty(rig.QuitStarts);
+    }
+
+    [Fact]
+    public async Task A_client_of_no_entry_that_does_not_end_fails_the_start_and_starts_nothing()
+    {
+        var rig = new Rig { IgnoreClose = true };
+        var old = rig.Client(LivePid, commandLine: $"\"{DefaultExe}\"");
+        old.IgnoreKill = true;
+
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.OfType<CommandFailed>().Any());
+
+        Assert.Empty(rig.Starts);
+        var failed = Assert.Single(rig.Log.Entries, e => e.Msg == "moonlightStartFailed");
+        Assert.Equal("previousStillRuns", failed.Data!["reason"]);
+        Assert.Equal(LivePid, failed.Data["pid"]);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightForeignClientClosed");
+    }
+
+    [Fact]
+    public async Task A_start_leaves_the_helpers_an_unreadable_line_and_another_program_file()
+    {
+        var rig = new Rig();
+        FakeProcess[] left =
+        [
+            rig.Client(LivePid, commandLine: $"\"{DefaultExe}\" quit alder", window: false),
+            rig.Client(LivePid + 10, commandLine: $"\"{DefaultExe}\" list alder --csv", window: false),
+            rig.Client(LivePid + 20, commandLine: $"\"{DefaultExe}\" pair alder", window: false),
+            rig.Client(LivePid + 30, commandLine: "", window: false),
+            rig.Client(LivePid + 40, exe: @"C:\Test\Moonlight.exe"),
+        ];
+
+        await rig.StartAttached(1);
+
+        Assert.All(left, process => Assert.False(process.HasExited));
+        Assert.Empty(rig.PostedCloses);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightForeignClientClosed");
+    }
+
+    [Fact]
+    public async Task A_probe_of_the_session_adopts_the_client_of_a_known_game_with_its_computer_and_game()
+    {
+        var rig = new Rig(entry: PcSession);
+        rig.Client(LivePid, commandLine: StreamLine(ComputerUuid, "TEST-GAME-2"));
+
+        rig.Port.Probe(ProbeCommand() with { Games = Games });
+        await rig.Settled(1);
+
+        Assert.Equal(new AppWindowAttached(AppId, LivePid + 1, LivePid, Adopted: true, Game: new AttachedGame(ComputerId, 2)), rig.Posted[0]);
+        Assert.Empty(rig.Starts);
+    }
+
+    [Theory]
+    [InlineData("TEST-GAME-9", false)]
+    [InlineData("TEST-GAME-1", true)]
+    public async Task A_probe_of_the_session_leaves_an_unknown_game_and_the_line_of_a_stream_entry(string game, bool entryHasIt)
+    {
+        var rig = new Rig(entry: PcSession);
+        if (entryHasIt)
+        {
+            rig.Port.SetRegistry(new SetAppRegistry(1)
+            {
+                Entries = [PcSession, new MoonlightApp("old-stream", AppCategory.Game, "Old", "old.png", ComputerUuid, "TEST-GAME-1")],
+            });
+        }
+
+        var client = rig.Client(LivePid, commandLine: StreamLine(ComputerUuid, game));
+
+        rig.Port.Probe(ProbeCommand() with { Games = Games });
+        await TestWait.UntilAsync(() => rig.ProcessListings >= 1, () => "The host did not list the processes.", ct: Ct);
+        await Task.Delay(150, Ct);
+
+        Assert.Empty(rig.Posted);
+        Assert.False(client.HasExited);
+    }
+
+    [Theory]
+    [InlineData(ComputerUuid, "TEST-GAME-2", false)]
+    [InlineData(ComputerUuid, "TEST-GAME-1", true)]
+    [InlineData("00000000-0000-4000-8000-000000000002", "TEST-GAME-2", true)]
+    public async Task A_session_start_takes_over_the_adopted_client_of_its_own_game_only(string computer, string target, bool secondClient)
+    {
+        var rig = new Rig(entry: PcSession);
+        var old = rig.Client(LivePid, commandLine: StreamLine(ComputerUuid, "TEST-GAME-2"));
+        rig.Port.Probe(ProbeCommand() with { Games = Games });
+        await rig.Settled(1);
+        rig.Port.SetRegistry(new SetAppRegistry(1) { Entries = [PcSession with { Host = computer, App = target }] });
+
+        var started = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(started.Id + 1, started.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(2, AppId));
+        await rig.AdvanceUntil(() => rig.Posted.Contains(new CommandCompleted(2)));
+
+        Assert.Equal(secondClient, rig.Starts.Count == 1);
+        Assert.Equal(secondClient, old.HasExited);
+        Assert.Empty(rig.QuitStarts);
+    }
+
+    [Fact]
+    public async Task A_disconnect_of_a_stream_entry_closes_the_stream_window_without_quit()
+    {
+        var rig = new Rig();
+        var process = await rig.StartAttached(1);
+
+        rig.Port.Stop(new StopApp(2, AppId, Disconnect: true));
+        await rig.WaitCompleted(2);
+
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        Assert.Empty(rig.QuitStarts);
+        Assert.DoesNotContain(rig.Log.Entries, e => e.Msg == "moonlightQuit");
     }
 
     /// <summary>Port with a fake world: every start gives a new process and, for <see cref="StartAttached"/>, an SDL window of the root.</summary>

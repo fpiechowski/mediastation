@@ -3444,7 +3444,8 @@ source_spec: epic-moonlight-native, ticket 10.7 (AD-10, AD-17)
 severity: low
 reason: Granica adopcji zapisana jawnie. Host adoptuje tylko proces, którego obraz to rozwiązany klient, którego linia poleceń ma `stream`, host i app wpisu jako trzy kolejne tokeny po tokenie 0 i który ma widoczne okno `SDL_app` bez właściciela w swoim drzewie. Nie jest więc adoptowany (a) strumień uruchomiony z GUI Moonlighta (brak linii `stream <host> <app>` wpisu), (b) klient po końcu sesji po stronie hosta, który żyje bez okna strumienia (log `moonlightAdoptionSkipped {reason: noStreamWindow}`), (c) klient innego pliku niż `moonlightExe` z `settings.json` albo domyślna instalacja, (d) klient, którego ścieżki obrazu albo linii poleceń WMI nie zwraca (proces z podwyższonymi uprawnieniami albo z innej sesji; `ProcessCommandLines.All` pomija takie wiersze bez wpisu w logu). Wyszukanie adopcji to jedno zapytanie WMI o wszystkie procesy (zwykle 1-2 s, bez limitu czasu) i idzie także przed każdym `Start` bez sesji, więc OK na kafelku Moonlighta czeka na nie, a wisząca WMI zużyłaby budżet `Starting`. W tych przypadkach kafelek jest `NotRunning`, a OK uruchamia nowy `stream`, więc stary proces (jeśli żyje) zostaje obok bez właściciela, dopóki nie zakończy się sam albo użytkownik go nie zamknie. Zachowanie jest świadome (adopcja cudzego klienta mogłaby przejąć sesję, której nie uruchomiliśmy), a nie błąd. Propozycja, gdy będzie potrzebna: przy `Start` zamykać proces bez okna strumienia (`quit <host>`, potem drzewo), a strumień z GUI adoptować po hoście i app z okna klienta, nie z linii poleceń.
 owner: epic-hosty-moonlight
-status: open (2026-11-24 (auto), Sofia: zostaje otwarte bez wpisu; granica świadoma, wraca przy odbiorze, gdy pokaże klienta z GUI)
+status: done 2026-12-28
+resolution: ticket 3.12: przed startem MoonlightHost zamyka bez `quit` klienta bez okna strumienia i klienta z linią, której nie zna (log `moonlightForeignClientClosed` z `reason` `noStreamWindow` albo `unknownLine`); klient sesji z linią `stream <uuid> <gra>` jest adoptowany przez katalog. Przypadki (c) i (d) zostają granicą: inny plik nie jest klientem, a linii procesu bez praw MediaStation nie czyta. Testy `MoonlightHostTests` i `OrchestratorMoonlightClientTests` (ALDER, 2026-12-28 (auto)).
 Update 2026-11-29 (auto), Sofia, zamknięcie epic-moonlight-native, ran on UM760 (MEDIASTATION, F7BSI, EliteMini Series): otwarte po zamknięciu epiki; właściciel `initiative-shell-moonlight-settings` (był: epic-moonlight-native); hosty Moonlight i aplikacji natywnych (`Hosts/Moonlight`, `Hosts/Native`, AudioRouter ich sesji): przy pracy nad hostami w inicjatywie hostów Moonlight i ustawień.
 Update 2026-12-24 (auto), Sofia, podział initiative-shell-moonlight-settings, ran on ALDER: właściciel `epic-hosty-moonlight` (był: initiative-shell-moonlight-settings); praca nad sesją i hostem Moonlight (AD-29, AD-30).
 
@@ -7058,7 +7059,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: medium
 reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
 owner: 3.12
-status: open
+status: done 2026-12-28
+resolution: ticket 3.12: `appLaunch.commandLine` ma samą nazwę pliku z argumentami, `moonlightStartFailed` ma `programSource` zamiast ścieżki i typ wyjątku zamiast tekstu, `moonlightHostEnabled` ma `programSource` zamiast `clientExe`; testy `MoonlightHostTests`, `MoonlightCliTests` i `MoonlightPrivacyTests`. Host `native` nie jest objęty tą regułą w 3.12: DW-NEW-3.12-1 (ALDER, 2026-12-28 (auto)).
 
 ### DW-661: otwarty ekran komputera nie mówi, że Moonlight zniknął
 origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7134,5 +7136,21 @@ source_spec: `DW-466`
 severity: low
 evidence: w bramce `Timed out waiting for the second window fact` po 30,07 s; reszta bramki zielona (`DOTNET passed=8934 failed=1`). Sama klasa testów na tym samym kodzie (HEAD 8eb04151): 5 razy z rzędu 3/3, każdy przebieg około 1,4 s, exit 0. Bramkę puszczono drugi raz.
 reason: DW-466 jest zamknięty (strażnik 30 s), a test nadal potrafi przekroczyć limit pod obciążeniem. Ticket 3.6 zmienia `MoonlightHost` i `OrchestratorLoop`, więc rzadki wyścig z tych zmian nie jest wykluczony; przy następnej czerwieni tego testu najpierw sprawdzić wyścig.
+
+### DW-NEW-3.12-1: host `native` zapisuje w logu pełną ścieżkę programu
+origin: Dev 3.12 (bmad-build-auto), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Native` (`appLaunch.commandLine`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
+severity: low
+reason: DW-660 usunął pełną ścieżkę z logu hosta Moonlight. Host `native` dalej ją zapisuje, a ścieżka programu użytkownika może mieć nazwę konta Windows (także kafelek programu z `Moonlight.exe`). Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu wyjątku.
+owner: backlog
+status: open
+
+### DW-NEW-3.12-2: log dawnego wpisu Moonlight zapisuje `host` z apps.json
+origin: handoff Ticket Leada 3.12, decyzja Epic Leada 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight` (log startu dawnego wpisu)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
+severity: low
+reason: E03-REQ-05 mówi, że log nie zapisuje nazw komputerów ani adresów, a `host` z apps.json to nazwa albo adres komputera. Naprawa: nie zapisywać tego pola w logu.
 owner: backlog
 status: open

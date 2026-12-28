@@ -85,13 +85,15 @@ public sealed partial class Orchestrator
             return Ignored(intent, app.AppId, $"stan {app.State} nie pozwala na uruchomienie");
         }
 
-        var cmdId = NextCmdId();
-        app.ForegroundTransition = NextTransitionId();
-        app.State = AppLifecycleState.Starting;
-        StartElevatedRun(app);
-        ForgetTextFocusOfSession(app.AppId);
-        _pendingStarts.Add(cmdId, app.AppId);
-        return new OrchestratorResult([new StartApp(cmdId, app.AppId), ScheduleStartTimeout(app.AppId)], Snapshot());
+        // The client of another entry ends first (AD-30): the tile stays NotRunning, and SettleClientStart closes and starts.
+        if (StartsClient(app) && _apps.Exists(HasLiveClient))
+        {
+            _clientStart = new ClientStart(app.AppId, NextTransitionId(), intent, IsHiddenOrHiding(app.AppId));
+            return OrchestratorResult.None;
+        }
+
+        var commands = StartEntry(app, NextTransitionId());
+        return new OrchestratorResult(commands, Snapshot());
     }
 
     /// <summary>Odrzucenie <see cref="LaunchApp"/>: bez komend i snapshotu, z <see cref="IgnoredIntent"/> do logu pętli.</summary>

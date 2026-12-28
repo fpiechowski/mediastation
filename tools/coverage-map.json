@@ -880,9 +880,9 @@
       "id": "check-moonlight-host#M3",
       "status": "covered",
       "tests": [
-        "dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_clientExe_null_and_fails_the_start_with_that_path"
+        "dotnet:MediaStation.Core.Tests.MoonlightHostTests.A_missing_client_file_logs_moonlightHostEnabled_with_programSource_null_and_fails_the_start_with_no_path"
       ],
-      "reason": "the test reads src/MediaStation.App/CompositionRoot.cs and requires that CreateMoonlightHost logs moonlightHostEnabled once, as MoonlightCli.HostEnabledFields(apps.Count, config.Settings.MoonlightExe, programFiles, File.Exists), with the same exe getter, programFiles and File.Exists that it gives MoonlightHost, and that the quoted name moonlightHostEnabled is in no other source file of the app; it then builds those fields with a real missing file (clientExe null, written as null in the JSON line; an existing file gives its path), and the real MoonlightHost with the same missing file fails the start with clientNotFound and that path and starts nothing; the composition root does not run in the test, and the real settings.json, the installed client and the failed tile on screen stay in the live check (AD-18)"
+      "reason": "the test reads src/MediaStation.App/CompositionRoot.cs and requires that CreateMoonlightHost logs moonlightHostEnabled once, as MoonlightCli.HostEnabledFields(apps.Count, config.Preferences.MoonlightProgram, config.Settings.MoonlightExe, programFiles, File.Exists), with the same programFiles and File.Exists that it gives MoonlightHost, and that the quoted name moonlightHostEnabled is in no other source file of the app; it then builds those fields with a real missing file (programSource null, written as null in the JSON line; an existing file gives choice, settings or default, never its path), and the real MoonlightHost with the same missing file fails the start with clientNotFound and programSource given, with no path, and starts nothing; the composition root does not run in the test, and the real settings.json, the installed client and the failed tile on screen stay in the live check (AD-18)"
     },
     {
       "id": "check-moonlight-host#M4",
