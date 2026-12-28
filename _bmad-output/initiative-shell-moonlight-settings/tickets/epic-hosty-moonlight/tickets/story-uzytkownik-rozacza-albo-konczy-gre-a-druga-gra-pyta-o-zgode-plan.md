@@ -3,7 +3,7 @@ title: 'Użytkownik rozłącza albo kończy grę, a druga gra pyta o zgodę'
 type: feature
 ticket: '7'
 created: '2026-12-28'
-status: in-review
+status: built
 baseline_revision: '29c8eaed5575d8a107175c986c25f76582e5dc86'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -189,32 +189,32 @@ note 12: proces „Moonlight.exe quit” z 3.7 nie jest klientem; szukanie obceg
 ### 2026-12-28 — Review pass
 - verdicts: 31 findings — high 0, medium 5, low 20, false 6, maybe-false 0
 - findings:
-  - `[medium]` `[patch]` „Zakończ i uruchom nową” może zakończyć grę, której użytkownik nie potwierdził (Blind Hunter 1) — `launchGame{replaceRunning}` nie niesie `gameId` gry z dialogu, a `OnStartAnswer` kończy to, co da świeży odczyt. Poprawka: Core pamięta grę z ostatniego `conflict` i dla innej gry odpowiada `conflict` zamiast `quit`.
+  - `[medium]` `[patch]` „Zakończ i uruchom nową” może zakończyć grę, której użytkownik nie potwierdził (Blind Hunter 1) — `launchGame{replaceRunning}` nie niesie `gameId` gry z dialogu, a `OnStartAnswer` kończy to, co da świeży odczyt. Poprawka: Core pamięta grę z ostatniego `conflict` i dla innej gry odpowiada `conflict` zamiast `quit`. Testy `Replace_after_the_running_game_changed_asks_again_and_ends_only_the_named_game` i `A_conflict_of_one_computer_does_not_hold_the_replace_on_another`.
   - `[low]` `[reject]` „Wróć do działającej gry” nic nie robi dla gry spoza listy komputera (Blind Hunter 2) — wymaga gry, której nie ma w liście; `GamesDue` czyta listę od nowa, a poprawka to nowa droga w Core.
-  - `[low]` `[patch]` Zadanie DW-307 jest odhaczone, a wpis się nie zmienił (Blind Hunter 3) — `deferred-work.md` ma dalej `status: open`.
-  - `[low]` `[patch]` Drugie „Rozłącz” nadpisuje `disconnecting` i gubi porażkę pierwszego (Blind Hunter 4) — druga prośba dostaje `busy`, a odpowiedź pierwszej nie pasuje już do `requestId`.
+  - `[low]` `[patch]` Zadanie DW-307 jest odhaczone, a wpis się nie zmienił (Blind Hunter 3) — `deferred-work.md` ma dalej `status: open`. Poprawka: DW-307 ma `status: done 2026-12-28` i `resolution`.
+  - `[low]` `[patch]` Drugie „Rozłącz” nadpisuje `disconnecting` i gubi porażkę pierwszego (Blind Hunter 4) — druga prośba dostaje `busy`, a odpowiedź pierwszej nie pasuje już do `requestId`. Poprawka: `focus.ts` zapamiętuje `disconnecting` tylko wtedy, gdy jest puste; nowy test w `computerNav.test.ts`.
   - `[low]` `[reject]` Odmowa „Zakończ grę” albo „Rozłącz” nie ma komunikatu (Blind Hunter 5) — `busy` i `unknownGame` są tu tylko przy wyścigu, pasek pokazuje aktualny stan, a UX nie ma tekstu dla tej odmowy.
   - `[low]` `[reject]` Linia „Nie udało się zakończyć gry” może być nieaktualna (Blind Hunter 6) — znika w tych samych krokach co linia z 3.6; inna reguła to nowa praca poza planem.
   - `[low]` `[reject]` Porażka zakończenia ginie, gdy użytkownik wyjdzie z ekranu komputera (Blind Hunter 7) — wymaga porażki i wyjścia w czasie „Zamykam…”; po powrocie pasek dalej pokazuje grę i „Zakończ grę”, a poprawka wymaga nowego pola kontraktu.
   - `[false]` `[reject]` Nic nie ogranicza czasu `_ending` (Blind Hunter 8) — `MoonlightHost.QuitGameAsync` wysyła dokładnie jedno `GameQuitEnded` w `finally` z terminem 30 s, `KillTree` połyka odmowy, a `MissingHostPort` wysyła `CommandFailed`.
   - `[low]` `[reject]` Okno `quit` może zabrać użytkownika z pulpitu (Blind Hunter 9) — okno pojawia się do 1,5 s po wyborze w MediaStation; poprawka wymaga nowego faktu o pierwszym planie w Core.
   - `[low]` `[reject]` Host zgłasza tylko jedno okno `quit` i nie zgłasza go drugi raz (Blind Hunter 10) — drugiego okna ani powrotu okna nikt nie widział; próba z prawdziwym oknem czeka na UM760.
-  - `[low]` `[patch]` Nowy test stoi między komentarzem `<summary>` a klasą `Fixture` (Blind Hunter 11) — `MoonlightQuitLoopTests.cs`.
+  - `[low]` `[patch]` Nowy test stoi między komentarzem `<summary>` a klasą `Fixture` (Blind Hunter 11) — `MoonlightQuitLoopTests.cs`. Poprawka: komentarz wrócił nad klasę `Fixture`.
   - `[false]` `[reject]` `endGame` w czasie „Rozłącz” albo ukrycia wysyła `quit` (Edge Case Hunter 1) — plan (lista odmów `endGame`) tego nie odrzuca, a ślad w kodzie nie ma złego wyniku: `CloseSession` wraca przy `Stopping`, `SettleDisconnect` daje swój wynik, `FinishEnding` swój.
   - `[false]` `[reject]` Back w czasie zamiany nie anuluje nowego startu (Edge Case Hunter 2) — tak mówi plan: „Back nie anuluje startu, jak w 3.6”; anuluje Home.
-  - `[medium]` `[patch]` Zmiana gry po otwarciu dialogu, potem „Zakończ i uruchom nową” (Edge Case Hunter 3) — ta sama przyczyna co Blind Hunter 1.
+  - `[medium]` `[patch]` Zmiana gry po otwarciu dialogu, potem „Zakończ i uruchom nową” (Edge Case Hunter 3) — ta sama przyczyna co Blind Hunter 1. Poprawka jak w Blind Hunter 1.
   - `[low]` `[reject]` Gra bez nazwy: „Wróć do działającej gry” daje `unknownGame` (Edge Case Hunter 4) — ta sama przyczyna co Blind Hunter 2.
-  - `[low]` `[patch]` DW-307 bez `resolution` (Edge Case Hunter 5) — ta sama przyczyna co Blind Hunter 3.
+  - `[low]` `[patch]` DW-307 bez `resolution` (Edge Case Hunter 5) — ta sama przyczyna co Blind Hunter 3. Poprawka jak w Blind Hunter 3.
   - `[low]` `[reject]` Wynik `endFailed` po wyjściu z ekranu (Edge Case Hunter 6) — ta sama przyczyna co Blind Hunter 7.
-  - `[low]` `[patch]` `MissingHostPort.QuitGame` nie ma testu (Verification Gap 1).
-  - `[medium]` `[patch]` Brak testu `busy` przy starcie bez odpowiedzi i przy ocenie końca sesji (Verification Gap 2) — ten warunek pilnuje, żeby `quit` nie szedł w trakcie startu.
-  - `[low]` `[patch]` Brak testu komputera, który znika z listy w czasie zakończenia (Verification Gap 3).
-  - `[medium]` `[patch]` Brak testu zakończenia na komputerze B przy żywej sesji na A (Verification Gap 4) — strażnik w `ClearEndedGame` pilnuje, żeby nie zamknąć obcego klienta.
-  - `[low]` `[patch]` Test końca klienta w czasie `quit` nie sprawdza `ForgetProcessTree` (Verification Gap 5).
-  - `[low]` `[patch]` Komentarz `Fixture` jest rozdzielony (Verification Gap 6) — ta sama przyczyna co Blind Hunter 11.
-  - `[low]` `[patch]` Próg 2 s w pętli sprawdza tylko dawną drogę `CloseApp`, nie `QuitGame` (Intent Alignment 1) — droga `QuitGame` nie ma w teście granicy czasu.
-  - `[low]` `[patch]` DW-307 nie ma wpisu o zamknięciu (Intent Alignment 2) — ta sama przyczyna co Blind Hunter 3.
-  - `[medium]` `[patch]` Zgoda z dialogu dotyczy nazwanej gry, a Core kończy każdą inną (Intent Alignment 3) — ta sama przyczyna co Blind Hunter 1.
+  - `[low]` `[patch]` `MissingHostPort.QuitGame` nie ma testu (Verification Gap 1). Poprawka: nowy test w `MissingHostPortTests.cs`.
+  - `[medium]` `[patch]` Brak testu `busy` przy starcie bez odpowiedzi i przy ocenie końca sesji (Verification Gap 2) — ten warunek pilnuje, żeby `quit` nie szedł w trakcie startu. Poprawka: testy `End_while_the_computer_is_asked_is_busy` i `Disconnect_while_a_start_is_asked_is_busy`.
+  - `[low]` `[patch]` Brak testu komputera, który znika z listy w czasie zakończenia (Verification Gap 3). Poprawka: test `An_end_on_a_computer_that_leaves_the_list_gives_endFailed`.
+  - `[medium]` `[patch]` Brak testu zakończenia na komputerze B przy żywej sesji na A (Verification Gap 4) — strażnik w `ClearEndedGame` pilnuje, żeby nie zamknąć obcego klienta. Poprawka: test `An_end_on_another_computer_keeps_the_client_of_the_live_session`.
+  - `[low]` `[patch]` Test końca klienta w czasie `quit` nie sprawdza `ForgetProcessTree` (Verification Gap 5). Poprawka: asercja `ForgetProcessTree` w `A_client_that_ends_during_quit_is_expected`.
+  - `[low]` `[patch]` Komentarz `Fixture` jest rozdzielony (Verification Gap 6) — ta sama przyczyna co Blind Hunter 11. Poprawka jak w Blind Hunter 11.
+  - `[low]` `[patch]` Próg 2 s w pętli sprawdza tylko dawną drogę `CloseApp`, nie `QuitGame` (Intent Alignment 1) — droga `QuitGame` nie ma w teście granicy czasu. Poprawka: `A_visible_Qt_window_of_quit_goes_out_once_and_a_hidden_one_never` żąda zgłoszenia okna przed upływem 2 s od wyboru.
+  - `[low]` `[patch]` DW-307 nie ma wpisu o zamknięciu (Intent Alignment 2) — ta sama przyczyna co Blind Hunter 3. Poprawka jak w Blind Hunter 3.
+  - `[medium]` `[patch]` Zgoda z dialogu dotyczy nazwanej gry, a Core kończy każdą inną (Intent Alignment 3) — ta sama przyczyna co Blind Hunter 1. Poprawka jak w Blind Hunter 1.
   - `[false]` `[reject]` Zamiana przy `unknown` albo `noneOwn` startuje bez `quit` (Intent Alignment 4) — tak mówią tabela „Przed startem” (AD-30) i wiersz macierzy „Zamiana, a gry już nie ma”.
   - `[low]` `[reject]` Porażka zakończenia po wyjściu z ekranu (Intent Alignment 5) — ta sama przyczyna co Blind Hunter 7.
   - `[false]` `[reject]` Paski `startFailed`, `lost` i obraz nie mają „Zakończ grę” (Intent Alignment 6) — kryterium daje ten przycisk tylko paskom „Działa: <gra>” i „W grze”.
@@ -313,6 +313,19 @@ Przebieg testów trzyma muteks `Local\MediaStation.Gate`, jak mówi brief etapu.
 - `npm run build:shell`, potem `npm run test:edge` (w `web/`) -- expected: kod 0; zrzuty paska i dialogów w `artifacts/l3-session-bar/`
 - `git diff --stat <baseline_revision> HEAD -- src/MediaStation.App/Platform/Window web/shell/src/Dialog.tsx` -- expected: brak zmian
 
+**Wyniki (ALDER, 2026-12-28).** Ostatni przebieg każdej komendy biegł na drzewie commitu `bf3d9d82`. Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Komenda | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `dotnet test --filter "Category!=Desktop"` | 0 | `bf3d9d82` | 9038 z 9038, `3.7-dev-test-3.log` |
+| `npm run contracts`, `npm run typecheck`, `npm test` | 0 | `bf3d9d82` | 82 pliki, 3077 z 3077, `3.7-dev-test-4.log` |
+| `npm run build:shell`, `npm run test:edge` | 0 | `bf3d9d82` | 20 plików, 208 z 208, `3.7-dev-edge-2.log` |
+| `git diff --stat 29c8eaed HEAD -- src/MediaStation.App/Platform/Window web/shell/src/Dialog.tsx` | 0 | `bf3d9d82` | brak zmian |
+| `npm test` (przed przeglądem) | 0 | `94f8072b` | 3076 z 3076, `3.7-dev-test-1.log` |
+| `dotnet test --filter "Category!=Desktop"` (przed przeglądem) | 0 | `94f8072b` | 9029 z 9029, `3.7-dev-test-2.log` |
+
+`npm ci` nie biegło: `web/node_modules` było już zainstalowane, a lockfile się nie zmienił. W pełnych przebiegach `dotnet test` i `npm test` nie było czerwonych testów. Pierwszy przebieg `npm run test:edge` miał jeden czerwony test (`shell-session-bar.edge.test.ts`, zły oczekiwany tekst angielski linii błędu); po poprawce testu przebieg był zielony. Każdy punkt z listy **Live** niżej: `not-applicable`, powód `live checks off`.
+
 **Live (not-applicable: live checks off)**
 - Na UM760 uruchom grę z ekranu komputera, naciśnij Home, otwórz komputer i wybierz „Rozłącz”. Oczekiwane: klient się kończy, nie ma komunikatu, pasek mówi „Działa: <gra>”, a gra działa dalej na komputerze.
 - Na UM760 wybierz „Zakończ grę” i potwierdź. Oczekiwane: `quit` z uuid kończy grę na komputerze, pasek pokazuje „Zamykam…” i znika, a log ma `moonlightGameEnd` z kodem 0 i wynikiem `ok: true`.
@@ -322,6 +335,52 @@ Przebieg testów trzyma muteks `Local\MediaStation.Gate`, jak mówi brief etapu.
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28, commit bazowy `eb5f5a99b8e77624fdcae4f91611f085b26fb0a9`. Bieg zatrzymał się po planie, jak każe brief. Etap nie zmienił kodu i nie uruchomił budowania ani testów, więc stan testów na commicie bazowym nie jest tu sprawdzony.
+Etap dev na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28. Commity: `94f8072b` (implementacja), `0ca9a9d4` (triage przeglądu), `bf3d9d82` (poprawki po przeglądzie) i commit z tym wynikiem.
+
+**Co jest zrobione.** Pasek sesji ma „Rozłącz” i „Zakończ grę” z dialogiem i stanem „Zamykam…”. Core obsługuje `endGame`, `disconnectGame` i `launchGame{replaceRunning}`, a `quit` wysyła dopiero po potwierdzeniu w dialogu. Druga gra otwiera dialog z trzema odpowiedziami. Okno Qt procesu `quit` jest minimalizowane, a MediaStation wraca na wierzch (DW-307 zamknięty).
+
+**Zmienione pliki.**
+- `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs` (nowy): zakończenie, rozłączenie, zgoda na nazwaną grę, okno `quit`.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs`, `Orchestrator.cs`, `Orchestrator.Moonlight.cs`: zamiana gry i koniec klienta w czasie zakończenia.
+- `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs`: wynik zakończenia i `BeforeStart.Replace`.
+- `src/MediaStation.Core/Contracts/`, `Ports/Ports.cs`, `Strings/strings.{pl,en}.json`: nowe komunikaty, `QuitGame`, teksty.
+- `src/MediaStation.App/Hosts/`, `Orchestrator/`, `Shell/ShellMessageGate.cs`: `quit` sesji, zgłoszenie okna, trasy i log.
+- `web/shell/src/`: przyciski paska, dialogi, fokus i testy. `web/page/edge/shell-session-bar.edge.test.ts`: L3 dialogów.
+- `tests/MediaStation.Core.Tests/`: testy Core, hosta, routera, bramki, kontraktu i pętli.
+- `architecture-mediastation.md`: znaczniki `[zbudowane, ticket 3.7]`. `deferred-work.md`: DW-307 `done`.
+
+**Przegląd (thorough, cztery soczewki).** 31 uwag: 15 `patch`, 16 `reject`, 0 `defer`. Po zgrupowaniu 10 poprawek: 0 `high`, 3 `medium`, 7 `low`. Każdą uwagę i powód odrzucenia ma `## Review Triage Log`.
+
+Poprawki:
+- `medium`: Core kończy tylko grę, którą nazwał dialog; inna gra daje `conflict` jeszcze raz.
+- `medium`: testy `busy` przy starcie bez odpowiedzi i przy ocenie końca sesji.
+- `medium`: test zakończenia na komputerze B przy żywej sesji na A.
+- `low`: DW-307; drugie „Rozłącz”; komentarz `Fixture`; testy `MissingHostPort.QuitGame`, komputera spoza listy, `ForgetProcessTree` i granicy 2 s dla `QuitGame`.
+
+Odrzucone:
+- Gra spoza listy komputera przy „Wróć do działającej gry” (BH2, EC4): wymaga gry, której nie ma w liście; poprawka to nowa droga w Core.
+- Odmowa bez komunikatu (BH5): tylko przy wyścigu, a UX nie ma tekstu.
+- Nieaktualna linia błędu (BH6): znika w tych samych krokach co linia z 3.6.
+- Porażka zakończenia po wyjściu z ekranu (BH7, EC6, IA5): pasek dalej pokazuje grę; poprawka wymaga nowego pola kontraktu.
+- `_ending` bez granicy czasu (BH8): fałszywe, host zawsze odpowiada.
+- Okno `quit` a pulpit (BH9): okno pojawia się do 1,5 s po wyborze w MediaStation.
+- Drugie okno `quit` albo powrót okna (BH10, IA8): nikt tego nie widział; próba czeka na UM760.
+- `endGame` w czasie „Rozłącz” (EC1): fałszywe, oba wyniki wychodzą poprawnie.
+- Back w czasie zamiany (EC2): tak mówi plan.
+- Zamiana przy `unknown` i `noneOwn` bez `quit` (IA4): tak mówi AD-30.
+- Brak „Zakończ grę” na paskach `startFailed`, `lost` i obraz (IA6): tak mówi kryterium.
+- Dawny wpis bez dialogu (IA7): INV-8 i AD-10.
+
+**Ponowny przegląd:** `followup_review_recommended: true` (trzy poprawki `medium`). Ryzyko niesprawdzone: strażnik `_namedConflict` w `OnStartAnswer` powstał po soczewkach, więc żadna go nie czytała. To on decyduje, czy `quit` może pójść po `replaceRunning`.
+
+**Weryfikacja.** `dotnet test` 9038 z 9038, `npm test` 3077 z 3077, `test:edge` 208 z 208, `typecheck` z kodem 0. Macierz I/O: każdy z 21 wierszy ma przechodzący test. Komendy, kody i logi ma `## Verification`.
+
+**Ryzyka zostające (odbiór na UM760).**
+- `quit` z uuid na prawdziwym komputerze.
+- Kod wyjścia `quit` na komputerze bez gry.
+- Prawdziwe okno Qt po minimalizacji (DW-307).
+- Porażka „Zakończ grę” nie pokazuje się, gdy użytkownik wyjdzie z ekranu komputera przed wynikiem.
+
+`bmad-build-auto` is deprecated in favor of `bmad-agent-dev` (Amelia) in auto mode.
