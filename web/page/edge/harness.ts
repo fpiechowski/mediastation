@@ -189,7 +189,8 @@ export interface EdgeRun {
   /**
    * Connects to the first page that the page opened (a run with `keepOpenedPages`). The channel has its own `Fetch` gate, which serves the
    * pages of `openWebsite` and fails every other request. As the host does, it adds the binding again after every navigation of the main
-   * frame.
+   * frame. A call of this channel whose answer the harness does not await gives no error when it ends with `cdp closed` and the window
+   * itself went away (`Target.targetDestroyed`); every other error of it goes to `errors`.
    */
   attachOpened(timeoutMs?: number): Promise<OpenedPage>;
   /** The error with the facts of the run after its old text; an error that has them already comes back as it is. */
@@ -223,6 +224,12 @@ export const SITE_ORIGIN = 'https://site.l3.invalid';
  * the close (measured 17 to 164 ms), and without the wait it would read as `alive`.
  */
 export const EXIT_AFTER_CLOSE_MS = 2_000;
+/**
+ * How long a call of the channel of an opened window that ended with `cdp closed` waits for `Target.targetDestroyed` of that window
+ * (backlog-66). Under the default limit of `settle` (`loadTimeoutMs`): with a smaller one, `settle` ends first. Only a real error pays
+ * the whole wait. The value is not measured: it has room for a loaded runner.
+ */
+const GONE_AFTER_CLOSE_MS = 5_000;
 // The stages of a navigation before the commit (the others name the command of the answer to the document).
 const NO_REQUEST = 'no Fetch.requestPaused of the document';
 const NO_COMMIT = 'no commit (Page.frameNavigated)';
@@ -977,6 +984,17 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
         if (method === 'Runtime.addBinding') binding = params;
         return channel.send(method, params, callLimit);
       };
+      // A call on the channel of the window: `cdp closed` is no error when the window itself went away (either event may come first).
+      const trackOpened = (call: Promise<unknown>, what: string): void =>
+        track(
+          call.catch(async (error: unknown) => {
+            if (message(error) !== 'cdp closed') throw error;
+            await waitTargetClosed(targetId, GONE_AFTER_CLOSE_MS).catch(() => {
+              throw error;
+            });
+          }),
+          what,
+        );
       channel.on('Fetch.requestPaused', (params: any) => {
         const page = siteDocument(params);
         requests.push({ url: params.request.url, resourceType: params.resourceType, sessionId: undefined, decision: page !== null ? 'fulfill' : 'fail' });
@@ -984,10 +1002,10 @@ export async function launchEdge(options: EdgeLaunchOptions = {}): Promise<EdgeR
           page !== null
             ? channel.send('Fetch.fulfillRequest', { requestId: params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }], body: Buffer.from(page, 'utf8').toString('base64') }, callLimit)
             : channel.send('Fetch.failRequest', { requestId: params.requestId, errorReason: 'BlockedByClient' }, callLimit);
-        track(call, `opened page ${params.request.url}`);
+        trackOpened(call, `opened page ${params.request.url}`);
       });
       channel.on('Page.frameNavigated', (params: any) => {
-        if (params.frame?.parentId === undefined && binding !== null) track(sendOpened('Runtime.addBinding', binding), 'addBinding after navigation of the opened page');
+        if (params.frame?.parentId === undefined && binding !== null) trackOpened(sendOpened('Runtime.addBinding', binding), 'addBinding after navigation of the opened page');
       });
       channel.on('Runtime.bindingCalled', (params: any) => {
         if (params.name === BINDING_NAME) pageMessages.push(JSON.parse(params.payload) as PageMessage);

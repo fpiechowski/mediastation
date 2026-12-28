@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
+using System.Security.Principal;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Native;
 using MediaStation.App.Platform.System;
@@ -30,6 +31,10 @@ public class NativeAdoptionProcessTests
     [Fact]
     public async Task A_new_host_adopts_the_running_program_by_its_path_and_arguments()
     {
+        // The program inherits the rights of this process: a CI runner has administrator rights, a normal user has not. Measured here and
+        // not with `ProcessElevation`, which is what the host uses.
+        using var identity = WindowsIdentity.GetCurrent();
+        var administrator = new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
         var folder = Path.Combine(Path.GetTempPath(), "ms adopt " + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         IHostProcess? started = null;
@@ -53,7 +58,7 @@ public class NativeAdoptionProcessTests
 
             first.Port.Start(new StartApp(1, AppId));
             await first.WaitFacts(2);
-            Assert.Equal([new AppWindowAttached(AppId, OneWindow.Hwnd, started!.Id, Adopted: false, false), new CommandCompleted(1)], first.Facts);
+            Assert.Equal([new AppWindowAttached(AppId, OneWindow.Hwnd, started!.Id, Adopted: false, administrator), new CommandCompleted(1)], first.Facts);
 
             var line = Assert.Single(ProcessCommandLines.All(), process => process.Pid == started.Id).CommandLine;
             Assert.Equal(args, WindowsCommandLine.Arguments(line));
@@ -67,7 +72,7 @@ public class NativeAdoptionProcessTests
             var next = new Run(entry, windows, profiles: folder);
             next.Port.Probe(new ProbeExisting(2, AppId));
             await next.WaitFacts(1);
-            Assert.Equal([new AppWindowAttached(AppId, OneWindow.Hwnd, started.Id, Adopted: true, false)], next.Facts);
+            Assert.Equal([new AppWindowAttached(AppId, OneWindow.Hwnd, started.Id, Adopted: true, administrator)], next.Facts);
 
             var other = new Run(entry with { Args = [.. args[..^1], "say \"ho\""] }, windows, profiles: folder);
             other.Port.Probe(new ProbeExisting(3, AppId));
