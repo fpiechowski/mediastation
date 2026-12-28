@@ -450,8 +450,8 @@ interface StandInPlan {
   silent?: string;
   /** How far `Page.navigate` goes: no event, the request of the document (with its answer or not), also the commit, or its own answer with no load. */
   navigation?: Reached;
-  /** `Fetch.fulfillRequest` is answered with an error. */
-  refuse?: boolean;
+  /** A command that is answered with an error, on each channel. */
+  errorOn?: string;
   /** `spawn` gives no pid and no port file, and the child emits `error`. */
   noProcess?: boolean;
   /** `Page.navigate` is answered with this `errorText`. */
@@ -471,6 +471,14 @@ interface StandIn {
   exit(code: number): void;
   /** A request of a resource that the harness fails: one call of the harness that it does not await. */
   pausedRequest(requestId: string): void;
+  /** A window that the page opens: its target, its entry in `/json/list` and, on `attachOpened`, its own channel. */
+  openWindow(): void;
+  /** An event on the channel of the window. */
+  windowEvent(method: string, params: object): void;
+  /** Closes only the channel of the window. */
+  shutWindow(): void;
+  /** `Target.targetDestroyed` of this target on the main channel. */
+  targetDestroyed(targetId: string): void;
   /** The methods of the commands that arrived, in order. */
   sent: string[];
   /** The lines of `console.log`. */
@@ -482,6 +490,8 @@ interface StandIn {
 const STAND_IN_PID = 999_999_996;
 const STAND_IN_VERSION = '159.0.0.0-stand-in';
 const STAND_IN_FACTS = String.raw`Edge pid 999999996, version 159\.0\.0\.0-stand-in`;
+const STAND_IN_PAGE = { id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: 'ws://stand-in.invalid/' };
+const STAND_IN_WINDOW = { id: 'W1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: 'ws://stand-in.invalid/window' };
 const AFTER = String.raw`\d+ ms after its start`;
 
 const literal = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -498,6 +508,8 @@ const failureOf = (call: Promise<unknown>): Promise<string> =>
 async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promise<void>): Promise<void> {
   let child: (EventEmitter & { pid?: number }) | null = null;
   let socket: StandInSocket | null = null;
+  let windowSocket: StandInSocket | null = null;
+  const targets = [STAND_IN_PAGE];
   const sent: string[] = [];
   const log: string[] = [];
   const runs: EdgeRun[] = [];
@@ -506,9 +518,10 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
   class StandInSocket extends EventTarget {
     readyState = 0;
     url = '';
-    constructor() {
+    constructor(address: string) {
       super();
-      socket = this;
+      if (address === STAND_IN_WINDOW.webSocketDebuggerUrl) windowSocket = this;
+      else socket = this;
       queueMicrotask(() => {
         this.readyState = 1;
         this.dispatchEvent(new Event('open'));
@@ -521,6 +534,7 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       const { id, method, params } = JSON.parse(text);
       sent.push(method);
       if (method === plan.silent) return;
+      if (method === plan.errorOn) return this.receive({ id, error: { message: 'refused by the stand-in' } });
       if (method === 'Page.navigate') {
         this.url = params.url;
         if (plan.errorText !== undefined) return this.receive({ id, result: { errorText: plan.errorText } });
@@ -528,7 +542,6 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
         if (plan.navigation !== undefined && plan.navigation !== 'nothing') this.receive({ method: 'Fetch.requestPaused', params: { requestId: 'document', resourceType: 'Document', request: { url: params.url } } });
         return;
       }
-      if (method === 'Fetch.fulfillRequest' && plan.refuse === true) return this.receive({ id, error: { message: 'refused by the stand-in' } });
       const results: Record<string, object> = {
         'Browser.getVersion': { product: `Edg/${STAND_IN_VERSION}` },
         'Page.addScriptToEvaluateOnNewDocument': { identifier: '1' },
@@ -575,7 +588,7 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       },
     };
   });
-  vi.stubGlobal('fetch', async () => ({ json: async () => [{ id: 'T1', type: 'page', url: 'about:blank', webSocketDebuggerUrl: 'ws://stand-in.invalid/' }] }));
+  vi.stubGlobal('fetch', async () => ({ json: async () => [...targets] }));
   vi.stubGlobal('WebSocket', StandInSocket);
   // Silent: the version of the stand-in must not be the last line `EDGE version=` of the log, which the gate reads.
   const silenced = vi.spyOn(console, 'log').mockImplementation((line: unknown) => void log.push(String(line)));
@@ -593,6 +606,13 @@ async function withStandIn(plan: StandInPlan, body: (standIn: StandIn) => Promis
       shut: (code) => socket!.shut(code),
       exit,
       pausedRequest: (requestId) => socket!.receive({ method: 'Fetch.requestPaused', params: { requestId, resourceType: 'Image', request: { url: 'https://stand-in.invalid/image' } } }),
+      openWindow: () => {
+        targets.push(STAND_IN_WINDOW);
+        socket!.receive({ method: 'Target.targetCreated', params: { targetInfo: { targetId: STAND_IN_WINDOW.id, type: 'page' } } });
+      },
+      windowEvent: (method, params) => windowSocket!.receive({ method, params }),
+      shutWindow: () => windowSocket!.shut(1006),
+      targetDestroyed: (targetId) => socket!.receive({ method: 'Target.targetDestroyed', params: { targetId } }),
       sent,
       log,
       runs,
@@ -614,7 +634,7 @@ const STOPS: Array<[string, StandInPlan, string]> = [
   ['before the answer to Fetch.fulfillRequest', { navigation: 'request', silent: 'Fetch.fulfillRequest' }, 'no answer to Fetch.fulfillRequest'],
   ['before the commit', { navigation: 'answered' }, 'no commit (Page.frameNavigated)'],
   ['after the commit', { navigation: 'committed' }, 'committed, no answer to Page.navigate'],
-  ['at an error answer to Fetch.fulfillRequest', { navigation: 'request', refuse: true }, 'the answer to Fetch.fulfillRequest was an error'],
+  ['at an error answer to Fetch.fulfillRequest', { navigation: 'request', errorOn: 'Fetch.fulfillRequest' }, 'the answer to Fetch.fulfillRequest was an error'],
 ];
 
 const lostNavigation = (stage: string): RegExp => new RegExp(`^cdp timeout: Page\\.navigate; ${STAND_IN_FACTS}, alive, ${AFTER}; navigation: ${literal(stage)}, ${AFTER}$`);
@@ -806,6 +826,101 @@ describe('L3 harness: the diagnosis of a red test (backlog-57)', () => {
     // The subject of this case is `alive`, not the code. The DevTools server of Edge only queues its close frame and then drops the
     // connection, so the code is 1006 and not 1000 when that frame does not arrive (seen once in a gate run).
     expect(await failure).toMatch(new RegExp(`^cdp closed; socket code (?:1000|1006); Edge pid ${run.pid}, version ${literal(run.version)}, alive, ${AFTER}$`));
+  });
+});
+
+// backlog-66: the page closes a window of its own while a call of the harness on the channel of that window has no answer yet. Only the
+// stand-in gives both orders of the close of the channel and of `Target.targetDestroyed`.
+describe('L3 harness: a window that went away (backlog-66)', () => {
+  const FAVICON = 'https://site.l3.invalid/favicon.ico';
+  const REQUEST = `opened page ${FAVICON}`;
+  // Longer than the wait for `Target.targetDestroyed`, so `settle` sees its end.
+  const PATIENT = { keepOpenedPages: true, loadTimeoutMs: 15_000 };
+
+  /** A run with an attached window of the page. */
+  async function openedRun({ launch, openWindow }: StandIn, options: Parameters<StandIn['launch']>[0]) {
+    const current = await launch(options);
+    openWindow();
+    const opened = await current.attachOpened();
+    return { current, opened };
+  }
+
+  /** A request of the window whose answer the harness has sent. */
+  async function requested({ windowEvent, sent }: StandIn): Promise<void> {
+    windowEvent('Fetch.requestPaused', { requestId: 'icon', resourceType: 'Other', request: { url: FAVICON } });
+    await vi.waitFor(() => expect(sent).toContain('Fetch.failRequest'));
+  }
+
+  const handled = (): Promise<void> => new Promise((done) => setImmediate(done));
+
+  it('has no error for a request when the channel closes before Target.targetDestroyed', async () => {
+    await withStandIn({ silent: 'Fetch.failRequest' }, async (standIn) => {
+      const { current, opened } = await openedRun(standIn, PATIENT);
+      await requested(standIn);
+      standIn.shutWindow();
+      await handled();
+      standIn.targetDestroyed(opened.targetId);
+      await current.settle();
+      expect(current.errors).toEqual([]);
+    });
+  });
+
+  it('has no error for a request when Target.targetDestroyed comes before the close of the channel', async () => {
+    await withStandIn({ silent: 'Fetch.failRequest' }, async (standIn) => {
+      const { current, opened } = await openedRun(standIn, PATIENT);
+      await requested(standIn);
+      standIn.targetDestroyed(opened.targetId);
+      await current.waitTargetClosed(opened.targetId);
+      standIn.shutWindow();
+      await current.settle();
+      expect(current.errors).toEqual([]);
+    });
+  });
+
+  it('has no error for the binding after a navigation of a window that goes away', async () => {
+    const plan: StandInPlan = {};
+    await withStandIn(plan, async (standIn) => {
+      const { current, opened } = await openedRun(standIn, PATIENT);
+      // The harness adds the binding again only when the window has one; from then on the stand-in does not answer it.
+      await opened.send('Runtime.addBinding', { name: BINDING_NAME });
+      plan.silent = 'Runtime.addBinding';
+      const before = standIn.sent.length;
+      standIn.windowEvent('Page.frameNavigated', { frame: { id: 'window', url: 'https://site.l3.invalid/window' } });
+      await vi.waitFor(() => expect(standIn.sent.slice(before)).toContain('Runtime.addBinding'));
+      standIn.shutWindow();
+      await handled();
+      standIn.targetDestroyed(opened.targetId);
+      await current.settle();
+      expect(current.errors).toEqual([]);
+    });
+  });
+
+  it('keeps the error of a channel that closes while its window lives', async () => {
+    await withStandIn({ silent: 'Fetch.failRequest' }, async (standIn) => {
+      const { current } = await openedRun(standIn, PATIENT);
+      await requested(standIn);
+      standIn.shutWindow();
+      await handled();
+      standIn.targetDestroyed('another-window');
+      await current.settle();
+      expect(current.errors).toEqual([`${REQUEST}: cdp closed`]);
+    });
+  });
+
+  it.each<[string, StandInPlan, string]>([
+    ['a call past its limit', { silent: 'Fetch.failRequest' }, 'cdp timeout: Fetch.failRequest'],
+    ['an error of Edge', { errorOn: 'Fetch.failRequest' }, 'refused by the stand-in'],
+  ])('keeps the error of %s when the window goes away afterwards', async (_title, plan, text) => {
+    await withStandIn(plan, async (standIn) => {
+      const { current, opened } = await openedRun(standIn, { keepOpenedPages: true });
+      await requested(standIn);
+      await vi.waitFor(() => expect(current.errors).toEqual([`${REQUEST}: ${text}`]));
+      standIn.targetDestroyed(opened.targetId);
+      standIn.shutWindow();
+      await current.waitTargetClosed(opened.targetId);
+      await current.settle();
+      expect(current.errors).toEqual([`${REQUEST}: ${text}`]);
+    });
   });
 });
 
