@@ -30,6 +30,13 @@ deferred:
     location: >-
       tests/MediaStation.Core.Tests/InstallScriptTests.cs:375
     severity: medium
+  - summary: >-
+      DW-NEW-2.13-3: strona, która w blur pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe textFocus false.
+    evidence: |-
+      Headless Edge, ALDER: [true, true, false] przy polu z fokusem, tak samo na bc39de1c; niezależny przegląd 2.13.
+    location: >-
+      web/page/runtime/text-focus.ts (onFocusOut)
+    severity: medium
 ---
 
 <intent-contract>
@@ -289,3 +296,42 @@ Ticket 2.13 na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-27.
 - Pole w `iframe` i w zamkniętym shadow DOM działa jak dotąd, z przyciskiem „Klawiatura”.
 - Gdy skrypt strony w `blur` przerwie przejście ze zwykłego pola do elementu z shadow root, `false` pójdzie dopiero przy następnej zmianie fokusu („Design Notes”, „Przyjęte ryzyko”).
 - Nikt nie sprawdził prawdziwej strony z komponentami (np. `reddit.com`): należy do akceptacji epiki na UM760.
+
+## Independent review
+
+Przegląd `bmad-review` diffu `bc39de1c..b5caff33` (bez pliku planu), 2026-12-27/28, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Soczewki: adversarial (12), edge-case-hunter (8), verification-gap (4). Soczewki redakcyjne nie dotyczą kodu. Razem 24 wiersze: 20 poprawionych, 4 odłożone, 0 odrzuconych.
+
+**Strażniki z `11140476`.** Listenery w roocie samego celu i test „pole leży w tym elemencie” mają testy, które padają bez nich (mutacje soczewki verification-gap). Obsługa zdarzenia tylko przez pierwszy listener miała test dla `focusin`, ale nie dla `focusout`. Strażnik nie wystarczał też, gdy listener komponentu stoi w jego roocie przed naszym: zob. wiersze 2 i 3.
+
+### Triage
+
+| # | Soczewka | Waga | Decyzja | Znalezisko i powód |
+|---|---|---|---|---|
+| 1 | adversarial, edge (3 wiersze) | medium | patch | Strona w `blur` ukrywa albo usuwa element z shadow root, do którego idzie fokus. `focusin` nie przychodzi, więc `false` nie szło, a następny fokus na tym samym polu też nic nie dawał. To była regresja względem `bc39de1c`, także dla zwykłego pola (BUG-07). Teraz czekanie kończy timer 0 ms. |
+| 2 | edge | medium | patch | Komponent przenosi fokus w `focusin` listenerem swojego roota, który stoi przed naszym: szło fałszywe `true` nad przyciskiem. Zdarzenie, którego cel w shadow root nie jest już aktywny, jest teraz pomijane. |
+| 3 | edge | medium | patch | To samo w `focusout`, na inne pole: szło fałszywe `false` nad polem. `focusout` pola z shadow root nic nie wysyła, gdy aktywne jest już inne pole. |
+| 4 | adversarial, edge | low | patch | Element `contenteditable` z otwartym rootem i przyciskiem w środku: brak `false`. Przegląd budowy odrzucił to jako nierealne. Poprawka zmienia tylko cel z otwartym `shadowRoot`, więc zwykłe pola działają bez zmian. |
+| 5 | adversarial | low | patch | Fokus idzie z takiego elementu do przycisku w jego własnym roocie: brak `false`. Rozstrzyga następny `focusin`. |
+| 6 | adversarial, verification-gap | low | patch | Reguła „bez mikrozadania” nie miała testu. Doszedł test jsdom i test L3 z komendą CDP `DOM.focus`: skrypt strony wtedy nie biegnie, więc mikrozadania biegną między `focusout` i `focusin`, jak przy kliknięciu. To nie jest `Input.*`, więc AD-19 obowiązuje bez zmian. |
+| 7 | adversarial, verification-gap | low | patch | Brak testu powrotu aktywacji okna na to samo pole w shadow root przy `eachField`. Dodany w `website/bundle.test.ts`. Wariant z fokusem przeniesionym w nieaktywnym oknie nie powstał: tę ścieżkę pokrywa test `reconcile`. |
+| 8 | adversarial, verification-gap | low | patch | Brak testu przeniesienia fokusu przez stronę w `focusout`. Dodany. |
+| 9 | verification-gap | low | patch | Brak testu strony z `<form name="host">`, na której uproszczony warunek dałby pętlę bez końca. Dodany. |
+| 10 | adversarial | low | patch | `raw-keys.ts`: brak przypadku przycisku w shadow root i zagnieżdżonego roota. Dodane. |
+| 11 | adversarial | low | patch | L3 bez mniej typowych układów. Dodane: ukryty host, edytowalny host, pole w slocie, `delegatesFocus`. |
+| 12 | adversarial | low | patch | AD-7 i komentarz nagłówka mówiły bez granic, że rozstrzyga następny `focusin` i że strona nie zatrzyma listenera. Poprawione; DW-600 odsyła do DW-NEW-2.13-2. |
+| 13 | adversarial, edge (razem 4 wiersze) | low | defer | Root dodany po fokusie i root, który zatrzymuje zdarzenia: DW-NEW-2.13-2. Przed ticketem też nie działały, a klawiaturę otwiera przycisk „Klawiatura”. |
+| 14 | adversarial | medium | patch / defer | Strona w `blur` przenosi fokus na inne pole: fałszywe `false`. Dla pola w shadow root poprawione razem z wierszem 3. Dla zwykłego pola wada istniała wcześniej, a zwykłe pola mają działać bez zmian: DW-NEW-2.13-3. |
+
+„Przyjęte ryzyko” z „Design Notes” i drugi punkt „Ryzyka, które zostają” już nie obowiązują: naprawia je wiersz 1.
+
+### Weryfikacja
+
+Logi leżą w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
+
+- **Nowe testy bez poprawki** (kod `b5caff33`, `2.13-review-test-1.log`): 4 czerwone w `text-focus.test.ts` (`a component that moves the focus in its own root during a focusin, to the button, leaves no stale fact`; to samo `during a focusout, to the second`; `a move into a root that the page breaks off, so no focusin follows, is still a loss`; `an editable element with a root: a button inside the root is no field`) i 2 w `website.edge.test.ts` (`a host that the page hides on blur gets no focusin`; `an editable host with a button in its root`). Pozostałe nowe testy pilnują zachowania, które już działało.
+- **Pierwszy bieg z poprawką** (ten sam log): czerwone te same dwa testy edytowalnego hosta. Wada kroków testu: przejście z przycisku na jego własny edytowalny host nie daje w Chromium żadnego zdarzenia (granica w DW-NEW-2.13-2). Kroki poprawione.
+- **Drugi bieg** (`2.13-review-test-2.log`, kod z `c34442fc`): `typecheck` 0, 816 z 816, L3 kafelka strony 18 z 18.
+- **`verify` ticketu** na `54bcb336`, pod mutexem bramki (`2.13-review-test-3.log`), wszystkie kody wyjścia 0: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` (2821 z 2821), `npm run build:shell`, `npm run test:edge` (185 z 185), `dotnet test --filter "Category!=Desktop"`. Żaden test nie był czerwony.
+- **Samotest bramki**: Windows PowerShell 5.1 i pwsh 7, oba kod 0 i `SELFTEST PASS (55 cases)` (`2.13-review-selftest-51.log`, `2.13-review-selftest-7.log`).
+- **Bramka** `-Ref 2.13`: czeka na zgodę Leada (kolejka mutexu, backlog-66).
+- Punkty żywe: `not-applicable`, powód `live checks off`.
