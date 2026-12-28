@@ -425,7 +425,8 @@ public partial class SupervisorRunTests
         FakeFolders? folders = null,
         FakeProbation? probation = null,
         FakeConfigStamp? config = null,
-        SessionEndLatch? sessionEnd = null) =>
+        SessionEndLatch? sessionEnd = null,
+        FakeReadiness? shutdown = null) =>
         SupervisorRun.RunAsync(
             new SupervisorPorts(
                 launcher,
@@ -436,6 +437,7 @@ public partial class SupervisorRunTests
                 probation ?? new FakeProbation(),
                 launcher.ConfigBlocked,
                 config ?? new FakeConfigStamp(),
+                shutdown ?? new FakeReadiness(),
                 sessionEnd ?? new SessionEndLatch()),
             log,
             time,

@@ -6466,7 +6466,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-usta
 severity: medium
 reason: od ticketu 1.8 użytkownik może wyłączyć start z Windows w ustawieniach. Skrypt instalacji rejestruje zadanie od nowa z włączonym wyzwalaczem „at logon”, więc reinstalacja po cichu włącza start. Powód `taskUnavailable` w ustawieniach radzi zainstalować ponownie. Aktualizacja przez handoff przepina tylko akcję i nie rusza wyzwalacza. Naprawa (AD-32, część instalatora): skrypt zachowuje `Enabled` istniejącego wyzwalacza. Dowód z kodu; bieg na żywo `not-applicable` (live checks off).
 owner: epic-instalator, ticket 6.2
-status: open
+status: closed
+resolution: 2026-12-28 (auto), Dev 6.2, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): `tools/install.ps1` woła `MediaStation.exe --register` bez `--autostart`, a tryb zachowuje `Enabled` wyzwalacza „at logon” (commit `5a550579`). Dowód: `InstallScriptTests.A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off` i `RegisterModeTests.The_start_with_windows_stays_unless_the_argument_sets_it`. Bieg na żywo `not-applicable` (live checks off).
 note: 2026-12-25 (auto), Sofia: właściciel zmieniony z `backlog` (retro epic-ustawienia-w-aplikacji, D1).
 
 ### DW-598: po przeładowaniu strony Shella stary wynik zapisu może odpowiedzieć na nową zmianę
@@ -6851,6 +6852,33 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
+status: open
+
+### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
+origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Install/InstallDefaults.cs` (`ShutdownEventName`), `src/MediaStation.App/Setup/ShutdownMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gdy folder A ma własne procesy, `--shutdown` z A ustawia event, więc supervisor i aplikacja z folderu B w tej samej sesji też się kończą. Zabicie dotyczy tylko procesów z A. Może się to zdarzyć na komputerze z dwiema instalacjami, na przykład instalacja kontroli obok prawdziwej. Przegląd 6.2 dodaje: `--shutdown` kasuje event po końcu procesów z A. Supervisor z B, który sprawdza event dopiero po końcu swojego dziecka, może go już nie zobaczyć i wznowić aplikację albo policzyć nieudany start. Naprawa wymaga zmiany AD-32 (nazwa eventu zależna od katalogu instalacji) i zasady przejścia dla wersji ze starą nazwą.
+owner: backlog
+status: open
+
+### DW-650: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs` (`Read`), `src/MediaStation.App/Setup/RegisterMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: `--register` czyta tylko `Enabled` wyzwalacza „at logon”. Gdy całe zadanie jest wyłączone, a wyzwalacz włączony, nowe zadanie jest włączone i MediaStation znowu startuje z Windows. Ustawienia pokazują przed tym „Wyłączone” (`ScheduledTaskTrigger.Read`) i radzą zainstalować ponownie. E06-REQ-04 mówi dosłownie o `Enabled` wyzwalacza, więc kod jest zgodny z wymaganiem, a przypadku wyłączonego zadania nie opisuje ani wymaganie, ani AD-32. Potrzebna jest decyzja w AD-32 (Winston). Propozycja: zadanie zostaje włączone, żeby działał `--launch`, a jego wyzwalacz jest wtedy wyłączony. `docs/release.md` opisuje dzisiejsze zachowanie.
+owner: backlog
+status: open
+
+### DW-651: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/CompositionRoot.cs` (`ShutdownListener`), `src/MediaStation.App/Supervise/SuperviseMode.cs`, `tools/check-install.ps1`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: Połączenie eventu z aplikacją i supervisorem pilnują tylko testy tekstu źródeł. Gdy aplikacja nie skończy się w 15 s, `--shutdown` ją zabija i też daje kod 0, więc porażki zwykłego zamknięcia nie widać po kodzie. Drugie ryzyko (niesprawdzone): po końcu supervisora, czyli procesu zadania, Harmonogram może zakończyć inne procesy jego joba, także Edge i Moonlight (przesłanka DW-356, pomiar w DW-401). AD-32 każe im działać dalej. Naprawa: próba na runnerze uruchamia aplikację przez zadanie z programem zastępczym, woła `--shutdown` i sprawdza kod 0, `superviseShutdown`, wpis `stop` z kodem 0, brak `shutdownKill` i działający program. Prawdziwe Edge i Moonlight sprawdza akceptacja epika na UM760.
+owner: epic-instalator, ticket 6.5
 status: open
 
 ### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu

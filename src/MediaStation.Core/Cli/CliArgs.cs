@@ -12,7 +12,7 @@ public abstract record CliMode
     {
     }
 
-    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c>, <c>version</c>, <c>applyVersion</c> albo <c>checkConfig</c>.</summary>
+    /// <summary>Nazwa trybu w logu: <c>run</c>, <c>smoke</c>, <c>calibrateInput</c>, <c>supervise</c>, <c>version</c>, <c>applyVersion</c>, <c>checkConfig</c>, <c>register</c>, <c>shutdown</c> albo <c>launch</c>.</summary>
     public abstract string LogName { get; }
 
     /// <summary>Zwykły start: config, snapshot i okno shella.</summary>
@@ -74,6 +74,29 @@ public abstract record CliMode
     {
         public override string LogName => "checkConfig";
     }
+
+    /// <summary>
+    /// <c>--register [--check] [--data-root &lt;directory&gt;] [--task-name &lt;name&gt;] [--autostart on|off]</c> (AD-32): make the data folders,
+    /// <c>install.json</c>, the "Apps" entry, the Start menu shortcut and, last, the scheduled task for the version folder of the exe.
+    /// With <paramref name="Check"/> the mode only compares the version of the task with its own and changes nothing.
+    /// A null value means that the argument was not given. It holds no instance mutex and opens no window.
+    /// </summary>
+    public sealed record Register(bool Check = false, string? DataRoot = null, string? TaskName = null, bool? Autostart = null) : CliMode
+    {
+        public override string LogName => "register";
+    }
+
+    /// <summary><c>--shutdown</c> (AD-32): end the supervisors and the app of the install folder. It holds no instance mutex and opens no window.</summary>
+    public sealed record Shutdown : CliMode
+    {
+        public override string LogName => "shutdown";
+    }
+
+    /// <summary><c>--launch</c> (AD-32): run the scheduled task of the installation. The Start menu shortcut uses it. It holds no instance mutex and opens no window.</summary>
+    public sealed record Launch : CliMode
+    {
+        public override string LogName => "launch";
+    }
 }
 
 /// <summary>Wynik <see cref="CliArgs.Parse"/>: rozpoznany tryb albo polski powód odrzucenia.</summary>
@@ -92,7 +115,7 @@ public abstract record CliParseResult
 /// Czysty parser argumentów CLI (AD-3: bez I/O). Rozpoznaje dokładnie te kształty, z rozróżnianiem wielkości liter:
 /// brak argumentów → <see cref="CliMode.Run"/>; <c>--calibrate-input</c> i <c>--calibrate-input --pick-keyboard</c> → <see cref="CliMode.CalibrateInput"/>
 /// (<c>--pick-keyboard</c> anywhere else is an unknown or an extra argument);
-/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--check-config</c> i <c>--check-config &lt;folder&gt;</c> → <see cref="CliMode.CheckConfig"/>; <c>--version</c> → <see cref="CliMode.Version"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
+/// <c>--smoke &lt;appId&gt;</c> → <see cref="CliMode.Smoke"/>; <c>--supervise</c> i <c>--supervise --rollback-to &lt;wersja&gt;</c> → <see cref="CliMode.Supervise"/>; <c>--apply-version &lt;ścieżka&gt;</c> → <see cref="CliMode.ApplyVersion"/>; <c>--check-config</c> i <c>--check-config &lt;folder&gt;</c> → <see cref="CliMode.CheckConfig"/>; <c>--version</c> → <see cref="CliMode.Version"/>; <c>--register [--check] [--data-root &lt;folder&gt;] [--task-name &lt;nazwa&gt;] [--autostart on|off]</c> (opcje w dowolnej kolejności, każda najwyżej raz) → <see cref="CliMode.Register"/>; <c>--shutdown</c> → <see cref="CliMode.Shutdown"/>; <c>--launch</c> → <see cref="CliMode.Launch"/>. Każdy inny kształt to <see cref="CliParseResult.Invalid"/>
 /// z polskim powodem. <c>appId</c> musi spełniać <see cref="AppIdRule"/>, tak jak <c>id</c> w <c>apps.json</c>, więc
 /// <c>--smoke " "</c> nie jest trybem; to, czy taka aplikacja jest w <c>apps.json</c>, sprawdza dopiero tryb Smoke.
 /// </summary>
@@ -114,6 +137,21 @@ public static class CliArgs
     public const string ApplyVersionFlag = "--apply-version";
 
     public const string CheckConfigFlag = "--check-config";
+
+    public const string RegisterFlag = "--register";
+
+    public const string ShutdownFlag = "--shutdown";
+
+    public const string LaunchFlag = "--launch";
+
+    /// <summary>Options of <see cref="RegisterFlag"/>; none of them is a mode.</summary>
+    public const string CheckFlag = "--check";
+
+    public const string DataRootFlag = "--data-root";
+
+    public const string TaskNameFlag = "--task-name";
+
+    public const string AutostartFlag = "--autostart";
 
     private const string MissingAppIdReason = "brak appId po --smoke";
     private const string EmptyAppIdReason = "appId nie może być pusty";
@@ -184,7 +222,7 @@ public static class CliArgs
             }
 
             var path = args[1];
-            if (path is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
+            if (IsModeFlag(path))
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -207,7 +245,7 @@ public static class CliArgs
             }
 
             var folder = args[1];
-            if (folder is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
+            if (IsModeFlag(folder))
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -237,7 +275,7 @@ public static class CliArgs
             }
 
             var appId = args[1];
-            if (appId is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag)
+            if (IsModeFlag(appId))
             {
                 return new CliParseResult.Invalid(DuplicateModeReason);
             }
@@ -262,11 +300,86 @@ public static class CliArgs
                 : new CliParseResult.Invalid(ExtraArgumentReason(args, 2));
         }
 
+        if (args[0] == RegisterFlag)
+        {
+            return ParseRegister(args);
+        }
+
+        if (args[0] == ShutdownFlag)
+        {
+            return args.Count == 1
+                ? new CliParseResult.Parsed(new CliMode.Shutdown())
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+        }
+
+        if (args[0] == LaunchFlag)
+        {
+            return args.Count == 1
+                ? new CliParseResult.Parsed(new CliMode.Launch())
+                : new CliParseResult.Invalid(ExtraArgumentReason(args, 1));
+        }
+
         return new CliParseResult.Invalid(UnknownArgumentReason(args[0]));
     }
 
+    private static CliParseResult ParseRegister(IReadOnlyList<string> args)
+    {
+        var mode = new CliMode.Register();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 1; index < args.Count; index++)
+        {
+            var option = args[index];
+            if (option is not (CheckFlag or DataRootFlag or TaskNameFlag or AutostartFlag))
+            {
+                return new CliParseResult.Invalid(IsModeFlag(option) ? DuplicateModeReason : $"unknown --register option: {option}");
+            }
+
+            if (!seen.Add(option))
+            {
+                return new CliParseResult.Invalid($"{option} given more than once");
+            }
+
+            if (option == CheckFlag)
+            {
+                mode = mode with { Check = true };
+                continue;
+            }
+
+            if (++index == args.Count)
+            {
+                return new CliParseResult.Invalid($"missing value after {option}");
+            }
+
+            var value = args[index];
+            switch (option)
+            {
+                case DataRootFlag when WindowsPaths.IsFullyQualified(value):
+                    mode = mode with { DataRoot = value };
+                    break;
+                case DataRootFlag:
+                    return new CliParseResult.Invalid($"--data-root needs a fully qualified path, not \"{value}\"");
+                case TaskNameFlag when !string.IsNullOrWhiteSpace(value) && value[0] != '-' && value.IndexOfAny(['\\', '/']) < 0:
+                    mode = mode with { TaskName = value };
+                    break;
+                case TaskNameFlag:
+                    return new CliParseResult.Invalid($"--task-name needs the name of a task in the root folder, not \"{value}\"");
+                case AutostartFlag when value is "on" or "off":
+                    mode = mode with { Autostart = value == "on" };
+                    break;
+                default:
+                    return new CliParseResult.Invalid($"--autostart needs on or off, not \"{value}\"");
+            }
+        }
+
+        return new CliParseResult.Parsed(mode);
+    }
+
+    /// <summary>True for the flag that selects a mode: a second one is "the mode given twice".</summary>
+    private static bool IsModeFlag(string arg) =>
+        arg is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag or RegisterFlag or ShutdownFlag or LaunchFlag;
+
     private static string ExtraArgumentReason(IReadOnlyList<string> args, int index) =>
-        args[index] is SmokeFlag or CalibrateInputFlag or SuperviseFlag or VersionFlag or ApplyVersionFlag or CheckConfigFlag or RollbackToFlag
+        IsModeFlag(args[index]) || args[index] == RollbackToFlag
             ? DuplicateModeReason
             : $"nadmiarowy argument: {args[index]}";
 

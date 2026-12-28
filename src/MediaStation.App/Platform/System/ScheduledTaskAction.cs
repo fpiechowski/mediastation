@@ -63,7 +63,11 @@ public static class ScheduledTaskAction
     }
 
     /// <summary>Connects a new service, runs <paramref name="work"/> on the root folder of the tasks and releases the service.</summary>
-    internal static void WithRootFolder(Func<object> createService, Action<dynamic> work)
+    internal static void WithRootFolder(Func<object> createService, Action<dynamic> work) =>
+        WithService(createService, (_, folder) => work(folder));
+
+    /// <summary>The same, with the service too: a new definition comes from the service (<see cref="ScheduledTaskRegistration"/>).</summary>
+    internal static void WithService(Func<object> createService, Action<dynamic, dynamic> work)
     {
         var instance = createService();
         try
@@ -71,7 +75,7 @@ public static class ScheduledTaskAction
             dynamic service = instance;
             service.Connect();
             object folder = service.GetFolder("\\");
-            work(folder);
+            work(instance, folder);
         }
         finally
         {

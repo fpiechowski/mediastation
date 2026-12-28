@@ -156,6 +156,18 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\WindowWait.cs" Link="App\WindowWait.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\Win32ProcessSnapshot.cs" Link="App\Win32ProcessSnapshot.cs" />
     <Compile Include="..\..\src\MediaStation.App\Platform\Window\DesktopShell.cs" Link="App\DesktopShell.cs" />
+    <!-- Ticket 6.2 (AD-32): the setup modes on their own folders, a private registry hive, a fake scheduler and processes that a test starts. -->
+    <Compile Include="..\..\src\MediaStation.App\Platform\System\ScheduledTaskRegistration.cs" Link="App\ScheduledTaskRegistration.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Logging\FileLogSink.cs" Link="App\FileLogSink.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallEntry.cs" Link="App\Setup\InstallEntry.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallEntryRefresh.cs" Link="App\Setup\InstallEntryRefresh.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\InstallProcesses.cs" Link="App\Setup\InstallProcesses.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\LaunchMode.cs" Link="App\Setup\LaunchMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\RegisterMode.cs" Link="App\Setup\RegisterMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\SetupMode.cs" Link="App\Setup\SetupMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownListener.cs" Link="App\Setup\ShutdownListener.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\ShutdownMode.cs" Link="App\Setup\ShutdownMode.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Setup\StartMenuShortcut.cs" Link="App\Setup\StartMenuShortcut.cs" />
   </ItemGroup>
 
   <!--
