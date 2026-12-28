@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-213"
 remote: "nimbalyst://MED-213"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Przypięta gra stoi na zakładce Game i startuje jednym OK

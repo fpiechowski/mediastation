@@ -14,7 +14,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 tracker_id: "MED-215"
 remote: "nimbalyst://MED-215"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Prawdziwa lista gier i właściwy argument hosta w poleceniach klienta
