@@ -10,7 +10,7 @@ severity: P1
 risk: low
 tracker_id: "MED-239"
 remote: "nimbalyst://MED-239"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # CI jest czerwone: test adopcji zakłada brak praw administratora, a harness L3 zgłasza żądanie zamkniętego okna

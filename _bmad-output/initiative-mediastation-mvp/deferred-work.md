@@ -6847,6 +6847,15 @@ reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skró
 owner: 3.11
 status: open
 
+### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu
+origin: przegląd etapu dev #2 ticketu backlog-66, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/probe-moonlight.ps1` (`Get-ProbeTreeIds`, `Stop-ProbeTree`, odczyt dzieci w self-teście około wiersza 1262), `tools/run-gates.ps1` (zatrzymanie drzewa około wiersza 236–257)
+source_spec: `_bmad-output/backlog/bug-ci-jest-czerwone-test-adopcji-zakada-brak-praw-administrator-plan.md`
+severity: medium
+reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-moonlight.ps1` czyta listę procesów raz, z `-ErrorAction SilentlyContinue`. Gdy odczyt zawiedzie albo nie ma w nim dziecka, dziecko żyje dalej i nic tego nie mówi. Atrapa w self-teście liczy dzieci tylko po `ParentProcessId`, więc po ponownym użyciu pid może policzyć obcy, starszy proces i dać czerwony przypadek. `run-gates.ps1` też zatrzymuje drzewo z jednego odczytu (błąd odczytu przerywa tam skrypt, więc zostaje tylko lista bez dziecka). Brak czasu startu w atrapie daje czerwień w reprodukcji na `probe-tiles.ps1`: 5 razy na 1738 iteracji, z obcymi procesami `msedge`, `chrome` i MSBuild. Objaw jest taki sam jak w czerwonej bramce ticketu backlog-66, ale log bramki nie podaje procesu, więc przyczyna tamtej czerwieni jest wnioskiem. Naprawa: wzór z `Stop-ProbeTree` i `Start-ProbeStandIn` w `tools/probe-tiles.ps1`.
+owner: backlog
+status: open
+
 ### DW-NEW-backlog-65-1: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
 origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/drift-probe-capture.mjs` (`passGate`)

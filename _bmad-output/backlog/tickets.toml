@@ -506,3 +506,15 @@ hitl = false
 risk = "medium"
 references = ["tools/drift-probe-capture.mjs", "tools/cdp.mjs", "tools/drift-probe.config.json", "web/page/drivers/netflix/fixtures/profiles.html", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19, AD-23", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-544, DW-567"]
 refine = true
+
+[[entry]]
+id = 67
+type = "story"
+title = "Pełna bramka trwa dużo krócej, z tymi samymi testami"
+description = "Priorytet wysoki (P1), 2026-12-28. Decyzja użytkownika (przez Program Leada). Pełna bramka trwa ok. 42 min na ALDER i spowalnia każdy ticket. Po tickecie trwa najwyżej 20 min i uruchamia te same przypadki w tych samych edycjach, bez nowej losowej czerwieni. Następny build backlogu, przed DW-639."
+verify = "Build nie uruchamia pełnej bramki. Dowodzi zmienionych kroków pod mutexem bramki (`run-all-check-selftests.ps1`, czyste checki, `npm run test:edge`, `run-gates.ps1 -SelfTest` w 5.1 i 7): każdy zmieniony krok zielony co najmniej 3 razy z rzędu i z limitem równoległości jak na runnerze CI; nazwy przypadków zmienionych kroków przed i po (żadna nie ginie); czerwony krok zastępczy daje `FAIL` z nazwą checku i edycji; plan ma oczekiwany czas bramki i zmierzony czas kroków. Bramka scalenia (Backlog Lead): `GATE PASS`, najwyżej 20 min na ALDER bez innej bramki (backlog-66: ok. 42 min), cały inwentarz bez ubytku. Czas CI: po pushu użytkownika. Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["tools/run-gates.ps1", "tools/run-all-check-selftests.ps1", "web/vitest.edge.config.ts", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-20", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-526, DW-552, DW-512, DW-639"]
+refine = true
