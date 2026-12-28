@@ -250,6 +250,23 @@ public interface IMoonlightCatalog
 }
 
 /// <summary>
+/// The Moonlight program of this device (AD-29). <see cref="Find"/> and <see cref="Inspect"/> read off the caller's thread, and each gets exactly one answer,
+/// also after an error. <see cref="Use"/> gives the program to the hosts at once, on the caller's thread, so it holds for the next command. No exception
+/// leaves the port (AD-4).
+/// </summary>
+public interface IMoonlightProgramPort
+{
+    /// <summary>Searches for Moonlight; the answer is <see cref="MoonlightProgramRead"/>.</summary>
+    void Find(FindMoonlightProgram command);
+
+    /// <summary>Reads one program; the answer is <see cref="MoonlightProgramInspected"/>.</summary>
+    void Inspect(InspectMoonlightProgram command);
+
+    /// <summary>The program that the hosts start from now on.</summary>
+    void Use(UseMoonlightProgram command);
+}
+
+/// <summary>
 /// The list of the installed programs (AD-31). It reads off the caller's thread, in the order of the calls; each <see cref="Read"/> gets exactly one
 /// <see cref="ProgramsRead"/>, also after an error. No exception leaves the port (AD-4).
 /// </summary>

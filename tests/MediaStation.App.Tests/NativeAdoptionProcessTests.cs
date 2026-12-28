@@ -244,7 +244,7 @@ public class NativeAdoptionProcessTests
     {
         var processes = ProcessCommandLines.All();
         var target = Assert.Single(processes, process => process.Pid == pid);
-        var foreign = new ForeignProcesses(@"C:\MS\profiles", @"C:\MS\Moonlight.exe", ownPid, DesktopShell.ProcessId);
+        var foreign = new ForeignProcesses(@"C:\MS\profiles", static () => @"C:\MS\Moonlight.exe", ownPid, DesktopShell.ProcessId);
         return NativeAdoption.Roots(
             processes,
             Win32ProcessSnapshot.ParentMap(),
@@ -277,7 +277,7 @@ public class NativeAdoptionProcessTests
                 TimeSpan.FromSeconds(20),
                 stoppingTimeout ?? TimeSpan.FromSeconds(45),
                 WindowsCommandLine.Arguments,
-                new ForeignProcesses(Path.Combine(profiles, "profiles"), Path.Combine(profiles, "Moonlight.exe"), Environment.ProcessId, DesktopShell.ProcessId),
+                new ForeignProcesses(Path.Combine(profiles, "profiles"), () => Path.Combine(profiles, "Moonlight.exe"), Environment.ProcessId, DesktopShell.ProcessId),
                 NativeExe.Find,
                 ProcessElevation.Read,
                 static _ => throw new NotSupportedException(),

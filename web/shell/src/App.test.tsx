@@ -98,7 +98,7 @@ describe('the view that the Shell draws', () => {
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
     clickTab(2);
-    emit({ v: 1, type: 'moonlight', payload: { rev: 1, moonlightAppId: 'moonlight', computers } });
+    emit({ v: 1, type: 'moonlight', payload: { rev: 1, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers } });
     postMessage.mockClear();
 
     emit({ v: 1, type: 'action', payload: { kind: 'down', phase: 'press', source: 'keyboard', tsMono: 1 } });
@@ -116,7 +116,7 @@ describe('the view that the Shell draws', () => {
   it('sends only configRecovery while the config error screen covers an open computer screen', () => {
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
     const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [{ gameId: 1, title: 'TEST-GAME-1', cover: null }] }];
-    const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', computers } });
+    const moonlight = (rev: number) => emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers } });
     const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
     const first = snapshot(1);
     emit({ ...first, payload: { ...first.payload, apps: [host] } });
@@ -138,13 +138,41 @@ describe('the view that the Shell draws', () => {
     expect(sent()).toEqual([['configRecovery', { action: 'restore' }]]);
   });
 
+  it.each([
+    ['failed', 'Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.'],
+    ['moonlightMissing', 'Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama.'],
+  ])('says under the name of the computer why the window did not open (%s), until the next OK (UX-49)', (reason, words) => {
+    const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'unpaired', game: null } };
+    const computers = [{ hostId: 'host-1', name: 'TEST-PC-1', state: 'unpaired', listState: 'ready', games: [] }];
+    const message = (rev: number, openFailure: object | null) =>
+      emit({ v: 1, type: 'moonlight', payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: { state: 'found', version: '6.2.0' }, openFailure, computers } });
+    const press = (kind: string) => emit({ v: 1, type: 'action', payload: { kind, phase: 'press', source: 'keyboard', tsMono: 1 } });
+    const line = () => container.querySelector('.computer .page-status')!.textContent;
+    const first = snapshot(1);
+    emit({ ...first, payload: { ...first.payload, apps: [host] } });
+    clickTab(2);
+    message(1, null);
+    press('down');
+    press('ok');
+    const before = line();
+    press('ok');
+
+    message(2, { seq: 1, reason });
+
+    expect(line()).toBe(words);
+    expect(container.querySelector('.computer__button--focused')!.textContent).toBe('Otwórz Moonlight');
+
+    press('ok');
+    expect(line()).toBe(before);
+  });
+
   it('keeps OK and click of the open screen waiting 500 ms after its message changes (AD-29)', () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
     const host = { ...app('host-1', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
     const message = (rev: number, state: string, games: unknown[]) => ({
       v: 1,
       type: 'moonlight',
-      payload: { rev, moonlightAppId: 'moonlight', computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games }] },
+      payload: { rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers: [{ hostId: 'host-1', name: 'TEST-PC-1', state, listState: 'ready', games }] },
     });
     const ok = () => emit({ v: 1, type: 'action', payload: { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 2 } });
     const click = () => act(() => container.querySelector<HTMLElement>('.computer__button')!.click());
@@ -303,6 +331,7 @@ describe('the learning of the remote over the App (AD-28)', () => {
     press('up');
     press('up');
     press('ok');
+    press('down');
     press('down');
     press('ok');
     press('down');

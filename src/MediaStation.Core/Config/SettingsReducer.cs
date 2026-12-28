@@ -125,6 +125,9 @@ public static class SettingsReducer
                 // The file holds no `elevated: false`.
                 DropTileField(result, cleared.AppId, "elevated");
                 break;
+            case MoonlightProgramPreference moonlight:
+                Object(result, "moonlight")["program"] = moonlight.Exe;
+                break;
             case LearnButtonPreference learned:
                 Learn(Array(Object(result, "remote"), "learned"), learned.Buttons);
                 break;

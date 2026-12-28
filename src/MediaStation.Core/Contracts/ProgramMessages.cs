@@ -59,8 +59,11 @@ public sealed record ShellProgram(string ProgramKey, string Name, ImageRef? Icon
     public override string ToString() => $"ShellProgram {{ NameLength = {Name.Length}, TileAppId = {TileAppId} }}";
 }
 
-/// <summary>The answer to <see cref="RequestPrograms"/>, envelope type <c>programs</c>: the whole list, sorted by name in the language of the texts.</summary>
-public sealed record ShellPrograms(IReadOnlyList<ShellProgram> Programs)
+/// <summary>
+/// The answer to <see cref="RequestPrograms"/>, envelope type <c>programs</c>: the whole list, sorted by name in the language of the texts.
+/// <see cref="MoonlightProgramKey"/> is the row of the current Moonlight program, or <c>null</c> when it is not on the list or there is none.
+/// </summary>
+public sealed record ShellPrograms(IReadOnlyList<ShellProgram> Programs, string? MoonlightProgramKey)
 {
     public override string ToString() => $"ShellPrograms {{ Programs = {Programs.Count} }}";
 }

@@ -177,9 +177,19 @@ public class ShellMessageGateTests
         Assert.Equal(new OpenMoonlight(), open.Intent);
     }
 
-    // The refreshHosts of every computer is ticket 3.8: here it needs its computer.
+    // A refreshHosts without a computer is the whole list of the Moonlight section (ticket 3.8).
+    [Fact]
+    public void The_intents_of_the_Moonlight_section_are_accepted()
+    {
+        var refresh = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("refreshHosts", "{}"), Origin));
+        var link = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("openLink", "{\"link\":\"moonlightDownload\"}"), Origin));
+
+        Assert.Equal(new RefreshHosts(), refresh.Intent);
+        Assert.Equal(new OpenLink(ShellLink.MoonlightDownload), link.Intent);
+    }
+
     [Theory]
-    [InlineData("refreshHosts", "{}")]
+    [InlineData("openLink", "{\"link\":\"https://kino.example\"}")]
     [InlineData("refreshHosts", "{\"hostId\":\"\"}")]
     [InlineData("openMoonlight", "null")]
     public void Bad_intents_of_the_screen_of_a_computer_are_rejected(string type, string payload)

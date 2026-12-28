@@ -91,6 +91,11 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     [JsonIgnore]
     public IReadOnlyList<string> RemovedProfiles { get; init; } = NoRemovedProfiles;
 
+    /// <summary>The <c>moonlight.program</c> field: the full path of the <c>.exe</c> of Moonlight that the user picked, or <c>null</c> (AD-29).</summary>
+    // No message carries the path: it can hold the name of the Windows account.
+    [JsonIgnore]
+    public string? MoonlightProgram { get; init; }
+
     /// <summary>
     /// The <c>remote.learned</c> field: the buttons the user taught (AD-28), in the order of the file. No message carries them, because a code of a button
     /// is only in the file and in memory (E04-REQ-09).
@@ -120,13 +125,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal))
         && OwnApps.SequenceEqual(other.OwnApps)
         && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal)
+        && MoonlightProgram == other.MoonlightProgram
         && Learned.SequenceEqual(other.Learned);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count, Learned.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, (RemovedProfiles.Count, Learned.Count), MoonlightProgram);
 
-    // The typed texts are in no ToString() (E01-REQ-12), and no code of a button (E04-REQ-09).
+    // The typed texts are in no ToString() (E01-REQ-12), no path (AD-29) and no code of a button (E04-REQ-09).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, Learned = {Learned.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, MoonlightProgram = {MoonlightProgram is not null}, Learned = {Learned.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -144,9 +150,16 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(OwnProgramPreference), "addProgram")]
 [JsonDerivedType(typeof(ProgramPreference), "setProgram")]
 [JsonDerivedType(typeof(TileElevatedPreference), "setTileElevated")]
+[JsonDerivedType(typeof(MoonlightProgramPreference), "setMoonlightProgram")]
 [JsonDerivedType(typeof(LearnButtonPreference), "learnButton")]
 [JsonDerivedType(typeof(RemoteResetPreference), "resetRemote")]
 public abstract record PreferenceChange;
+
+/// <summary>Writes <c>moonlight.program</c>; the other fields of <c>moonlight</c> and of the file stay.</summary>
+public sealed record MoonlightProgramPreference(string Exe) : PreferenceChange
+{
+    public override string ToString() => $"MoonlightProgramPreference {{ Length = {Exe.Length} }}";
+}
 
 /// <summary>
 /// Adds the buttons of one confirmed learning to <c>remote.learned</c> (AD-28). An entry with the same source and code goes first, and the other fields of

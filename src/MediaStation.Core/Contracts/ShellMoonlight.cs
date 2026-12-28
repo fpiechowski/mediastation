@@ -48,11 +48,34 @@ public sealed record ShellComputer(string HostId, string Name, ComputerState Sta
     public override string ToString() => $"ShellComputer {{ HostId = {HostId}, State = {State}, ListState = {ListState}, Games = {Games.Count} }}";
 }
 
-/// <summary>
-/// The content of the screen of a computer, envelope type <c>moonlight</c> (AD-26, AD-29): the whole state with its own <see cref="Rev"/>, so the newest wins.
-/// <see cref="MoonlightAppId"/> is the entry of the registry that opens the whole Moonlight application, or <c>null</c> when there is none.
-/// </summary>
-public sealed record ShellMoonlight(long Rev, string? MoonlightAppId, IReadOnlyList<ShellComputer> Computers)
+/// <summary>The Moonlight program of this device: its state and its version, or <c>null</c> when the version cannot be read. No path.</summary>
+public sealed record ShellMoonlightProgram(MoonlightProgramState State, string? Version);
+
+/// <summary>Why the window of Moonlight did not open (E03-REQ-09).</summary>
+public enum OpenFailureReason
 {
-    public override string ToString() => $"ShellMoonlight {{ Rev = {Rev}, MoonlightAppId = {MoonlightAppId}, Computers = {Computers.Count} }}";
+    Failed,
+    MoonlightMissing,
+}
+
+/// <summary>The last start of the Moonlight window that failed. <see cref="Seq"/> grows with each failure, so the Shell knows a new one.</summary>
+public sealed record ShellOpenFailure(long Seq, OpenFailureReason Reason);
+
+/// <summary>
+/// The content of the screen of a computer and of the Moonlight section, envelope type <c>moonlight</c> (AD-26, AD-29): the whole state with its own
+/// <see cref="Rev"/>, so the newest wins. <see cref="MoonlightAppId"/> is the entry of the registry that opens the whole Moonlight application, and
+/// <see cref="LinkAppId"/> the entry that opens the website of Moonlight, or <c>null</c> when there is none. <see cref="Refreshing"/> says that "Refresh the
+/// list" runs. <see cref="Program"/> is <c>null</c> while the search for Moonlight has no answer.
+/// </summary>
+public sealed record ShellMoonlight(
+    long Rev,
+    string? MoonlightAppId,
+    string? LinkAppId,
+    IReadOnlyList<ShellComputer> Computers,
+    bool Refreshing,
+    ShellMoonlightProgram? Program,
+    ShellOpenFailure? OpenFailure)
+{
+    public override string ToString() =>
+        $"ShellMoonlight {{ Rev = {Rev}, MoonlightAppId = {MoonlightAppId}, Computers = {Computers.Count}, Refreshing = {Refreshing}, Program = {Program}, OpenFailure = {OpenFailure} }}";
 }

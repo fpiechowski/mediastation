@@ -5,6 +5,7 @@ using System.Linq;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
 using MediaStation.Core.Config;
+using MediaStation.Core.Moonlight;
 
 namespace MediaStation.App.Hosts.Moonlight;
 
@@ -31,15 +32,12 @@ internal static partial class MoonlightCli
     /// <summary>Failed-start stage of an entry in app mode (AD-15): no window of the app (Qt or SDL) came up in the window timeout.</summary>
     public const string StageNoWindow = "noWindow";
 
-    /// <summary>Folder of the default installation under <c>%ProgramFiles%</c>.</summary>
-    private const string DefaultInstallFolder = "Moonlight Game Streaming";
-
     /// <summary>The default client path: <c>&lt;programFiles&gt;\Moonlight Game Streaming\Moonlight.exe</c>.</summary>
     public static string DefaultExecutable(string programFiles)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(programFiles);
 
-        return Path.Combine(programFiles, DefaultInstallFolder, "Moonlight.exe");
+        return Path.Combine(programFiles, MoonlightProgramRules.DefaultInstallFolder, MoonlightProgramRules.FileName);
     }
 
     /// <summary>How long the host waits for the stream window: the rule of every process host (<see cref="HostWindow.Timeout"/>).</summary>

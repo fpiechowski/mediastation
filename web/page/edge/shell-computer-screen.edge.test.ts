@@ -29,7 +29,7 @@ const GAMES = Array.from({ length: 14 }, (_, index) => {
 });
 
 const computer = (state: string, listState: string, games: object[] = []) => ({ hostId: HOST, name: 'TEST-PC-1', state, listState, games });
-const moonlight = (rev: number, state: string, listState: string, games?: object[]) => ({ rev, moonlightAppId: 'moonlight', computers: [computer(state, listState, games)] });
+const moonlight = (rev: number, state: string, listState: string, games?: object[]) => ({ rev, moonlightAppId: 'moonlight', linkAppId: null, refreshing: false, program: null, openFailure: null, computers: [computer(state, listState, games)] });
 
 /** Each body with the message that gives it; each one opens the screen again. */
 const BODIES = [
