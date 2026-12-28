@@ -3,7 +3,7 @@ title: 'Użytkownik uczy jeden przycisk pilota i potwierdza go w próbie'
 type: feature
 ticket: '1'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: 'dc0e7b91ca98666ac81911b8f063f7d715121057'
 route: full
 route_source: pinned
@@ -263,7 +263,7 @@ settings.remote   [ { function, learned } ]   zawsze 8 pozycji
 - `dotnet test --filter "Category!=Desktop"` -- expected: zero czerwonych testów. Pełny wynik idzie do `%TEMP%\mediastation-briefs\4.1-dev-test-<k>.log`; ścieżka i każdy czerwony test idą do planu.
 - `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` w `web/`, w tej kolejności -- expected: kod 0.
 - `npm run contracts`, `npm run build:shell`, `npm run test:edge` w `web/` (Edge headless) -- expected: kod 0, zrzuty w `artifacts/l3-remote/`; obejrzyj zrzuty `pl` i `en` w trzech skalach i porównaj z makietą.
-- `tools/run-gates.ps1`, bez `NO_COLOR`, w tle, z limitem co najmniej 90 min -- expected: ostatnia linia `GATE PASS`. Uruchom, gdy Ticket Lead zleci bramkę w etapie dev.
+- `tools/run-gates.ps1` -- nie biegnie w etapie dev ani review (decyzja użytkownika 2026-12-28); biegnie przy scaleniu biletu.
 
 **Live (not-applicable: live checks off):**
 - Nauka prawdziwego przycisku pilota (klawisz i HID), próba z „Zostaw” i bez, restart App: `not-applicable`, `live checks off`.
@@ -301,7 +301,7 @@ Etap dev, 2026-12-27 i 2026-12-28, maszyna ALDER (`B760 Pro RS/D4`), baza `dc0e7
 - Przebieg 6 (`4.1-dev-test-6.log`), pełny, na kodzie `d6da7dde`: 8227 z 8227 zielone.
 - `npm ci`, `npm run contracts`, `npm run typecheck`: kod 0. `npm test`: 2812 z 2812 (`4.1-dev-test-2.log`).
 - `npm run build:shell`, `npm run test:edge`: kod 0 (`4.1-dev-test-3.log`). Zrzuty w `artifacts/l3-remote/` obejrzane w `pl` i `en`, w trzech skalach; zgodne z makietą i EXPERIENCE.
-- GATE_RESULT
+- Pełna bramka: nie biegła w etapie dev (decyzja użytkownika 2026-12-28, 83e6fce9); biegnie przy scaleniu biletu. Jedna próba o 05:13 została zatrzymana poza kolejką i nie jest czerwonym biegiem. Po ostatnim biegu testów gałąź scaliła `master` (`356d21c4`); sprawdzenia na `HEAD` robi etap review.
 - Punkty live: `not-applicable`, `live checks off`.
 
 **Ryzyka.** Fizyczny pilot, kolejność raportu HID i klawisza, utrata pierwszego planu w prawdziwym Windows: sprawdza je akceptacja epiki na UM760. Klawisz Windows naciśnięty w kroku otwiera menu Start i kończy krok bez zmian.
