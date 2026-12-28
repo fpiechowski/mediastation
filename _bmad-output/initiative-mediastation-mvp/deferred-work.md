@@ -6659,7 +6659,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: `Load` daje pustą pamięć także wtedy, gdy plik jest tylko chwilowo zablokowany albo ma nowszy `schemaVersion`. Następny dobry odczyt magazynu zapisuje wtedy nowy plik na miejscu starego. Ginie znak `SawRunningGame`, więc zero po HTTP znowu znaczy `unknown`. Każdy komputer dostaje znak `Leading`, więc przy wbudowanym rejestrze i bez kolejności użytkownika komputery mogą zmienić miejsce. Dziś produkcja nie ma czytnika magazynu, więc nic nie zapisuje pliku. Naprawa: ponowić odczyt zablokowanego pliku, a plik z innym `schemaVersion` odłożyć pod inną nazwą przed zapisem.
 owner: 3.10
-status: open
+status: done 2026-12-28
+resolution: ticket 3.10: `Load` czyta zablokowany plik do 3 razy co 100 ms, a `Save` odkłada najpierw plik z innym `schemaVersion` jako `moonlight-catalog.schema-<n>.json`; gdy odłożenie się nie uda, nie zapisuje i daje `moonlightCatalogWriteFailed`; testy `MoonlightCatalogTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-618: czytnik magazynu Moonlight, który zawiśnie, blokuje każdy następny odczyt
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6668,7 +6669,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Core czeka na `MoonlightStoreRead` bez terminu. Gdy `IMoonlightStoreReader.Read` nie wróci, koniec Moonlight tylko prosi o następny odczyt, a ten nie rusza do restartu aplikacji. Nieczytelny magazyn nie odsłania wtedy kafelka Moonlight. Dziś nie ma czytnika, więc to się nie zdarza. Naprawa: czytnik z 3.10 dostaje limit czasu, a po nim adapter odpowiada `unreadable` z kodem `readFailed`.
 owner: 3.10
-status: open
+status: done 2026-12-28
+resolution: ticket 3.10: `MoonlightCatalog` czeka na `IMoonlightStoreReader.Read` najwyżej 5 s (`StoreTimeout`), potem odpowiada `Unreadable`/`ReadFailed`, a spóźniony wynik odrzuca; testy `MoonlightCatalogTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-619: nowy kafelek WWW na zakładce Game staje przed komputerami
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

@@ -425,6 +425,141 @@ public sealed class MoonlightCatalogTests : IDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(1800), MoonlightCatalog.BeforeStartTimeout);
     }
 
+    // M1 (DW-617): a file that another program locks for a moment is not lost.
+    [Fact]
+    public void A_memory_file_that_is_locked_for_a_moment_is_read_again()
+    {
+        Read(Catalog(memory: CatalogMemory.Empty), Stored(Uuid1, 1));
+        var locked = new FileStream(Memory, FileMode.Open, FileAccess.Read, FileShare.None);
+        var time = new PauseTime(_ => locked.Dispose());
+
+        var memory = MoonlightCatalogFile.Load(Memory, _log, time);
+
+        Assert.Equal(Uuid1, Assert.Single(memory.Computers).Uuid);
+        Assert.Equal([TimeSpan.FromMilliseconds(100)], time.Pauses);
+        Assert.Empty(_log.Entries);
+    }
+
+    // M1 (DW-617)
+    [Fact]
+    public void A_memory_file_that_stays_locked_is_no_memory_after_three_attempts()
+    {
+        Read(Catalog(memory: CatalogMemory.Empty), Stored(Uuid1, 1));
+        using var locked = new FileStream(Memory, FileMode.Open, FileAccess.Read, FileShare.None);
+        var time = new PauseTime();
+
+        var memory = MoonlightCatalogFile.Load(Memory, _log, time);
+
+        Assert.Empty(memory.Computers);
+        Assert.Equal([TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(100)], time.Pauses);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal("moonlightCatalogIgnored", entry.Msg);
+        Assert.Equal("unreadable", entry.Data!["reason"]);
+    }
+
+    // M2 (DW-617): the file of another version stays on disk under its own name.
+    [Fact]
+    public void A_memory_file_of_another_schema_version_is_set_aside_before_the_write()
+    {
+        const string newer = "{\"schemaVersion\":2,\"everListed\":true,\"computers\":[]}";
+        Directory.CreateDirectory(Path.GetDirectoryName(Memory)!);
+        File.WriteAllText(Memory, newer);
+        var catalog = Catalog(memory: MoonlightCatalogFile.Load(Memory, _log));
+
+        Read(catalog, Stored(Uuid1, 1));
+
+        Assert.Equal(newer, File.ReadAllText(SetAside));
+        Assert.Equal(Uuid1, Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers).Uuid);
+    }
+
+    // M2 (DW-617): with no place for the old file there is no write; the next read of the store tries again.
+    [Fact]
+    public void A_memory_file_that_cannot_be_set_aside_is_not_written_over_until_it_can()
+    {
+        const string newer = "{\"schemaVersion\":2,\"everListed\":true,\"computers\":[]}";
+        Directory.CreateDirectory(SetAside);
+        File.WriteAllText(Memory, newer);
+        var catalog = Catalog(memory: CatalogMemory.Empty);
+
+        Read(catalog, Stored(Uuid1, 1));
+
+        Assert.Equal(newer, File.ReadAllText(Memory));
+        Assert.Equal(["moonlightCatalogWriteFailed"], _log.Messages());
+
+        Directory.Delete(SetAside);
+        Read(catalog, Stored(Uuid1, 1));
+
+        Assert.Equal(newer, File.ReadAllText(SetAside));
+        Assert.Single(MoonlightCatalogFile.Load(Memory, _log).Computers);
+    }
+
+    // T1 (DW-618): a reader that hangs does not stop the next read.
+    [Fact]
+    public void A_reader_that_hangs_is_read_failed_after_five_seconds_and_the_next_read_works()
+    {
+        var time = new CountingTime();
+        using var release = new ManualResetEventSlim();
+        _reader.Result = () =>
+        {
+            release.Wait(Patience);
+            return StoreRead.Ok([]);
+        };
+        var catalog = Catalog(CatalogMemory.Empty, time);
+
+        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        Assert.True(time.Timer.Wait(Patience), "no time limit");
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        Assert.False(_posted.TryTake(out _, 200, TestContext.Current.CancellationToken), "an answer before the limit of 5 s");
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        var hung = Next<MoonlightStoreRead>();
+        var next = Read(catalog, Stored(Uuid1, 1));
+        release.Set();
+
+        Assert.Equal((MoonlightStoreStatus.Unreadable, MoonlightStoreError.ReadFailed), (hung.Status, hung.Error!.Value));
+        Assert.Equal(MoonlightStoreStatus.Ok, next.Status);
+        Assert.Equal(TimeSpan.FromSeconds(5), MoonlightCatalog.StoreTimeout);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal("moonlightStoreReadFailed", entry.Msg);
+        Assert.Equal("TimeoutException", entry.Data!["reason"]);
+    }
+
+    // T2 (DW-618): the result that comes after the limit changes neither the memory nor the keys, and there is no second answer.
+    [Fact]
+    public void A_result_after_the_limit_is_dropped()
+    {
+        var computer = Fake("sunshine", "running");
+        var time = new CountingTime();
+        var https = new KeyWatch();
+        var catalog = Catalog(CatalogMemory.Empty, time, https);
+        var good = new StoredClient("CERTIFICATE-1", "KEY-1");
+        _reader.Result = () => StoreRead.Ok([Stored(Uuid1, computer.Port)], good);
+        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        Next<MoonlightStoreRead>();
+        var before = File.ReadAllBytes(Memory);
+        using var release = new ManualResetEventSlim();
+        using var returned = new ManualResetEventSlim();
+        _reader.Result = () =>
+        {
+            release.Wait(Patience);
+            returned.Set();
+            return StoreRead.Ok([Stored(Uuid2, 2)], new StoredClient("CERTIFICATE-2", "KEY-2"));
+        };
+
+        time.Timer.Reset();
+        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        Assert.True(time.Timer.Wait(Patience), "no time limit");
+        time.Advance(MoonlightCatalog.StoreTimeout);
+        Next<MoonlightStoreRead>();
+        release.Set();
+        Assert.True(returned.Wait(Patience));
+
+        Assert.False(_posted.TryTake(out _, 200, TestContext.Current.CancellationToken), "a second answer");
+        Assert.Equal(before, File.ReadAllBytes(Memory));
+        // The fake clock also holds the limits of the question, and they do not move here.
+        Ask(catalog, Uuid1);
+        Assert.Equal(good, https.Client);
+    }
+
     [Fact]
     public void The_port_has_only_read_operations()
     {
@@ -446,9 +581,9 @@ public sealed class MoonlightCatalogTests : IDisposable
         true,
         computers.Select(c => new RememberedComputer(c.Uuid, c.Name, c.Paired, false, false, c.Addresses, c.Games)).ToArray()));
 
-    private MoonlightCatalog Catalog(CatalogMemory memory)
+    private MoonlightCatalog Catalog(CatalogMemory memory, TimeProvider? time = null, IMoonlightHttps? https = null)
     {
-        var catalog = new MoonlightCatalog(_reader, Memory, memory, _posted.Add, _log, new FakeMoonlightHttps());
+        var catalog = new MoonlightCatalog(_reader, Memory, memory, _posted.Add, _log, https ?? new FakeMoonlightHttps(), time);
         _owned.Add(catalog);
         return catalog;
     }
@@ -474,6 +609,50 @@ public sealed class MoonlightCatalogTests : IDisposable
         _posted.TryTake(out var message, (int)Patience.TotalMilliseconds, TestContext.Current.CancellationToken)
             ? Assert.IsType<T>(message)
             : throw new TimeoutException("The catalog posted nothing.");
+
+    private string SetAside => Path.Combine(_data, "data", "moonlight-catalog.schema-2.json");
+
+    // The pauses before a locked file is read again, with no wait; a test can free the file in one.
+    private sealed class PauseTime(System.Action<int>? onPause = null) : TimeProvider
+    {
+        public List<TimeSpan> Pauses { get; } = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Pauses.Add(dueTime);
+            onPause?.Invoke(Pauses.Count);
+            return base.CreateTimer(callback, state, TimeSpan.Zero, period);
+        }
+    }
+
+    // A fake clock that says when a timer is there, so that a test does not move the time before the limit runs.
+    private sealed class CountingTime : Microsoft.Extensions.Time.Testing.FakeTimeProvider
+    {
+        public ManualResetEventSlim Timer { get; } = new();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Timer.Set();
+            return timer;
+        }
+    }
+
+    // Keeps the client key of the last question over HTTPS.
+    private sealed class KeyWatch : IMoonlightHttps
+    {
+        public StoredClient? Client { get; private set; }
+
+        public Task<MoonlightHttpsAnswer> AskAsync(MoonlightHttpsQuestion question, CancellationToken limit)
+        {
+            Client = question.Client;
+            return Task.FromResult(MoonlightHttpsAnswer.Failed(MoonlightHttpsFailure.Connect));
+        }
+
+        public void Dispose()
+        {
+        }
+    }
 
     private sealed class FakeReader : IMoonlightStoreReader
     {

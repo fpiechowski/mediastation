@@ -611,12 +611,13 @@ public static class CompositionRoot
         // AD-31: the program list and its icons are read on a thread of their own.
         var programList = new ProgramListPort(AppsFolderReader.Read, File.Exists, Paths.Images, loop.Post, log, time);
 
-        // AD-29: the computers of Moonlight. This build has no reader of the store yet (ticket 3.10), so the home screen of the user stays as it is.
+        // AD-29: the computers of Moonlight, from its store in HKCU, which MediaStation only reads.
         // The key of Moonlight stands in one named container while a connection runs. A crash can leave it, so it goes here: after the instance mutex
         // and before the first connection.
         var moonlightKey = new MoonlightClientKey(MoonlightClientKey.ContainerName, log);
         moonlightKey.SweepAtStart();
-        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images);
+        var moonlightStore = new MoonlightStoreReader(Microsoft.Win32.Registry.CurrentUser, log, time);
+        var moonlightCatalog = new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images);
 
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));

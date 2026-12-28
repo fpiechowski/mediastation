@@ -3,8 +3,8 @@ title: 'MediaStation czyta prawdziwe komputery z magazynu Moonlight'
 type: feature
 ticket: '10'
 created: '2026-12-28'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: 'a75f5e711a141bee17cf28f4cc238d8ec9f0f647'
 route: full
 route_source: pinned
 risk: high

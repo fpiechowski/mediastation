@@ -1,0 +1,155 @@
+{
+  "keys": [
+    {
+      "path": "",
+      "values": [
+        { "name": "abstouchmode", "kind": "String", "value": "false" },
+        { "name": "audiocfg", "kind": "DWord", "value": 0 },
+        { "name": "autoadjustbitrate", "kind": "String", "value": "false" },
+        { "name": "backgroundgamepad", "kind": "String", "value": "false" },
+        { "name": "bitrate", "kind": "DWord", "value": 0 },
+        { "name": "capturesyskeys", "kind": "DWord", "value": 0 },
+        { "name": "certificate", "kind": "String", "value": "@ByteArray({{clientCertificate}})" },
+        { "name": "confwarnings", "kind": "String", "value": "false" },
+        { "name": "connwarnings", "kind": "String", "value": "false" },
+        { "name": "defaultver", "kind": "DWord", "value": 0 },
+        { "name": "detectnetblocking", "kind": "String", "value": "false" },
+        { "name": "fps", "kind": "DWord", "value": 0 },
+        { "name": "framepacing", "kind": "String", "value": "false" },
+        { "name": "gameopts", "kind": "String", "value": "false" },
+        { "name": "gamepadmouse", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "height", "kind": "DWord", "value": 0 },
+        { "name": "hostaudio", "kind": "String", "value": "false" },
+        { "name": "keepawake", "kind": "String", "value": "false" },
+        { "name": "key", "kind": "String", "value": "@ByteArray({{clientKey}})" },
+        { "name": "language", "kind": "DWord", "value": 0 },
+        { "name": "latestsupportedversion-v1", "kind": "String", "value": "6.2.0" },
+        { "name": "mdns", "kind": "String", "value": "false" },
+        { "name": "mouseacceleration", "kind": "String", "value": "false" },
+        { "name": "multicontroller", "kind": "String", "value": "false" },
+        { "name": "muteonfocusloss", "kind": "String", "value": "false" },
+        { "name": "packetsize", "kind": "DWord", "value": 0 },
+        { "name": "quitAppAfter", "kind": "String", "value": "false" },
+        { "name": "renderer", "kind": "DWord", "value": 0 },
+        { "name": "reversescroll", "kind": "String", "value": "false" },
+        { "name": "richpresence", "kind": "String", "value": "false" },
+        { "name": "showperfoverlay", "kind": "String", "value": "false" },
+        { "name": "swapfacebuttons", "kind": "String", "value": "false" },
+        { "name": "swapmousebuttons", "kind": "String", "value": "false" },
+        { "name": "uidisplaymode", "kind": "DWord", "value": 0 },
+        { "name": "uniqueid", "kind": "String", "value": "0123456789ABCDEF" },
+        { "name": "unlockbitrate", "kind": "String", "value": "false" },
+        { "name": "videocfg", "kind": "DWord", "value": 0 },
+        { "name": "videodec", "kind": "DWord", "value": 0 },
+        { "name": "vsync", "kind": "String", "value": "false" },
+        { "name": "width", "kind": "DWord", "value": 0 },
+        { "name": "windowmode", "kind": "DWord", "value": 0 },
+        { "name": "yuv444", "kind": "String", "value": "false" }
+      ]
+    },
+    {
+      "path": "gcmapping",
+      "values": [
+        { "name": "size", "kind": "QWord", "value": 0 }
+      ]
+    },
+    {
+      "path": "hosts",
+      "values": [
+        { "name": "size", "kind": "QWord", "value": 1 }
+      ]
+    },
+    {
+      "path": "hosts\\1",
+      "values": [
+        { "name": "customname", "kind": "String", "value": "false" },
+        { "name": "hostname", "kind": "String", "value": "TEST-PC-1" },
+        { "name": "ipv6address", "kind": "String", "value": "" },
+        { "name": "ipv6port", "kind": "DWord", "value": 0 },
+        { "name": "localaddress", "kind": "String", "value": "127.0.0.1" },
+        { "name": "localport", "kind": "DWord", "value": 47989 },
+        { "name": "mac", "kind": "Binary", "value": "AAAAAAAA" },
+        { "name": "manualaddress", "kind": "String", "value": "" },
+        { "name": "manualport", "kind": "DWord", "value": 0 },
+        { "name": "nvidiasw", "kind": "String", "value": "false" },
+        { "name": "remoteaddress", "kind": "String", "value": "203.0.113.7" },
+        { "name": "remoteport", "kind": "DWord", "value": 47989 },
+        { "name": "srvcert", "kind": "String", "value": "@ByteArray({{serverCertificate}})" },
+        { "name": "uuid", "kind": "String", "value": "00000000-0000-4000-8000-000000000001" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps",
+      "values": [
+        { "name": "size", "kind": "QWord", "value": 6 }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\1",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "false" },
+        { "name": "id", "kind": "DWord", "value": 1001 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-1" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\2",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "false" },
+        { "name": "id", "kind": "DWord", "value": 1002 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-2" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\3",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "false" },
+        { "name": "id", "kind": "DWord", "value": 1003 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-3" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\4",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "false" },
+        { "name": "id", "kind": "DWord", "value": 1004 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-4" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\5",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "false" },
+        { "name": "id", "kind": "DWord", "value": 1005 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-5" }
+      ]
+    },
+    {
+      "path": "hosts\\1\\apps\\6",
+      "values": [
+        { "name": "appcollector", "kind": "String", "value": "false" },
+        { "name": "directlaunch", "kind": "String", "value": "false" },
+        { "name": "hdr", "kind": "String", "value": "false" },
+        { "name": "hidden", "kind": "String", "value": "true" },
+        { "name": "id", "kind": "DWord", "value": 1006 },
+        { "name": "name", "kind": "String", "value": "TEST-GAME-6" }
+      ]
+    }
+  ]
+}

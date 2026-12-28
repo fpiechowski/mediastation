@@ -40,14 +40,17 @@ internal sealed record StoredComputer(
 /// </summary>
 internal sealed record StoreRead(MoonlightStoreStatus Status, MoonlightStoreError? Error, IReadOnlyList<StoredComputer> Computers, StoredClient? Client = null)
 {
+    /// <summary><c>false</c> only with <see cref="MoonlightStoreStatus.Ok"/>: the store of Moonlight is there and has no array of computers.</summary>
+    public bool HasList { get; init; } = true;
+
     public static StoreRead Ok(IReadOnlyList<StoredComputer> computers, StoredClient? client = null) => new(MoonlightStoreStatus.Ok, null, computers, client);
 
     public static StoreRead Unreadable(MoonlightStoreError error) => new(MoonlightStoreStatus.Unreadable, error, []);
 }
 
 /// <summary>
-/// The reader of the store of Moonlight (AD-29). It only reads, with no network. This build has no implementation: the format comes from the probe report
-/// (ticket 3.10).
+/// The reader of the store of Moonlight (AD-29). It only reads, with no network, and it throws nothing. <see cref="MoonlightStoreReader"/> is the one of the
+/// product.
 /// </summary>
 internal interface IMoonlightStoreReader
 {

@@ -44,6 +44,8 @@
     <Compile Include="..\MediaStation.Core.Tests\FakeMoonlightHost.cs" Link="FakeMoonlightHost.cs" />
     <!-- Ticket 3.3: the Moonlight catalog with its question over HTTPS and the key containers of Windows. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
+    <!-- Ticket 3.10: the reader of the store of Moonlight, on a private registry hive. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightStoreReader.cs" Link="App\MoonlightStoreReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightGamesReader.cs" Link="App\IMoonlightGamesReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCovers.cs" Link="App\MoonlightCovers.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
