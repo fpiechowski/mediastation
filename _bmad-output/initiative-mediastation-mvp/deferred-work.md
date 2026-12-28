@@ -6492,7 +6492,7 @@ reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, 
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
 status: done 2026-12-27
-resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”. Rzadkie granice w otwartym shadow DOM: DW-NEW-2.13-2.
+resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”. Rzadkie granice w otwartym shadow DOM: DW-645.
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6891,7 +6891,7 @@ source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza
 severity: low
 reason: Dwa komentarze modułu ekranów mówią, że tryb nie wysyła żadnego `Input.*`. Od backlog-65 jedno wejście wysyła `clickFirstProfile`. AD-19 i AD-23 dalej opisują kliknięcie jako „do zbudowania”, a bramę jako `error unexpected-screen`. Oba pliki są poza listą zmian ticketu. Naprawa: poprawić dwa komentarze i stan w architekturze (Winston) po scaleniu.
 
-### DW-NEW-2.13-1: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
+### DW-644: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
 origin: ticket 2.13 (Dev), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, ok. linia 375)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
@@ -6900,7 +6900,7 @@ reason: `dotnet test --filter "Category!=Desktop"` na `11140476` (log `%TEMP%\me
 owner: backlog
 status: open
 
-### DW-NEW-2.13-2: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia
+### DW-645: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia
 origin: niezależny przegląd 2.13 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
 location: `web/page/runtime/text-focus.ts` (`listen`, `onFocusIn`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
@@ -6910,7 +6910,7 @@ breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-2.13-3: strona, która w `blur` pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe `textFocus{false}`
+### DW-646: strona, która w `blur` pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe `textFocus{false}`
 origin: niezależny przegląd 2.13 (adversarial), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
 location: `web/page/runtime/text-focus.ts` (`onFocusOut`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
