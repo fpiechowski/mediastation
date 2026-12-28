@@ -6924,7 +6924,7 @@ breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
-### DW-NEW-5.2-1: zawieszony krok bramki trzyma mutex dłużej, niż inne bramki i sesje czekają
+### DW-647: zawieszony krok bramki trzyma mutex dłużej, niż inne bramki i sesje czekają
 origin: przegląd etapu dev biletu 5.2, 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/run-gates.ps1` (`$stepTable`, `$pureCheckTable`, `-MutexWaitMinutes`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
@@ -6933,7 +6933,7 @@ reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeni
 owner: backlog
 status: open
 
-### DW-NEW-5.2-2: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 8 razy w miesiącu
+### DW-648: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 8 razy w miesiącu
 origin: przegląd etapu dev #2 biletu 5.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym repo”)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`

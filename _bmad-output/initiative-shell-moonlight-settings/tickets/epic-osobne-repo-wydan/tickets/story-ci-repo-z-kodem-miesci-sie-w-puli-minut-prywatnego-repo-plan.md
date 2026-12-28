@@ -22,14 +22,14 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      Zawieszony krok z dużym limitem czasu trzyma mutex bramki dłużej niż domyślne czekanie innej bramki i niż limit czasu sesji (DW-NEW-5.2-1).
+      Zawieszony krok z dużym limitem czasu trzyma mutex bramki dłużej niż domyślne czekanie innej bramki i niż limit czasu sesji (DW-647).
     evidence: |-
       Limit kroku to 2 razy czas na dwóch rdzeniach, a lokalna bramka używa tych samych limitów. -MutexWaitMinutes ma domyślnie 120, a instrukcje sesji mówią o 90 min lub więcej.
     location: >-
       tools/run-gates.ps1 ($stepTable, -MutexWaitMinutes)
     severity: medium
   - summary: >-
-      DW-NEW-5.2-2: z szacunkiem ok. 138 min na bieg 1200 minut Windows prywatnego repo mieści ok. 8 pełnych biegów ci.yml, mniej niż 13 biegów z grudnia 2026.
+      DW-648: z szacunkiem ok. 138 min na bieg 1200 minut Windows prywatnego repo mieści ok. 8 pełnych biegów ci.yml, mniej niż 13 biegów z grudnia 2026.
     evidence: |-
       Suma kroków szacunku to 8224 s (docs/release.md, "Gate time on two cores"). AD-33 zakłada 45-90 min bramki na 2 vCPU i 420-780 min na miesiąc.
     location: >-
@@ -189,7 +189,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[patch]` Blind: `gh run list` pokazuje też biegi `pull_request` — dodane `--event push`.
   - `[low]` `[patch]` Blind: po wyczerpaniu minut biegi nie czekają — dokumentacja GitHub mówi „usage is blocked” (odczyt 2026-12-27); zdania w `docs/release.md` poprawione.
   - `[low]` `[patch]` Blind: lokalny tag może być stary — `git fetch origin +refs/tags/v1.2.3:refs/tags/v1.2.3` zamiast `ls-remote`.
-  - `[medium]` `[defer]` Blind: zawieszony krok z dużym limitem trzyma mutex bramki, a instrukcje sesji mówią „60 min or more” — `DW-NEW-5.2-1`.
+  - `[medium]` `[defer]` Blind: zawieszony krok z dużym limitem trzyma mutex bramki, a instrukcje sesji mówią „60 min or more” — `DW-647`.
   - `[low]` `[patch]` Blind: reguła `Filter` nie czyta `.mjs` ani `tools/` — dodane `.mjs`, `.mts`, `.js` w `web/`; `tools/` poza intencją (E05-REQ-07 mówi o `tests/` i `web/`), a pomiar w klonie bez pominiętych plików sprawdza odczyty bramki.
   - `[medium]` `[patch]` Blind: reguła `Filter` nie widzi ścieżek z interpolacją ani z `/` z przodu — `PathPrefix` w `CiWorkflowTests` i nowe wiersze testu.
   - `[low]` `[reject]` Blind: dwa całe pliki poza regułą `Filter` — to dane samej reguły i repo tymczasowe; lista pojedynczych ścieżek dodaje utrzymanie bez dzisiejszej szkody.
@@ -202,7 +202,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[patch]` Edge: odczyt z `.mjs`, `.js`, `.csproj`, `tools/` — jak wiersz Blind o `.mjs`.
   - `[low]` `[reject]` Edge: wyjątek na cały plik — jak wiersz Blind o dwóch plikach.
   - `[low]` `[reject]` Edge: literał regex w TypeScript może przesunąć tokenizer — napisy `'` i `"` kończą się w linii; poprawka wymaga rozpoznawania literałów regex.
-  - `[medium]` `[defer]` Edge: krok 120 min i `-MutexWaitMinutes` 120 — w `DW-NEW-5.2-1`.
+  - `[medium]` `[defer]` Edge: krok 120 min i `-MutexWaitMinutes` 120 — w `DW-647`.
   - `[low]` `[reject]` Edge: `gh api` bez limitu czasu — `gh` ma własne limity HTTP, job ma limit; własny proces z zabiciem to nowa złożoność.
   - `[low]` `[patch]` Edge: stary lokalny tag — jak wiersz Blind o tagu.
   - `[false]` `[reject]` Edge: szacunki czytane jak pomiary — stan pośredni, jak pierwszy wiersz.
@@ -223,9 +223,9 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 - verdicts: 27 findings — high 0, medium 5, low 19, false 3, maybe-false 0
 - Diff dla soczewek: `git diff master...HEAD` bez pliku planu.
 - findings:
-  - `[medium]` `[defer]` Blind: przy ok. 138 min na bieg 1200 minut mieści ok. 8 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-NEW-5.2-2`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.
+  - `[medium]` `[defer]` Blind: przy ok. 138 min na bieg 1200 minut mieści ok. 8 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-648`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.
   - `[low]` `[patch]` Blind: AD-20 ma dalej stare wartości obok nowych — poprawione wartości („90 min”, „najwyżej 60”); reguły (`push: ['**']`, „najwyżej 30 min”, „do zbudowania”, „pomiar”) idą do Winstona pod `Open`; zgodę Program Leada na nową wartość daje scalenie.
-  - `[low]` `[patch]` Blind: DW-526 i DW-410 nieaktualne — DW-526 zamknięty, DW-410 z linią Update; numer `DW-NEW-5.2-1` nadaje scalenie (reguła DW), więc zostaje.
+  - `[low]` `[patch]` Blind: DW-526 i DW-410 nieaktualne — DW-526 zamknięty, DW-410 z linią Update; numer `DW-647` nadaje scalenie (reguła DW), więc zostaje.
   - `[low]` `[patch]` Blind: nic nie sprawdza odczytów kroków `tools/` pod pominiętymi ścieżkami — reguła `Filter` czyta teraz `tools/*.test.mjs` z wierszem testu; wcześniejsze uzasadnienie (pomiar w klonie bez plików) odpadło razem z pomiarem; self-testy PowerShell zostają poza regułą (napisane w `docs/release.md`).
   - `[low]` `[reject]` Blind: wyjątki `NotReads` obejmują całe pliki — carried (2026-12-27): to dane reguły i repo tymczasowe.
   - `[low]` `[reject]` Blind: `ci.yml` płaci dwa razy za jeden commit (`release/x.y` na commicie `master`) — carried dla grupy `ci-<sha>` (AD-20); szukanie zielonego biegu w `ci.yml` to nowa złożoność poza E05-REQ-08.
@@ -238,7 +238,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[reject]` Edge: zawieszone `gh api` może zużyć minuty do limitu joba — carried (2026-12-27).
   - `[low]` `[patch]` Edge: stary lokalny ref gałęzi — jak wiersz Blind o `--prune`.
   - `[low]` `[patch]` Edge: paczka bez bramki może użyć starego `web/node_modules` — `npm ci` przed `package.ps1` w „Publish without the workflow”.
-  - `[medium]` `[defer]` Edge: limit 115 min prawie równy czekaniu na mutex — carried (`DW-NEW-5.2-1`).
+  - `[medium]` `[defer]` Edge: limit 115 min prawie równy czekaniu na mutex — carried (`DW-647`).
   - `[medium]` `[patch]` Edge: reguła widzi tylko literały — carried (2026-12-27): ścieżek ze zmiennych reguła nie może widzieć, komentarz w kodzie to mówi.
   - `[false]` `[reject]` Edge: czytelnik może wziąć limity za zmierzone — `docs/release.md` mówi „estimate, not a measurement”, a plan zapisuje niespełnione kryterium.
   - `[low]` `[reject]` Edge: `## Implementation Notes` bez obliczenia — dotyczy tylko pliku planu; obliczenie wpisuje ta próba przed finalizacją.
@@ -247,9 +247,9 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[patch]` Verification: AD-20 ma dalej stare wartości — jak wiersz Blind o AD-20.
   - `[low]` `[patch]` Intent: reguła `Filter` węższa niż „test czyta” — jak wiersz Blind o `tools/`.
   - `[low]` `[patch]` Intent: tabela nie pokazuje czasów wejściowych ani logów ALDER — `docs/release.md` mówi, że czas w tabeli to 2 razy najdłuższy czas, który bieg go dał, i wymienia bramki scalenia.
-  - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-NEW-5.2-1`).
+  - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-647`).
   - `[low]` `[patch]` Intent: AD-20 nie zgadza się sam ze sobą — jak wiersz Blind o AD-20.
-  - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o liczbie biegów (`DW-NEW-5.2-2`).
+  - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o liczbie biegów (`DW-648`).
 
 ## Independent review
 
@@ -269,9 +269,9 @@ Etap przeglądu, 2026-12-28 (auto), `bmad-review`, ran on ALDER (B760 Pro RS/D4)
 - `[low]` `[patch]` Adversarial, Edge (2 wiersze): AD-20 podaje „tabelę w tym pliku” i starą regułę 30 min jako dzisiejszą — poprawione miejsce tabeli, stara reguła ma „Przed ticketem 5.2”.
 - `[low]` `[patch]` Adversarial: kod nazywa szacunek pomiarem — `TableTimes` w `RunGatesScriptTests` i komentarz w `CiWorkflowTests`.
 - `[low]` `[patch]` Adversarial, Edge (3 wiersze): stary wyzwalacz w opisie `ReleaseWorkflowTests` i stary limit 90 min w `tools/adr-release-tests-in-default-configuration.md` — poprawione.
-- `[low]` `[patch]` Edge: `DW-NEW-5.2-1` cytuje „60 min or more”, a instrukcje mówią „90 min or more” — poprawione we wpisie i w `deferred`.
-- `[low]` `[defer]` Adversarial: zmiana tylko w `.agents/**`, `_bmad/**` albo `AGENTS.md` uruchamia pełny bieg — filtr narzuca E05-REQ-07; szerszy filtr jest drugą drogą naprawy w `DW-NEW-5.2-2`.
-- `[medium]` `[defer]` Adversarial: liczby AD-33 (45–90 min, 35–65 % puli) nie zgadzają się z szacunkiem — `DW-NEW-5.2-2`; tekst AD-33 należy do Winstona.
+- `[low]` `[patch]` Edge: `DW-647` cytuje „60 min or more”, a instrukcje mówią „90 min or more” — poprawione we wpisie i w `deferred`.
+- `[low]` `[defer]` Adversarial: zmiana tylko w `.agents/**`, `_bmad/**` albo `AGENTS.md` uruchamia pełny bieg — filtr narzuca E05-REQ-07; szerszy filtr jest drugą drogą naprawy w `DW-648`.
+- `[medium]` `[defer]` Adversarial: liczby AD-33 (45–90 min, 35–65 % puli) nie zgadzają się z szacunkiem — `DW-648`; tekst AD-33 należy do Winstona.
 - `[low]` `[defer]` Adversarial: AD-20 ma stary wyzwalacz i „do zbudowania” — plan zabrania zmiany reguł w AD-20; pod `Open` do Winstona.
 - `[low]` `[defer]` Edge: `_bmad/custom/fp-lead-core.toml:55` mówi o limicie joba 90 min — plik należy do Process Leada; pod `Open`.
 - `[low]` `[reject]` Adversarial: trwający bieg `ci.yml` liczy się jak brak biegu — tak mówi E05-REQ-08; log podaje numer i stan biegu, a `docs/release.md` każe czekać.
@@ -314,7 +314,7 @@ Etap dev, próba 2, 2026-12-28, ran on ALDER (płyta B760 Pro RS/D4), baza `d999
 
 **Przegląd** (próba 2: 27 wierszy; high 0, medium 5, low 19, false 3):
 - Naprawione w próbie 2: 13 wierszy `low` (wartości w AD-20; DW-526 i DW-410; reguła `Filter` czyta `tools/*.test.mjs`; tabela i logi w `docs/release.md`; ryzyko czerwonej bramki na 2 rdzeniach; `git fetch --prune`, `npm ci` i usunięcie tokenu w publikacji bez workflowu). Nowych poprawek `medium` nie ma.
-- Odłożone: DW-NEW-5.2-1 (zawieszony krok trzyma mutex bramki dłużej), DW-NEW-5.2-2 (ok. 8 pełnych biegów w 1200 minutach).
+- Odłożone: DW-647 (zawieszony krok trzyma mutex bramki dłużej), DW-648 (ok. 8 pełnych biegów w 1200 minutach).
 - Odrzucone: powody przy każdym wierszu `[reject]` w logu.
 - `followup_review_recommended: true`: filtr ścieżek, grupa `concurrency` i zapytanie o bieg nigdy nie biegną na GitHubie w teście. Liczby poprawek próby 1: high 0, medium 1.
 
@@ -353,12 +353,12 @@ Etap dev, 2026-12-27, ran on ALDER (płyta B760 Pro RS/D4), baza `c3a04610`. Pra
 - `tools/cut-release.ps1` -- z pomocy usunięty czas bramki (poprawka z przeglądu, poza listą zadań).
 - `docs/release.md` -- nowe CI, czas bramki na 2 rdzeniach, publikacja bez workflowu.
 - `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `ReleaseWorkflowTests.cs`, `RunGatesScriptTests.cs`, `FindGreenCiRunScriptTests.cs` (nowy).
-- `deferred-work.md` -- DW-417 zamknięty, nowy DW-NEW-5.2-1.
+- `deferred-work.md` -- DW-417 zamknięty, nowy DW-647.
 
 **Przegląd** (34 wiersze w `## Review Triage Log`; high 0):
 - Naprawione: ścieżki z prefiksem albo interpolacją w regule `Filter` (jedyny wpis `medium`); `.mjs`, `.mts`, `.js` w regule; glob i `{name}` w ścieżce; `docs/release.md`: commit bez biegu, `--event push`, zablokowane minuty, stary lokalny tag, warunek stopu i stare `artifacts`; czas bramki w `cut-release.ps1`.
 - Czeka na pomiar: liczba biegów na miesiąc w `docs/release.md`.
-- Odłożone: DW-NEW-5.2-1 (zawieszony krok trzyma mutex bramki dłużej).
+- Odłożone: DW-647 (zawieszony krok trzyma mutex bramki dłużej).
 - Odrzucone: powody przy każdym wierszu `[reject]` w logu.
 - `followup_review_recommended: true`: filtr ścieżek, grupa `concurrency` i zapytanie o bieg nigdy nie biegną na GitHubie w teście. Liczby poprawek: high 0, medium 1.
 
