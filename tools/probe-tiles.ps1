@@ -102,7 +102,7 @@ function Get-ProbeTreeIdsFrom {
 }
 
 function Stop-ProbeTree {
-    # Stops a process that the probe started, and its descendants (children first). A process that ended is left alone.
+    # Stops a process that the probe started, and its descendants. A process that ended is left alone.
     param([System.Diagnostics.Process]$Process)
     if ($null -eq $Process -or $Process.HasExited) { return }
     # Read before the slow list of processes: a process that ends meanwhile (a child of Edge after its parent) has no start time any more.
@@ -110,11 +110,14 @@ function Stop-ProbeTree {
     if ($null -eq $started) { return }
     # An open handle keeps the pid of the root from a second use while its children are searched.
     $null = $Process.Handle
-    # One read of the list can fail or lack a child. So it is read again after each stop, until a complete read shows no child. An entry of
-    # an earlier read stays, so a grandchild is still found when its parent is gone; a later entry of the same pid replaces it.
+    # One read of the list can fail or lack a child. So it is read again after each stop. Only a complete read that was taken after the root
+    # ended, and that shows no child, ends the search: the root can start no child any more. An entry of an earlier read stays, so a grandchild
+    # is still found when its parent is gone; a later entry of the same pid replaces it.
     $seen = @{}
+    $reads = 0
     $watch = [System.Diagnostics.Stopwatch]::StartNew()
     while ($true) {
+        $ended = $Process.HasExited
         $list = @()
         try { $list = @(Get-CimInstance Win32_Process -ErrorAction Stop) } catch { Write-Verbose 'the list of processes cannot be read' }
         foreach ($entry in $list) { $seen[[int]$entry.ProcessId] = $entry }
@@ -122,16 +125,21 @@ function Stop-ProbeTree {
         # A complete list holds the process that reads it.
         $complete = $current -contains $PID
         $children = @(Get-ProbeTreeIdsFrom -Processes @($seen.Values) -RootId $Process.Id -RootStart $started | Where-Object { $_ -ne $Process.Id -and $current -contains $_ })
+        if ($ended -and $complete -and $children.Count -eq 0) { return }
+        # The limit does not count for the first two reads: a stop with no read after it proves nothing.
+        $reads++
+        if ($reads -gt 2 -and $watch.ElapsedMilliseconds -ge $script:TreeLimitMs) { break }
         for ($i = $children.Count - 1; $i -ge 0; $i--) { Stop-Process -Id $children[$i] -Force -ErrorAction SilentlyContinue }
-        if (-not $Process.HasExited) { Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue }
-        [void]$Process.WaitForExit(5000)
-        if ($complete -and $children.Count -eq 0) { return }
-        if ($watch.ElapsedMilliseconds -ge $script:TreeLimitMs) { break }
+        if (-not $ended) {
+            Stop-Process -Id $Process.Id -Force -ErrorAction SilentlyContinue
+            [void]$Process.WaitForExit(5000)
+        }
         Start-Sleep -Milliseconds 100
     }
-    $why = 'the list of processes cannot be read'
+    $why = 'the list of processes cannot be read whole'
     if ($complete) { $why = 'still in the list: ' + ($children -join ', ') }
-    Write-Host "PROBLEM a child of process $($Process.Id) can still run ($why)."
+    if (-not $ended) { $why = 'it did not end' }
+    Write-Host "PROBLEM process $($Process.Id) or a child of it can still run ($why)."
 }
 
 function Test-ProbeOwnFolder {
@@ -1362,10 +1370,11 @@ function Invoke-ProbeSelfTestCleanup {
         $ranBefore = $signal.waiting -and @($signal.ids).Count -ge 2 -and (Test-Path -LiteralPath $signal.folder)
         $shell.Stop()
         $errors = @($shell.Streams.Error | ForEach-Object { $_.ToString() }) -join ' | '
+        $said = @($shell.Streams.Information | ForEach-Object { [string]$_.MessageData } | Where-Object { $_ -like 'PROBLEM*' }) -join ' | '
     }
     finally { $shell.Dispose() }
     $left = @(Get-ProbeAlive -Ids ([int[]]@($signal.ids)))
-    Add-ProbeCase 'cleanup-after-a-stop-writes-no-report' ($ranBefore -and -not $signal.ended -and $left.Count -eq 0 -and -not (Test-Path -LiteralPath $signal.folder) -and -not (Test-Path -LiteralPath (Join-Path $folder 'out'))) "ran $ranBefore, ended $($signal.ended), left $($left.Count) [$(Get-ProbeLeftText ([int[]]@($signal.ids)) $left)], errors $errors"
+    Add-ProbeCase 'cleanup-after-a-stop-writes-no-report' ($ranBefore -and -not $signal.ended -and $left.Count -eq 0 -and -not (Test-Path -LiteralPath $signal.folder) -and -not (Test-Path -LiteralPath (Join-Path $folder 'out'))) "ran $ranBefore, ended $($signal.ended), left $($left.Count) [$(Get-ProbeLeftText ([int[]]@($signal.ids)) $left)], errors $errors, $said"
 
     $script:Held = $null
     $run = Invoke-ProbeFakeRun -Change @{ OnHelper = { param($Action) if ($null -eq $script:Held) { $script:Held = [System.IO.File]::Open((Join-Path $script:Fake.Profile 'lockfile'), 'Create', 'ReadWrite', 'None') } } }
@@ -1381,6 +1390,7 @@ function Invoke-ProbeSelfTestTreeStop {
     # The real stop of a tree with a planted read of the list: Get-CimInstance is a function here, so the calls below this one find it first.
     $script:Plant = ''
     $script:PlantParent = 0
+    $script:PlantedAt = $null
     $script:ListReads = 0
     function Get-CimInstance {
         [CmdletBinding()]
@@ -1390,7 +1400,14 @@ function Invoke-ProbeSelfTestTreeStop {
         if ($isList -and ($script:Plant -ceq 'no-read' -or ($script:Plant -ceq 'read-fails' -and $script:ListReads -eq 1))) { Write-Error 'planted read error'; return }
         $real = @(CimCmdlets\Get-CimInstance @PSBoundParameters)
         if ($isList -and $script:Plant -ceq 'read-lacks-child' -and $script:ListReads -eq 1) { $real = @($real | Where-Object { [int]$_.ParentProcessId -ne $script:PlantParent }) }
+        # A part of a list: it has other processes, but neither the reader nor the child.
+        if ($isList -and $script:Plant -ceq 'part-of-list') { $real = @($real | Where-Object { [int]$_.ProcessId -ne $PID -and [int]$_.ParentProcessId -ne $script:PlantParent }) }
         if ($isList -and $script:Plant -ceq 'stays') { $real += [pscustomobject]@{ ProcessId = 2147483000; ParentProcessId = $script:PlantParent; Name = 'planted'; CreationDate = [datetime]::Now } }
+        # A child that only the first read has, with a child of its own that stays.
+        if ($isList -and $script:Plant -ceq 'grandchild') {
+            if ($script:ListReads -eq 1) { $script:PlantedAt = [datetime]::Now; $real += [pscustomobject]@{ ProcessId = 2147483000; ParentProcessId = $script:PlantParent; Name = 'planted'; CreationDate = $script:PlantedAt } }
+            $real += [pscustomobject]@{ ProcessId = 2147483001; ParentProcessId = 2147483000; Name = 'planted'; CreationDate = $script:PlantedAt }
+        }
         # A process of an old parent that had the pid of this one: it is alive and older than the new parent.
         if (-not $isList -and $script:Plant -ceq 'older-child') { $real = @([pscustomobject]@{ ProcessId = $PID; CreationDate = (Get-Process -Id $PID).StartTime.AddMinutes(-1) }) + $real }
         return $real
@@ -1410,6 +1427,8 @@ function Invoke-ProbeSelfTestTreeStop {
         'read-lacks-child' = 'stop-with-a-read-that-lacks-the-child-ends-it'
         'no-read'          = 'stop-with-no-read-says-that-a-child-can-still-run'
         'stays'            = 'stop-names-a-process-that-stays-in-the-list'
+        'part-of-list'     = 'stop-does-not-trust-a-part-of-the-list'
+        'grandchild'       = 'stop-finds-a-grandchild-whose-parent-is-gone'
     }
     try {
         $script:TreeLimitMs = 1000
@@ -1424,12 +1443,15 @@ function Invoke-ProbeSelfTestTreeStop {
             $script:Plant = ''
             $left = @(Get-ProbeAlive -Ids $script:StandInIds)
             $detail = "started $($script:StandInIds.Count), left $($left.Count) [$(Get-ProbeLeftText $script:StandInIds $left)], reads $($script:ListReads), said $($said -join ' / ')"
-            $started = $script:StandInIds.Count -eq 2
-            if ($plant -ceq 'no-read') {
+            # The plant took effect only when the list was read again.
+            $started = $script:StandInIds.Count -eq 2 -and $script:ListReads -ge 2
+            $line = "PROBLEM process $($parent.Id) or a child of it can still run"
+            if ($plant -ceq 'no-read' -or $plant -ceq 'part-of-list') {
                 # The child cannot be found, so it lives, and the line says so. The parent is stopped.
-                $ok = $started -and $left.Count -eq 1 -and $left[0] -eq $script:StandInIds[1] -and ($said -join '|') -ceq "PROBLEM a child of process $($parent.Id) can still run (the list of processes cannot be read)."
+                $ok = $started -and $left.Count -eq 1 -and (Get-ProbeLeftText $script:StandInIds $left) -ceq "child wscript $($script:StandInIds[1])" -and ($said -join '|') -ceq "$line (the list of processes cannot be read whole)."
             }
-            elseif ($plant -ceq 'stays') { $ok = $started -and $left.Count -eq 0 -and ($said -join '|') -ceq "PROBLEM a child of process $($parent.Id) can still run (still in the list: 2147483000)." }
+            elseif ($plant -ceq 'stays') { $ok = $started -and $left.Count -eq 0 -and ($said -join '|') -ceq "$line (still in the list: 2147483000)." }
+            elseif ($plant -ceq 'grandchild') { $ok = $started -and $left.Count -eq 0 -and ($said -join '|') -ceq "$line (still in the list: 2147483001)." }
             else { $ok = $started -and $left.Count -eq 0 -and $said.Count -eq 0 }
             Add-ProbeCase $cases[$plant] $ok $detail
             foreach ($id in $left) { Get-Process -Id $id -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -eq 'wscript' } | Stop-Process -Force -ErrorAction SilentlyContinue }
