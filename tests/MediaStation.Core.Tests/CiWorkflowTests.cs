@@ -133,6 +133,7 @@ public class CiWorkflowTests
     [InlineData("web/a.test.ts", "const f = __dirname + '/../../_bmad-output/backlog';", "_bmad-output/backlog")]
     [InlineData("web/a.test.ts", "const f = import.meta.glob('../../_bmad-output/backlog/*.md');", "_bmad-output/backlog")]
     [InlineData("tests/A/New.cs", "var p = $\"_bmad-output/backlog/{name}.md\";", "_bmad-output/backlog")]
+    [InlineData("tools/a.test.mjs", "const f = join(root, '_bmad-output', 'backlog');", "_bmad-output/backlog")]
     public void A_new_read_of_a_skipped_path_is_reported_with_its_reader(string file, string source, string path)
     {
         var problems = FilterProblems(WorkflowText(), [.. RepoSources.Value, (file, source)], NotReads);
@@ -637,6 +638,8 @@ public class CiWorkflowTests
         string[] skipped = ["bin", "obj", "node_modules", "dist"];
         return new[] { (Folder: "tests", Extensions: new[] { ".cs" }), (Folder: "web", Extensions: new[] { ".ts", ".tsx", ".mts", ".js", ".mjs" }) }
             .SelectMany(set => Files(Path.Combine(root, set.Folder), skipped).Where(path => set.Extensions.Contains(Path.GetExtension(path))))
+            // The gate step selftests runs `node --test` on the tools/*.test.mjs files; the PowerShell self-tests are not scanned.
+            .Concat(Directory.EnumerateFiles(Path.Combine(root, "tools"), "*.test.mjs"))
             .Select(path => (Path.GetRelativePath(root, path).Replace('\\', '/'), File.ReadAllText(path)))
             .ToArray();
     }

@@ -205,7 +205,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[false]` `[reject]` Intent: treść spoza intencji (kontrola ustawień, 3000 plików, DW-417) — plan i bilet ją zawierają.
 
 ### 2026-12-28 — Review pass (próba 2)
-- verdicts: 27 findings — high 0, medium 4, low 19, false 4, maybe-false 0
+- verdicts: 27 findings — high 0, medium 5, low 19, false 3, maybe-false 0
 - Diff dla soczewek: `git diff master...HEAD` bez pliku planu.
 - findings:
   - `[medium]` `[defer]` Blind: przy ok. 127 min na bieg 1200 minut mieści ok. 9 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-NEW-5.2-2`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.

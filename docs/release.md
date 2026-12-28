@@ -246,7 +246,8 @@ limited pool of Windows minutes in a month (AD-33), so the workflow starts only 
 - It starts on a push of `master` or `release/*` and on a pull request. A push of another branch does not start it.
 - A change of only `_bmad-output/**` or `docs/user/**` does not start it, because no test reads these files. The exception is
   `_bmad-output/initiative-mediastation-mvp/ux-mediastation/DESIGN.md`, which the tests read. `CiWorkflowTests` fails when a
-  test of `tests/` or `web/` names a file of the repository that the filter skips.
+  test of `tests/`, `web/` or `tools/*.test.mjs` names a file of the repository that the filter skips. It does not read the
+  PowerShell self-tests of `tools/`.
 - A newer run of the same pull request, or of the same commit, stops the older run (`concurrency`).
 - GitHub looks at the first 3000 changed files of a push. When a larger push starts no run, the release workflow runs the
   gate itself.
@@ -270,7 +271,7 @@ The estimate:
     in the runs of `ci.yml`.
 - **Factor for 2 cores: 2.** A step that uses all the cores takes at most 2 times as long on half the cores, and work on one core
   does not become slower. So 2 is the high end for the processor. The factor does not include the smaller memory of the private
-  runner (8 GB, not 16 GB).
+  runner (8 GB, not 16 GB). On 2 cores the gate can also become red, not only slower, when a test waits for a fixed time.
 - **Margin:** the rules of the limits below give each step 2 times its estimate, which is 4 times the longest time seen.
 
 The first run of `ci.yml` in the private repository gives the real times. Then put these times in the table and calculate the
@@ -335,7 +336,7 @@ fails.
    script does not check the tag in a private code repository.
 
    ```powershell
-   git fetch origin
+   git fetch --prune origin
    git fetch origin +refs/tags/v1.2.3:refs/tags/v1.2.3
    git branch -r --contains v1.2.3 --list origin/master 'origin/release/*'
    ```
@@ -363,6 +364,7 @@ fails.
 
    ```powershell
    Remove-Item -Recurse -Force artifacts -ErrorAction SilentlyContinue
+   npm --prefix web ci
    pwsh -NoProfile -File tools/package.ps1 -Version 1.2.3 -OutDir artifacts
    pwsh -NoProfile -File tools/check-release-package.ps1 -SelfTest
    pwsh -NoProfile -File tools/check-release-package.ps1 -Version 1.2.3 -Zip artifacts/MediaStation-1.2.3-win-x64.zip -Manual
@@ -380,7 +382,7 @@ fails.
 
    Without a releases repository, leave both variables empty.
 
-7. Publish, then remove the two variables:
+7. Publish, then remove the two variables. Remove them also when the publication fails:
 
    ```powershell
    ./tools/publish-release.ps1 -Version 1.2.3 -CodeRepo <owner/name of the code repository> -AssetsDir artifacts
