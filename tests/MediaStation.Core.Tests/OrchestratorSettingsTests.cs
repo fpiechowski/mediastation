@@ -249,6 +249,29 @@ public class OrchestratorSettingsTests
         Assert.DoesNotContain("plex", Ids(written.Snapshot!));
     }
 
+    /// <summary>Ticket 2.12 (BUG-07): the program ends after its failed stop, so the tile is not running and the retry writes with no stop.</summary>
+    [Theory]
+    [InlineData("plex")]
+    [InlineData("moonlight-pc")]
+    public void A_program_that_ends_after_a_failed_hide_or_removal_is_not_running_and_the_retry_writes(string appId)
+    {
+        var orchestrator = Start();
+        Background(orchestrator, appId);
+        var hide = Hide(orchestrator, appId);
+        var stop = Assert.Single(hide.Commands.OfType<StopApp>());
+        orchestrator.Handle(new CommandFailed(stop.CmdId, ErrorCode.Unexpected));
+        var timeout = hide.Commands.OfType<ScheduleTimer>().Single(timer => timer.Owner == appId);
+        orchestrator.Handle(new TimerElapsed(timeout.TimerId));
+
+        var exited = orchestrator.Handle(new ProcessExited(appId));
+
+        Assert.NotNull(exited.Snapshot);
+        Assert.Equal(AppLifecycleState.NotRunning, StateOf(exited.Snapshot, appId));
+        var again = Hide(orchestrator, appId, "c2");
+        Assert.Empty(again.Commands.OfType<StopApp>());
+        AssertOk(Written(orchestrator, again, appId), "c2");
+    }
+
     [Fact]
     public void Hide_during_a_close_waits_for_the_same_stop()
     {

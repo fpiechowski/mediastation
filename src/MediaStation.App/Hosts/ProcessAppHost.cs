@@ -26,6 +26,11 @@ namespace MediaStation.App.Hosts;
 /// app's, is not stopping and has no reported exit. DW-385: the stages of a stop take their limits from what is left of <c>stoppingTimeout</c>
 /// (<see cref="HostStopBudget"/>). DW-391: the process object of a rejected adoption candidate is disposed; the one of a live session stays with its watcher.
 /// </para>
+/// <para>
+/// Ticket 2.12 (AD-10): the host reports the end of a program only when the process of its session has ended. A stop whose process is still alive, or
+/// whose state Windows does not give, fails with <see cref="CommandFailed"/>, and the host keeps the session (<see cref="Retain"/>): a second stop kills
+/// the same tree, a start runs no second process, and a later end of the process gives <see cref="ProcessExited"/>.
+/// </para>
 /// </summary>
 internal abstract class ProcessAppHost<TSession> : IAppHostPort
     where TSession : HostSession
@@ -96,8 +101,8 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
     /// <summary>
     /// The stop of a session that <c>Stop</c> took out of the map and marked as stopping: the host closes the process and returns the fields of the
-    /// <c>appStopped</c> entry that follow <c>appId</c> and <c>cmdId</c>. <paramref name="left"/> gives the time left for the stages at the moment it
-    /// is called (<see cref="HostStopBudget.Left"/>).
+    /// <c>appStopped</c> entry that follow <c>appId</c> and <c>cmdId</c> (of the <c>appStopFailed</c> entry when the process survived).
+    /// <paramref name="left"/> gives the time left for the stages at the moment it is called (<see cref="HostStopBudget.Left"/>).
     /// </summary>
     protected abstract Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(TSession session, StopApp command, Func<TimeSpan> left);
 
@@ -127,7 +132,7 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
     /// <summary>
     /// Closes the app in the background and confirms with <see cref="CommandCompleted"/>, preceded by <see cref="ProcessExited"/> unless the watcher
-    /// reported that exit already; no session is success too (nothing to close).
+    /// reported that exit already; no session is success too (nothing to close). A program that survives the stop gives only <see cref="CommandFailed"/>.
     /// </summary>
     public void Stop(StopApp command)
     {
@@ -243,9 +248,10 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
     /// <summary>
     /// Registers <paramref name="session"/> before the process starts, so a Stop from the gap is not lost, and closes the previous session of the app
     /// (<c>WM_CLOSE</c>, then a kill) instead of orphaning it. That close belongs to the <c>Starting</c> deadline, so it gets what is left of the window
-    /// limit counted from <paramref name="received"/> (DW-385).
+    /// limit counted from <paramref name="received"/> (DW-385). Returns <c>false</c> when the previous process survived the close: the host keeps the
+    /// previous session, and the caller fails the start and runs no second process.
     /// </summary>
-    protected async Task RegisterForStartAsync(string appId, TSession session, long received)
+    protected async Task<bool> RegisterForStartAsync(string appId, TSession session, long received)
     {
         TSession? previous;
         lock (_gate)
@@ -265,26 +271,74 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             _sessions[appId] = session;
         }
 
-        if (previous is not null)
+        if (previous is null)
+        {
+            return true;
+        }
+
+        bool survived;
+        try
         {
             await CloseAndKillAsync(previous, () => _windowTimeout - _time.GetElapsedTime(received)).ConfigureAwait(false);
 
             // The close may end inside a timer callback (the grace period of the close runs on a timer). The rest of the start blocks in the wait for
             // the window, so it moves to the pool instead of holding the thread of the timer.
             await Task.Yield();
+            survived = previous.Process is { HasExited: false };
         }
+        catch
+        {
+            Retain(appId, previous, failedStart: session);
+            throw;
+        }
+
+        if (survived)
+        {
+            Retain(appId, previous, failedStart: session);
+        }
+
+        return !survived;
     }
 
-    /// <summary>Removes only <paramref name="session"/> (by reference): a newer start may have written the next one already.</summary>
+    /// <summary>
+    /// Removes only <paramref name="session"/> (by reference): a newer start may have written the next one already. A session that a Stop or a restart
+    /// took and the host then kept (<see cref="Retain"/>) stays: its process is alive.
+    /// </summary>
     protected void Unregister(string appId, TSession session)
     {
         lock (_gate)
         {
-            if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
+            if (!session.StopRequested && _sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
             {
                 _sessions.Remove(appId);
             }
         }
+    }
+
+    /// <summary>
+    /// Ticket 2.12: the process of <paramref name="session"/> was not seen to end, so the host keeps the session. It stays <see cref="HostSession.Stopping"/>
+    /// (no fact of a window goes out), and a new wait reports its end. A newer session of the app keeps its place; <paramref name="failedStart"/> is the
+    /// session of a start that gives up, and it is replaced.
+    /// </summary>
+    private void Retain(string appId, TSession session, TSession? failedStart = null)
+    {
+        if (session.Process is not { } process)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            if (_sessions.TryGetValue(appId, out var current) && !ReferenceEquals(current, failedStart))
+            {
+                return;
+            }
+
+            _sessions[appId] = session;
+        }
+
+        // After the registration: an end between the read of the process and here is caught by this wait.
+        AwaitExit(appId, session, process);
     }
 
     /// <summary>
@@ -582,6 +636,12 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
             _log.Error(HostSource, _names.WatchFailed, ex, new Dictionary<string, object?> { ["appId"] = appId });
         }
 
+        AwaitExit(appId, session, process);
+    }
+
+    /// <summary>Waits in the background for the end of <paramref name="process"/> and reports it, unless the one who is stopping the session reports it.</summary>
+    private void AwaitExit(string appId, TSession session, IHostProcess process)
+    {
         _ = Task.Run(async () =>
         {
             try
@@ -593,13 +653,16 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
                 // `_post` only enqueues to the loop, so it does not block under the lock.
                 lock (_gate)
                 {
-                    if (session.Stopping)
+                    // A stopping session that is not the app's: the stop or the start that took it reports the end, or an earlier wait did. A kept
+                    // session (ticket 2.12) is stopping and still the app's.
+                    var registered = _sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session);
+                    if (session.Stopping && !registered)
                     {
                         return;
                     }
 
                     session.ExitReported = true;
-                    if (_sessions.TryGetValue(appId, out var current) && ReferenceEquals(current, session))
+                    if (registered)
                     {
                         _sessions.Remove(appId);
                         _exitsReported.Add(appId);
@@ -769,16 +832,44 @@ internal abstract class ProcessAppHost<TSession> : IAppHostPort
 
             if (session is not null)
             {
-                var fields = await StopSessionAsync(session, command, () => HostStopBudget.Left(_stoppingTimeout, _time.GetElapsedTime(received)))
-                    .ConfigureAwait(false);
+                IReadOnlyDictionary<string, object?> fields;
+                IHostProcess? survivor;
+                try
+                {
+                    fields = await StopSessionAsync(session, command, () => HostStopBudget.Left(_stoppingTimeout, _time.GetElapsedTime(received)))
+                        .ConfigureAwait(false);
+
+                    // Ticket 2.12: the end of the process is the one proof of the stop. A refused kill, a wait that ran out and a state that Windows
+                    // does not give leave the program as running.
+                    survivor = session.Process is { HasExited: false } alive ? alive : null;
+                }
+                catch
+                {
+                    Retain(command.AppId, session);
+                    throw;
+                }
+
                 var data = new Dictionary<string, object?>
                 {
                     ["appId"] = command.AppId,
                     ["cmdId"] = command.CmdId,
                 };
+                if (survivor is not null)
+                {
+                    data["pid"] = survivor.Id;
+                }
+
                 foreach (var (key, value) in fields)
                 {
                     data[key] = value;
+                }
+
+                if (survivor is not null)
+                {
+                    _log.Info(HostSource, "appStopFailed", data);
+                    Retain(command.AppId, session);
+                    _post(new CommandFailed(command.CmdId, ErrorCode.Unexpected));
+                    return;
                 }
 
                 _log.Info(HostSource, "appStopped", data);

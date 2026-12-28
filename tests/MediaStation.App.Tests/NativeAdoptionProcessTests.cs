@@ -1,5 +1,8 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
 using System.Security.Principal;
 using MediaStation.App.Hosts;
 using MediaStation.App.Hosts.Native;
@@ -88,6 +91,108 @@ public class NativeAdoptionProcessTests
         }
     }
 
+    /// <summary>
+    /// Ticket 2.12 (BUG-01, BUG-04, BUG-07): the real wrapper on a process with the rights that a program with higher rights gives: the read of its state
+    /// only. Windows refuses the kill and the wait on it, so each stop fails, and the end is seen by the reads every 250 ms.
+    /// </summary>
+    [Fact]
+    public async Task A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported()
+    {
+        // A token with SeDebugPrivilege passes over the rights of the child, and a CI runner with administrator rights can have it enabled.
+        try
+        {
+            Process.LeaveDebugMode();
+        }
+        catch (Win32Exception ex) when (ex.NativeErrorCode == 1300)
+        {
+            // ERROR_NOT_ALL_ASSIGNED: the token does not hold the privilege.
+        }
+
+        var folder = Path.Combine(Path.GetTempPath(), "ms refuse " + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        Process? child = null;
+        try
+        {
+            var exe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            var script = Path.Combine(folder, "wait.ps1");
+            File.WriteAllText(script, "[Console]::Out.WriteLine('ready'); [Console]::In.ReadLine()");
+            var entry = new NativeApp(AppId, AppCategory.Video, "Wait", string.Empty, exe) { Args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script] };
+            var windows = new OneWindow();
+            var run = new Run(
+                entry,
+                windows,
+                profiles: folder,
+                info =>
+                {
+                    info.CreateNoWindow = true;
+                    info.RedirectStandardInput = true;
+                    info.RedirectStandardOutput = true;
+                    child = Process.Start(info)!;
+
+                    // Only a program that runs already: a process that loses its rights while it starts can fail to start.
+                    Assert.Equal("ready", child.StandardOutput.ReadLine());
+                    AllowOnlyTheRead(child);
+                    windows.Pid = child.Id;
+                    return SystemHostProcess.Open(child.Id);
+                },
+                stoppingTimeout: TimeSpan.FromSeconds(4));
+            run.Port.Start(new StartApp(1, AppId));
+            await run.WaitFacts(2);
+            Assert.IsType<CommandCompleted>(run.Facts[1]);
+
+            // Windows refuses here what it refuses for a program with higher rights: the wait throws, the read does not.
+            using (var opened = Process.GetProcessById(child!.Id))
+            {
+                Assert.Equal(5, (await Assert.ThrowsAsync<Win32Exception>(() => opened.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct))).NativeErrorCode);
+                Assert.False(opened.HasExited);
+            }
+
+            run.Port.Stop(new StopApp(2, AppId));
+            await run.WaitFacts(3);
+            Assert.Equal(new CommandFailed(2, ErrorCode.Unexpected), run.Facts[2]);
+            run.Port.Stop(new StopApp(3, AppId));
+            await run.WaitFacts(4);
+            Assert.Equal(new CommandFailed(3, ErrorCode.Unexpected), run.Facts[3]);
+            Assert.False(child.HasExited);
+
+            await child.StandardInput.WriteLineAsync();
+            await run.WaitFacts(5);
+            Assert.Equal(AppId, Assert.IsType<ProcessExited>(run.Facts[4]).AppId);
+
+            run.Port.Stop(new StopApp(4, AppId));
+            await run.WaitFacts(6);
+            Assert.Equal(new CommandCompleted(4), run.Facts[5]);
+        }
+        finally
+        {
+            if (child is not null)
+            {
+                // The handle of the start keeps its full rights.
+                child.Kill();
+                await child.WaitForExitAsync(Ct).WaitAsync(TestWait.HangGuard, Ct);
+                child.Dispose();
+            }
+
+            await DeleteAsync(folder);
+        }
+    }
+
+    /// <summary>Everyone gets the read of the state and the right to wait (<c>PROCESS_QUERY_LIMITED_INFORMATION</c>, <c>SYNCHRONIZE</c>), and nothing more.</summary>
+    private static void AllowOnlyTheRead(Process process)
+    {
+        const uint daclSecurityInformation = 4;
+        var descriptor = new RawSecurityDescriptor("D:P(A;;0x101000;;;WD)");
+        var bytes = new byte[descriptor.BinaryLength];
+        descriptor.GetBinaryForm(bytes, 0);
+        if (!SetKernelObjectSecurity(process.SafeHandle, daclSecurityInformation, bytes))
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool SetKernelObjectSecurity(SafeHandle handle, uint securityInformation, byte[] securityDescriptor);
+
     // Windows can hold the image file for a moment after the process has exited.
     private static async Task DeleteAsync(string folder)
     {
@@ -157,7 +262,7 @@ public class NativeAdoptionProcessTests
         private readonly List<IOrchestratorMessage> _facts = [];
         private int _searches;
 
-        public Run(NativeApp entry, IWindowApi windows, string profiles, Func<ProcessStartInfo, IHostProcess?>? start = null)
+        public Run(NativeApp entry, IWindowApi windows, string profiles, Func<ProcessStartInfo, IHostProcess?>? start = null, TimeSpan? stoppingTimeout = null)
         {
             Port = new NativeAppHost(
                 new RecordingLog(),
@@ -170,7 +275,7 @@ public class NativeAdoptionProcessTests
                 static _ => false,
                 TimeProvider.System,
                 TimeSpan.FromSeconds(20),
-                TimeSpan.FromSeconds(45),
+                stoppingTimeout ?? TimeSpan.FromSeconds(45),
                 WindowsCommandLine.Arguments,
                 new ForeignProcesses(Path.Combine(profiles, "profiles"), () => Path.Combine(profiles, "Moonlight.exe"), Environment.ProcessId, DesktopShell.ProcessId),
                 NativeExe.Find,

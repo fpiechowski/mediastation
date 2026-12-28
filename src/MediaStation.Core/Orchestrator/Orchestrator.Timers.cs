@@ -97,9 +97,16 @@ public sealed partial class Orchestrator
 
         if (_stopTimers.Remove(elapsed.TimerId, out var stoppingAppId))
         {
-            return _appsById.TryGetValue(stoppingAppId, out var app) && app.State == AppLifecycleState.Stopping
-                ? EnterFailed(app, wasForeground: false, processAlive: true)
-                : OrchestratorResult.None;
+            if (!_appsById.TryGetValue(stoppingAppId, out var app) || app.State != AppLifecycleState.Stopping)
+            {
+                return OrchestratorResult.None;
+            }
+
+            var stopFailed = EnterFailed(app, wasForeground: false, processAlive: true);
+
+            // Only the process hosts keep a program that survived its stop and report its end later (ticket 2.12).
+            app.StopFailed = app.Type is AppType.Native or AppType.Moonlight;
+            return stopFailed;
         }
 
         return OrchestratorResult.None;

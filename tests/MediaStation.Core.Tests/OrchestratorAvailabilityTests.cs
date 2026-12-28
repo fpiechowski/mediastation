@@ -325,6 +325,38 @@ public sealed class OrchestratorAvailabilityTests
         Assert.Equal(appId == Plex ? NoProgram : NoEdge, run.Tile(appId));
     }
 
+    /// <summary>
+    /// Ticket 2.12 (BUG-05): a program that survived its stop still runs, also with no known process (a start that timed out, then a close that
+    /// timed out), so a missing program file does not show it as not running.
+    /// </summary>
+    [Fact]
+    public void A_missing_program_file_does_not_hide_a_program_that_survived_its_stop()
+    {
+        using var run = new Run();
+        var launch = run.Handle(new LaunchApp(Plex));
+        var starting = Assert.Single(launch.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == Plex);
+        run.Handle(new TimerElapsed(starting.TimerId));
+        var close = run.Handle(new CloseApp(Plex));
+        var stopping = Assert.Single(close.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == Plex);
+        run.Handle(new TimerElapsed(stopping.TimerId));
+        Assert.Equal(Failed, run.Tile(Plex));
+
+        run.Read(missing: Plex);
+
+        Assert.Equal(Failed, run.Tile(Plex));
+
+        // The mark goes with the state: after the program ends and a later start fails, a missing file makes the tile unavailable again.
+        run.Handle(new ProcessExited(Plex));
+        run.Read();
+        var again = run.Handle(new LaunchApp(Plex));
+        run.Handle(new CommandFailed(Assert.Single(again.Commands.OfType<StartApp>()).CmdId, ErrorCode.Unexpected));
+        Assert.Equal(Failed, run.Tile(Plex));
+
+        run.Read(missing: Plex);
+
+        Assert.Equal(NoProgram, run.Tile(Plex));
+    }
+
     [Fact]
     public void Same_answer_a_second_time_gives_no_snapshot()
     {

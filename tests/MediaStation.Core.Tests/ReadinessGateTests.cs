@@ -67,6 +67,31 @@ public sealed class ReadinessGateTests : IDisposable
         Assert.Equal(["signal", "open", nameof(ReadinessReported)], _calls);
     }
 
+    // Ticket 6.2 (AD-32): the repair of the "Apps" entry runs after the two steps of the gate, never before them and never with a held gate.
+    [Fact]
+    public void The_step_after_readiness_runs_last_and_once()
+    {
+        var gate = Gate(signal: true);
+        gate.Attach(() => _calls.Add("open"), message => _calls.Add(message.GetType().Name), () => _calls.Add("after"));
+        Assert.Empty(_calls);
+
+        gate.OnHomeScreen();
+        gate.OnHomeScreen();
+
+        Assert.Equal(["signal", "open", nameof(ReadinessReported), "after"], _calls);
+    }
+
+    [Fact]
+    public void A_held_gate_does_not_run_the_step_after_readiness()
+    {
+        var gate = Gate(signal: false, Version, () => Probation(Version));
+        gate.Attach(() => _calls.Add("open"), message => _calls.Add(message.GetType().Name), () => _calls.Add("after"));
+
+        gate.OnHomeScreen();
+
+        Assert.Equal(["signal", "probation"], _calls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

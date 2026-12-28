@@ -34,7 +34,7 @@ public class PreferencesSourceTests
         // The gate reads the probation file of the installed version and never writes it (AD-17, AD-24).
         Assert.Contains("new ReadinessGate(readiness.Signal, _install?.CurrentVersion, new ProbationFileStore(Paths.Probation).Read, log)", source, StringComparison.Ordinal);
         Assert.Contains("readinessGate.OnHomeScreen, readiness.SignalConfigBlocked", source, StringComparison.Ordinal);
-        Assert.Matches(@"loop\.Start\(\);\s*readinessGate\.Attach\(preferences\.OpenWrites, loop\.Post\);", source);
+        Assert.Matches(@"loop\.Start\(\);\s*readinessGate\.Attach\(\s*preferences\.OpenWrites,\s*loop\.Post,", source);
         Assert.Single(source.Split("OpenWrites")[1..]);
         Assert.DoesNotContain("ReadinessReported", source, StringComparison.Ordinal);
     }

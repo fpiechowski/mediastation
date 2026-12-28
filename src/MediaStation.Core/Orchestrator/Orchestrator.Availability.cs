@@ -84,7 +84,7 @@ public sealed partial class Orchestrator
     }
 
     /// <summary>
-    /// The answer of the port. A tile with no process (<c>NotRunning</c>, or <c>Failed</c> with no known process and no late window) goes to
+    /// The answer of the port. A tile with no process (<c>NotRunning</c>, or <c>Failed</c> with no known process, no late window and no failed stop) goes to
     /// <c>Unavailable</c> with the reason, and it goes back to <c>NotRunning</c> when the reason is gone. A tile with a process stays as it is. The same
     /// answer a second time changes nothing and gives no snapshot.
     /// </summary>
@@ -107,7 +107,7 @@ public sealed partial class Orchestrator
                 }
             }
             else if (app.State == AppLifecycleState.NotRunning
-                || (app.State == AppLifecycleState.Failed && app.RootPid <= 0 && !app.LateWindowExpected))
+                || (app.State == AppLifecycleState.Failed && app.RootPid <= 0 && !app.LateWindowExpected && !app.StopFailed))
             {
                 app.State = AppLifecycleState.Unavailable;
                 app.UnavailableReason = reason;

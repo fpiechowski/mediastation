@@ -57,6 +57,26 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 
+    /// <summary>
+    /// Ticket 6.2 (AD-32): the setup modes end before the data root, the log and the mutex of the start, so <c>--register</c> repairs a bad
+    /// <c>install.json</c>. The listener of the shutdown event starts with the app, after the <c>stop</c> entry is registered.
+    /// </summary>
+    [Fact]
+    public void The_setup_modes_end_before_the_data_root_and_the_app_listens_for_shutdown()
+    {
+        var source = ReadCompositionRoot();
+
+        var setup = source.IndexOf("SetupMode.Run(setup, AppContext.BaseDirectory, AppVersion(), ResolveDataRoot)", StringComparison.Ordinal);
+        var dataRoot = source.IndexOf("var resolution = ResolveDataRoot();", StringComparison.Ordinal);
+        var startRun = source.IndexOf("StartRun(app, log, time);", StringComparison.Ordinal);
+        var listener = source.IndexOf("new ShutdownListener(", StringComparison.Ordinal);
+
+        Assert.True(setup >= 0 && setup < dataRoot, "the setup modes come before the data root of the start");
+        Assert.True(startRun >= 0 && listener > startRun, "only the app listens for the shutdown event");
+        Assert.Matches(@"new ShutdownListener\(\s+InstallDefaults\.ShutdownEventName,\s+\(\) => app\.Dispatcher\.BeginInvoke\(\(\) => app\.Shutdown\(\(int\)ExitCode\.Ok\)\),", source);
+        Assert.Matches(@"_install is \{ \} installed && supervisorPid is not null \? \(\) => SetupMode\.RefreshInstallEntry\(installed, log\) : null\);", source);
+    }
+
     [Fact]
     public void The_window_manager_posts_directly_to_the_loop()
     {

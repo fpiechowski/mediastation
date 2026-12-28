@@ -19,6 +19,7 @@ using MediaStation.App.Platform.Audio;
 using MediaStation.App.Platform.Input;
 using MediaStation.App.Platform.System;
 using MediaStation.App.Platform.Window;
+using MediaStation.App.Setup;
 using MediaStation.App.Shell;
 using MediaStation.App.Smoke;
 using MediaStation.App.Supervise;
@@ -100,6 +101,14 @@ public static class CompositionRoot
             return;
         }
 
+        // AD-32: the setup modes work on an installation, also on a running one, and end here: no mutex, no window, no start of the app.
+        // `--register` does not ask for the data root, so it can repair a bad install.json.
+        if (StartDecision.TryGetSetup(args, out var setup))
+        {
+            app.Shutdown(SetupMode.Run(setup, AppContext.BaseDirectory, AppVersion(), ResolveDataRoot));
+            return;
+        }
+
         // AD-17: install.json beside the version folder is the only source of a data root other than the default. An invalid
         // file ends the process before any log entry or mutex (there is no data root to write to), and the supervisor does
         // not restart it. Supervisor and child both go through this path.
@@ -147,6 +156,13 @@ public static class CompositionRoot
             return;
         }
 
+        if (decision is StartDecision.Register or StartDecision.Shutdown or StartDecision.Launch)
+        {
+            // Not reached in practice: TryGetSetup ends these modes before the data root is resolved. The arm keeps them out of StartRun.
+            app.Shutdown((int)ExitCode.InvalidArguments);
+            return;
+        }
+
         if (decision is StartDecision.Supervise supervise)
         {
             // Supervisor (AD-2): no mutex, no config, no window; the stop entry is registered before the child starts.
@@ -180,6 +196,13 @@ public static class CompositionRoot
 
         StartRun(app, log, time);
         AttachStopLogging(app, log);
+
+        // AD-32: `--shutdown` ends the running app through this event, with or without a supervisor.
+        var shutdownListener = new ShutdownListener(
+            InstallDefaults.ShutdownEventName,
+            () => app.Dispatcher.BeginInvoke(() => app.Shutdown((int)ExitCode.Ok)),
+            log);
+        app.Exit += (_, _) => shutdownListener.Dispose();
 
         // Zawieszenie UI na żądanie (S10) dopiero po pierwszym renderze: ApplicationIdle jest niżej niż Render,
         // więc okno istnieje i jest widoczne, a blokada nie zatrzymuje InputHubu ani pompy Actions.
@@ -628,7 +651,12 @@ public static class CompositionRoot
             moonlightProgram);
 
         loop.Start();
-        readinessGate.Attach(preferences.OpenWrites, loop.Post);
+        readinessGate.Attach(
+            preferences.OpenWrites,
+            loop.Post,
+            // AD-32: after a self-update the "Apps" entry and the shortcut still name the old version folder. Only an installed child of a
+            // supervisor repairs them, after it is ready.
+            _install is { } installed && supervisorPid is not null ? () => SetupMode.RefreshInstallEntry(installed, log) : null);
 
         // `--apply-version` reaches the child as a file in staging\ (ticket 11.11); only an installed child under a supervisor can act on it.
         if (!configError && _install is not null && supervisorPid is not null)

@@ -18,7 +18,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-226"
 remote: "nimbalyst://MED-226"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # CI repo z kodem mieści się w puli minut prywatnego repo
