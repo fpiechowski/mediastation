@@ -365,6 +365,35 @@ Czerwone testy po kolei. Wszystkie wynikały ze zmian tego biletu (kod, test alb
 - `test-23`: `harness.edge.test.ts` „says alive for a real Edge whose socket the client closes with a call in flight” — log: `Edge cleanup failed: the Edge process 42512 did not exit; socket code 1000; … alive`. Przyczyna poza kodem biletu: proces Edge nie wyszedł w limicie pod obciążeniem (istniejący wpis DW-484). Jedno powtórzenie (`test-24`) jest zielone.
 - `test-11`: 4 przypadki `shell-pinned-games.edge.test.ts` (stany kafelka i menu okładki, `pl` i `en`); `test-12` i `test-13`: 2 przypadki menu okładki, `pl` i `en`.
 
+### Merge of master 2026-12-28
+
+Sesja dev #2 na ALDER (`B760 Pro RS/D4`). Commit merge: `97908a40` (rodzice: `7a84de24` z tej gałęzi i `69101098` z `master`, już z 3.11). Baza `3c4789d6` jest przodkiem HEAD (kod 0).
+
+**Konflikty** (lista: `%TEMP%\mediastation-briefs\3.9-dev-2-conflicts.txt`). Kod scalił się bez konfliktów.
+
+- `architecture-mediastation.md`: jeden blok z dwiema liniami. Linia „Brak Moonlight” jest z gałęzi (znacznik 3.9), a linia „Argument hosta” z `master` (znacznik 3.11).
+- `deferred-work.md`: zostały obie strony. Najpierw stoją DW-675 – DW-678 z `master` bez zmian, potem DW-NEW-3.9-1 – 3. Statusy nie kolidują: `master` zamknął DW-637 i DW-638, a gałąź DW-619. Porównanie wpis po wpisie z obiema stronami: 672 wpisy, 0 różnic.
+
+Przed commitem merge: `git diff --name-only --diff-filter=U` był pusty, `git diff --check` dał kod 0, a `git grep` nie znalazł znaczników konfliktu.
+
+**Przegląd:** nie biegł. Oba pliki z konfliktem leżą w `_bmad-output/`.
+
+**Komendy.** Pełne wyjście: `%TEMP%\mediastation-briefs\3.9-dev-2-<nazwa>.log`. Przebiegi biegły pod mutexem bramki.
+
+| Log | Commit | Komenda | Kod | Wynik |
+|---|---|---|---|---|
+| `test-1` | `97908a40` | `dotnet test --filter "Category!=Desktop"` | 2 | 1 czerwony z 9354 |
+| `contracts` | `97908a40` | `npm run contracts` | 0 | |
+| `typecheck` | `97908a40` | `npm run typecheck` | 0 | |
+| `test-2` | `97908a40` | `npm test` | 0 | 3173 zielone |
+| `build-shell` | `97908a40` | `npm run build:shell` | 0 | |
+| `test-3` | `97908a40` | `npm run test:edge` | 0 | 212 zielonych |
+| `test-4` | `61f18d1e` | `dotnet test --filter "Category!=Desktop"`, jedno powtórzenie | 0 | 9354 zielone |
+
+`npm ci` nie biegł, bo lockfile się nie zmienił. `git diff master HEAD -- src/MediaStation.App` jest pusty. Pełny gate nie biegł (biegnie przy scaleniu). Punkty żywe: `not-applicable`, `live checks off`.
+
+**Czerwony test w `test-1`:** `MoonlightCatalogGamesTests.A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(content: "page")`. To wyścig z 3.11, nie skutek scalenia: adapter wysyła odpowiedź przed wpisem `moonlightCoversMissing`, a test czyta log zaraz po odpowiedzi. Kod i test są takie same jak na `master`. Wpis DW-NEW-3.9-4 (commit `61f18d1e`, tylko `deferred-work.md`); powtórzenie jest zielone.
+
 ## Auto Run Result
 
 Status: built
