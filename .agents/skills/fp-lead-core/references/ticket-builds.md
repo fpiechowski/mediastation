@@ -28,6 +28,7 @@ No setting caps the Ticket Leads you run at once (`{core}/SKILL.md`, "How many a
 
 **The gate queue** (2026-12-22, from the 7.3/7.6, backlog-39 and backlog-44 runs): every gate takes the mutex Local\MediaStation.Gate, so with many builds the gate queue, not the weekly limit, sets the pace. With 6 builds at once the merge gates of 7.3 and 7.6 waited from 09:36 to about 13:00, backlog-39 waited 78 min, and waiting gates were killed by the 2 h cap.
 
+- **Merge windows: first ready, first served** (2026-12-28; no merge gate ran while backlog-65, ready since 05:28, waited at 07:06 behind 2.12 and 2.13, which were back in dev). A merge window is the quiet window of a ticket plus its merge gate. It goes to the ticket that became ready to merge first. Do not fix the order of the windows in advance. When you ask another Lead for a window or answer its request, give the time your ticket became ready. A ticket that goes back to a dev stage (a conflict, a red gate) loses its place and gets a new time when it is ready again. Do not keep the mutex idle for a ticket that is not ready. An urgent ticket (below) still goes first.
 - A background gate waits for the mutex inside its 2 h cap. Start a merge gate only when you expect the mutex within about 1 h; otherwise wait.
 - The merge gate of a ticket in its quiet window goes before the test runs of the stages. A Lead that holds a quiet window may ask the other Leads to hold new gates until its merge gate ends.
 - Do not launch another Ticket Lead while 2 or more gates wait for the mutex.
