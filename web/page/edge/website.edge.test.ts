@@ -20,7 +20,22 @@ for (const [type, payload] of [['trustedKey', { key: 'Space' }], ['playback', { 
 
 const FIELDS = `<input id="field" type="text"><input id="second" type="password"><button id="button">go</button>`;
 
+// Fields and buttons in an open shadow root, and in a second one inside it (ticket 2.13).
+const SHADOW = `<!doctype html><title>S</title><body><input id="plain" type="text"><button id="outside">go</button>
+<div id="host" tabindex="0"><template shadowrootmode="open"><input id="a" type="text"><input id="b" type="search"><button id="btn">go</button>
+<div id="nest" tabindex="0"><template shadowrootmode="open"><input id="c" type="text"><input id="d" type="email"><button id="deep">go</button></template></div></template></div></body>`;
+
+// Shadow roots where the next `focusin` is not the usual one: a host that hides when `plain` loses the focus, an editable host, a slotted field, `delegatesFocus`.
+const SHADOW_ODD = `<!doctype html><title>O</title><body><input id="plain" type="text">
+<div id="popup"><template shadowrootmode="open"><button id="choice">go</button></template></div>
+<div id="editor" contenteditable="true" tabindex="0"><template shadowrootmode="open"><button id="tool">go</button></template></div>
+<div id="slotting"><template shadowrootmode="open"><slot></slot><button id="beside">go</button></template><input id="slotted" type="text"></div>
+<div id="delegate"><template shadowrootmode="open" shadowrootdelegatesfocus><input id="inner" type="text"></template></div>
+<script>document.getElementById('plain').addEventListener('blur', (event) => { if (event.relatedTarget?.id === 'popup') event.relatedTarget.hidden = true; });</script></body>`;
+
 const PAGES = {
+  '/shadow': SHADOW,
+  '/shadow-odd': SHADOW_ODD,
   '/a': `<!doctype html><title>A</title><body><h1>first</h1>${FIELDS}${HOSTILE}</body>`,
   '/b': `<!doctype html><title>B</title><body><h1>second</h1>${FIELDS}${HOSTILE}</body>`,
   '/frame': `<!doctype html><title>F</title><body>${FIELDS}<iframe id="frame" src="/inner"></iframe></body>`,
@@ -53,6 +68,18 @@ const said = (messages: readonly PageMessage[]): Array<[string, unknown]> => mes
 const HELLO: [string, unknown] = ['hello', { service: 'website', driverVersion: null, webdriver: expect.any(Boolean) }];
 const FOCUS: [string, unknown] = ['textFocus', { active: true }];
 const BLUR: [string, unknown] = ['textFocus', { active: false }];
+
+/** Focuses an element of `/shadow`, also one in a shadow root. */
+const focusDeep = (edge: EdgeRun, id: string): Promise<unknown> =>
+  read(edge, `(function find(root) { return root.getElementById(${JSON.stringify(id)}) ?? [...root.querySelectorAll('div')].map((element) => element.shadowRoot && find(element.shadowRoot)).find(Boolean); })(document).focus()`);
+
+/** Focuses an element of `/shadow` with no script of the page running, so microtasks run between `focusout` and `focusin`, as on a click of the user. */
+async function focusAsUser(edge: EdgeRun, id: string): Promise<void> {
+  const { result } = (await edge.cdp.send('Runtime.evaluate', {
+    expression: `(function find(root) { return root.getElementById(${JSON.stringify(id)}) ?? [...root.querySelectorAll('div')].map((element) => element.shadowRoot && find(element.shadowRoot)).find(Boolean); })(document)`,
+  })) as { result: { objectId: string } };
+  await edge.cdp.send('DOM.focus', { objectId: result.objectId });
+}
 
 /** Waits until the script said exactly `expected` since the start of the run. */
 async function expectSaid(edge: EdgeRun, expected: Array<[string, unknown]>): Promise<void> {
@@ -176,6 +203,68 @@ describe('L3: a website tile (AD-31)', () => {
     expect(run.errors).toEqual([]);
     expectOnlyWebsiteMethods(run, website.methods);
     expect(run.sentMethods).not.toContain('Runtime.enable');
+  });
+
+  // Ticket 2.13: for an element in a shadow root, `window` sees the element with the root, and nothing of a focus change inside one root.
+  it.each<[string, Array<[id: string, said: [string, unknown] | null]>]>([
+    ['from the empty page, to a plain field and back', [['a', FOCUS], ['plain', FOCUS], ['a', FOCUS], ['outside', BLUR]]],
+    ['inside one shadow root', [['a', FOCUS], ['b', FOCUS], ['btn', BLUR], ['a', FOCUS], ['outside', BLUR], ['btn', null], ['b', FOCUS]]],
+    ['from a plain field to a button of a shadow root', [['plain', FOCUS], ['btn', BLUR], ['a', FOCUS]]],
+    ['in a shadow root inside a shadow root', [['c', FOCUS], ['d', FOCUS], ['deep', BLUR], ['c', FOCUS], ['plain', FOCUS], ['c', FOCUS], ['outside', BLUR], ['plain', FOCUS], ['deep', BLUR]]],
+    ['between the outer and the inner shadow root', [['a', FOCUS], ['c', FOCUS], ['a', FOCUS], ['deep', BLUR], ['c', FOCUS], ['btn', BLUR]]],
+    ['from a focusable element with a shadow root into it and back', [['host', null], ['a', FOCUS], ['host', BLUR], ['nest', null], ['c', FOCUS], ['nest', BLUR], ['c', FOCUS], ['host', BLUR]]],
+  ])('a field in an open shadow root is a field: %s', async (_name, steps) => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/shadow' });
+    await expectSaid(run, [HELLO]);
+
+    const expected: Array<[string, unknown]> = [HELLO];
+    for (const [id, message] of steps) {
+      await focusDeep(run, id);
+      if (message !== null) expected.push(message);
+      await expectSaid(run, expected);
+    }
+    await run.settle();
+    expect(said(run.messages)).toEqual(expected);
+    expect(run.errors).toEqual([]);
+    expectOnlyWebsiteMethods(run, website.methods);
+  });
+
+  it.each<[string, Array<[id: string, said: [string, unknown] | null]>]>([
+    ['a host that the page hides on blur gets no focusin', [['plain', FOCUS], ['choice', BLUR], ['plain', FOCUS]]],
+    ['an editable host with a button in its root', [['plain', FOCUS], ['tool', BLUR], ['plain', FOCUS], ['editor', FOCUS], ['tool', BLUR]]],
+    ['a slotted field', [['slotted', FOCUS], ['beside', BLUR], ['slotted', FOCUS], ['plain', FOCUS]]],
+    ['a host that delegates the focus', [['delegate', FOCUS], ['plain', FOCUS], ['delegate', FOCUS]]],
+  ])('an open shadow root, less usual: %s', async (_name, steps) => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/shadow-odd' });
+    await expectSaid(run, [HELLO]);
+
+    const expected: Array<[string, unknown]> = [HELLO];
+    for (const [id, message] of steps) {
+      await focusDeep(run, id);
+      if (message !== null) expected.push(message);
+      await expectSaid(run, expected);
+    }
+    await run.settle();
+    expect(said(run.messages)).toEqual(expected);
+    expect(run.errors).toEqual([]);
+  });
+
+  it('a field in an open shadow root is a field also when microtasks run between focusout and focusin', async () => {
+    run = await launchEdge({ website: true });
+    await run.openWebsite({ pages: PAGES, path: '/shadow' });
+    await expectSaid(run, [HELLO]);
+
+    const expected: Array<[string, unknown]> = [HELLO];
+    for (const [id, message] of [['plain', FOCUS], ['a', FOCUS], ['plain', FOCUS], ['btn', BLUR], ['a', FOCUS], ['c', FOCUS]] as const) {
+      await focusAsUser(run, id);
+      expected.push(message);
+      await expectSaid(run, expected);
+    }
+    await run.settle();
+    expect(said(run.messages)).toEqual(expected);
+    expect(run.errors).toEqual([]);
   });
 
   it('a second document gets the script and the binding again', async () => {

@@ -52,6 +52,27 @@ function run(win: { eval(code: string): unknown }): void {
 const hello = (webdriver = false) => ({ v: 1, type: 'hello', id: null, payload: { service: 'website', driverVersion: null, webdriver } });
 const textFocus = (active: boolean) => ({ v: 1, type: 'textFocus', id: null, payload: { active } });
 
+/** Adds an open shadow root with another one inside it, and returns their elements and the two of the page by id. */
+function shadowFields(document: Document): Record<string, HTMLElement> {
+  const elements: Record<string, HTMLElement> = {};
+  const attach = (parent: ParentNode, html: string): ShadowRoot => {
+    const host = document.createElement('div');
+    parent.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = html;
+    for (const element of root.querySelectorAll<HTMLElement>('[id]')) elements[element.id] = element;
+    return root;
+  };
+  attach(attach(document.body, '<input id="a"><input id="b" type="search"><button id="btn">b</button>'), '<input id="c"><input id="d" type="email"><button id="deep">b</button>');
+  const add = (id: string, html: string): void => {
+    document.body.insertAdjacentHTML('beforeend', html);
+    elements[id] = document.body.lastElementChild as HTMLElement;
+  };
+  add('plain', '<input>');
+  add('outside', '<button>b</button>');
+  return elements;
+}
+
 describe('script of a website tile (esbuild IIFE, AD-31)', () => {
   it('sends hello at the start and adds no name to the window', () => {
     const { win, sent } = loadPage({ webdriver: true });
@@ -79,6 +100,58 @@ describe('script of a website tile (esbuild IIFE, AD-31)', () => {
 
     // `text`, `search` and `area` are three fields: the user can close the keyboard before each move, and the script does not know it.
     expect(sent).toEqual([hello(), textFocus(true), textFocus(true), textFocus(true), textFocus(false), textFocus(true), textFocus(false)]);
+  });
+
+  // Ticket 2.13: `plain` and `outside` are in the page, `a`, `b` and `btn` in an open shadow root, `c`, `d` and `deep` in a root inside it.
+  it.each<[string[], boolean[]]>([
+    [['a'], [true]],
+    [['plain', 'a'], [true, true]],
+    [['a', 'plain'], [true, true]],
+    [['a', 'b'], [true, true]],
+    [['a', 'btn'], [true, false]],
+    [['a', 'outside'], [true, false]],
+    [['plain', 'btn'], [true, false]],
+    [['a', 'btn', 'a'], [true, false, true]],
+    [['btn', 'a'], [true]],
+    [['c'], [true]],
+    [['plain', 'c'], [true, true]],
+    [['c', 'plain'], [true, true]],
+    [['c', 'd'], [true, true]],
+    [['c', 'deep'], [true, false]],
+    [['c', 'outside'], [true, false]],
+    [['plain', 'deep'], [true, false]],
+    [['c', 'deep', 'c'], [true, false, true]],
+    [['deep', 'c'], [true]],
+    [['a', 'c'], [true, true]],
+    [['c', 'a'], [true, true]],
+    [['a', 'deep'], [true, false]],
+    [['c', 'btn'], [true, false]],
+  ])('open shadow roots: the focus on %j sends %j', (steps, facts) => {
+    const { win, sent } = loadPage();
+    run(win);
+    const fields = shadowFields(win.document);
+    sent.splice(0);
+
+    for (const id of steps) fields[id].focus();
+
+    expect(sent).toEqual(facts.map(textFocus));
+  });
+
+  it('a field in a shadow root that gets the focus back with the window sends nothing', () => {
+    const { win, sent } = loadPage();
+    run(win);
+    const { a, b } = shadowFields(win.document);
+    a.focus();
+    // Only the listener in the root hears this move.
+    b.focus();
+    sent.splice(0);
+
+    const { FocusEvent } = win as unknown as { FocusEvent: typeof globalThis.FocusEvent };
+    b.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
+    win.dispatchEvent(new FocusEvent('focus'));
+    b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+
+    expect(sent).toEqual([]);
   });
 
   it('a field that became read-only does not silence the fields after it', () => {

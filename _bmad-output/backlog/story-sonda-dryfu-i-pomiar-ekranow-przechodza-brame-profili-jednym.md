@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-238"
 remote: "nimbalyst://MED-238"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknięciem

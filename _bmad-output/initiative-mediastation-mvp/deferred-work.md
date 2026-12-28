@@ -5870,6 +5870,7 @@ owner: backlog (ticket z pierwszego żywego biegu sondy)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga żywego `/ProfilesGate` i billboardu, a `live_run` jest `false`, więc 7.10 go nie rozstrzyga. Właściciel: `backlog` (ticket z pierwszego żywego biegu sondy). Status bez zmiany.
 Update 2026-12-23 (auto), Sofia (remediacja retro epic-nocna-sonda-dryfu, D5), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): trzecie założenie bez sprawdzenia na prawdziwych stronach: przedrostki języka mają trzy reguły. `tools/cdp.mjs` (ok. :86) porównuje dokładną ścieżkę z `allowedPaths`; `tools/drift-probe-screens.mjs` (ok. :38, :50) i `tools/drift-probe-capture.mjs` (ok. :45, :51) zdejmują przedrostek; `tools/live-run/probe.ps1` (ok. :25) przyjmuje `/pl/` i `/pl/login`. Przekierowanie kroku na `/pl/browse` albo `/pl-en/title/…` da `error left-allowed-paths`, czyli `fail error`, a nie `drift` ani `no-session` (unverified: prawdziwe przekierowania pokaże pierwszy żywy bieg). Naprawa razem z tym wpisem: jedna reguła przedrostka dla klienta, planu, przechwycenia i pozycji. Właściciel i status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): bieg z bramą profili w kroku `browse` nie otwiera już `/ProfilesGate` po wyborze profilu ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); test `gate REQ-01, REQ-02, REQ-09` w `tools/drift-probe-capture.test.mjs`, fixture i fałszywy serwer CDP, bez konta). Otwarte: bieg bez bramy (test `gate REQ-03, REQ-09`), `settled` i przedrostki języka. Po kliknięciu na bramie `/browse` bez dwóch równych odczytów nie przechodzi z `settled: false`: to `error profile-gate other-page` (AD-23). Status bez zmiany.
 
 ### DW-545: kopia zalogowanego profilu zostaje po zabiciu sondy albo po `copy-left`
 origin: Review 7.5 (independent review), 2026-12-22 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6129,6 +6130,7 @@ reason: zły seed daje `error devices-page-unknown` (strona zapisana jako `unexp
 owner: user (pierwszy pomiar), potem ticket naprawczy (backlog)
 status: open
 Update 2026-12-23 (auto), 7.10 (epic-nocna-sonda-dryfu), ran on ALDER (B760 Pro RS/D4, Windows 11 Home): zamknięcie epiki. Wpis wymaga pomiaru (krok użytkownika 4 w Notes epiki), a ticket 7.10 go nie robi. Właściciel: `user` (pierwszy pomiar), potem ticket naprawczy (`backlog`). Status bez zmiany.
+Update 2026-12-27 (auto), backlog-65, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): pomiar uznaje za bieżące urządzenie także wiersz z `data-uia` `device-list+<model>+current-device-badge+ANNOUNCE`, z dowolnym modelem ([backlog-65](../backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym.md); testy `gate REQ-11` i `gate REQ-02, REQ-11` w `tools/drift-probe-capture.test.mjs`, syntetyczna strona). Otwarte do pomiaru użytkownika: ścieżka, wiersze, oba znaczniki i reguła `occupiesScreen` na prawdziwej stronie. Status bez zmiany.
 
 ### DW-557: prawdziwe `-Register` nadpisuje istniejące zadanie bez śladu i nie czyta go z powrotem; `-Unregister` nie widzi biegnącej instancji
 origin: niezależny przegląd 7.8 (`bmad-review`, soczewki adversarial, edge-case-hunter), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6493,7 +6495,8 @@ severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”. Rzadkie granice w otwartym shadow DOM: DW-645.
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6855,6 +6858,69 @@ location: `tools/probe-moonlight.ps1` (`Get-ProbeTreeIds`, `Stop-ProbeTree`, odc
 source_spec: `_bmad-output/backlog/bug-ci-jest-czerwone-test-adopcji-zakada-brak-praw-administrator-plan.md`
 severity: medium
 reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-moonlight.ps1` czyta listę procesów raz, z `-ErrorAction SilentlyContinue`. Gdy odczyt zawiedzie albo nie ma w nim dziecka, dziecko żyje dalej i nic tego nie mówi. Atrapa w self-teście liczy dzieci tylko po `ParentProcessId`, więc po ponownym użyciu pid może policzyć obcy, starszy proces i dać czerwony przypadek. `run-gates.ps1` też zatrzymuje drzewo z jednego odczytu (błąd odczytu przerywa tam skrypt, więc zostaje tylko lista bez dziecka). Brak czasu startu w atrapie daje czerwień w reprodukcji na `probe-tiles.ps1`: 5 razy na 1738 iteracji, z obcymi procesami `msedge`, `chrome` i MSBuild. Objaw jest taki sam jak w czerwonej bramce ticketu backlog-66, ale log bramki nie podaje procesu, więc przyczyna tamtej czerwieni jest wnioskiem. Naprawa: wzór z `Stop-ProbeTree` i `Start-ProbeStandIn` w `tools/probe-tiles.ps1`.
+owner: backlog
+status: open
+
+### DW-640: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Po kliknięciu narzędzie czyta stronę do terminu 30 s i sprawdza naruszenie przed oceną ostatniego odczytu. Gdy strona limitu albo konta w użyciu w tym czasie przekieruje poza `allowedPaths`, wynik to `error profile-gate left-paths`, a nie `could-not-run limit`. Zwykły krok ma odwrotną regułę: strona limitu, którą Netflix potem wysyła na `/`, zostaje `limit`. Rozstrzyga obserwacja na koncie, czy taka strona przekierowuje.
+owner: backlog
+status: open
+
+### DW-641: `/browse` po kliknięciu na bramie może się ustalić przed pojawieniem się kart
+origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-capture.mjs` (`passGate`)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium (niezweryfikowane)
+reason: Dobry stan z AD-23 to ścieżka `/browse`, `nav-home`, brak bramy i dwa równe odczyty. Szkielet strony przed wczytaniem rzędów może to spełnić. Krok `modal` nie znajduje wtedy karty i bieg kończy się `error no-card`, choć kliknięcie przeszło. Rozstrzyga pierwszy bieg z bramą na koncie.
+owner: backlog
+status: open
+
+### DW-642: na przewiniętej bramie punkt 5 kliknięcia sprawdza inne miejsce niż klikane
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial, edge-case-hunter, verification-gap), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/cdp.mjs` (`clickFirstProfile`), AD-19 „jedno kliknięcie na bramie profili”
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: medium
+reason: Zmierzone w Edge headless na fixture: `DOM.getNodeForLocation` liczy punkt od początku dokumentu, a `DOM.getContentQuads` i mysz liczą od okna. Bez przewinięcia punkt jest ten sam. Gdy brama jest przewinięta o więcej niż kafelek, metoda odmawia bez kliknięcia (przypadek L3 w `web/page/edge/cdp-profile-click.edge.test.ts`), więc każdy taki bieg kończy się `error profile-gate`. Gdy przewinięcie jest mniejsze niż pół kafelka, punkt 5 przechodzi na innym miejscu kafelka i nie widzi elementu, który leży nad klikanym punktem. Świeżo otwarta brama nie powinna być przewinięta, ale na koncie nikt tego nie sprawdził. Naprawa zmienia zamkniętą tabelę AD-19 (inna para `x`, `y` w `DOM.getNodeForLocation` albo nowe polecenie odczytu przewinięcia), więc najpierw decyduje Winston.
+owner: backlog
+status: open
+
+### DW-643: teksty po backlog-65 dalej mówią, że `account-read` nie wysyła żadnego `Input.*`
+origin: niezależny przegląd backlog-65 (bmad-review, adversarial), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/drift-probe-screens.mjs:9`, `tools/drift-probe-screens.mjs:19`; `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` (AD-19, AD-23, „do zbudowania, backlog-65”)
+source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
+severity: low
+reason: Dwa komentarze modułu ekranów mówią, że tryb nie wysyła żadnego `Input.*`. Od backlog-65 jedno wejście wysyła `clickFirstProfile`. AD-19 i AD-23 dalej opisują kliknięcie jako „do zbudowania”, a bramę jako `error unexpected-screen`. Oba pliki są poza listą zmian ticketu. Naprawa: poprawić dwa komentarze i stan w architekturze (Winston) po scaleniu.
+
+### DW-644: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
+origin: ticket 2.13 (Dev), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, ok. linia 375)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: `dotnet test --filter "Category!=Desktop"` na `11140476` (log `%TEMP%\mediastation-briefs\2.13-dev-test-2.log`): 1 z 7987 testów czerwony, `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (host Windows PowerShell 5.1): „the run changed the real `C:\Users\fpiec\AppData\Local\MediaStation`: changed drift-probe/20261227T200601Z, …, changed live-runs/tree/.agents/skills, …”. Test porównuje cały prawdziwy folder danych przed biegiem i po nim, a w tym czasie pisał do niego inny proces (foldery z 21:04–21:06 czasu lokalnego), nie ten test. Branch 2.13 nie zmienia `tests/`, `tools/` ani `src/`. Naprawa: porównanie tylko tych ścieżek, które `install.ps1` może zapisać, albo pominięcie `drift-probe` i `live-runs`.
+owner: backlog
+status: open
+
+### DW-645: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia
+origin: niezależny przegląd 2.13 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`listen`, `onFocusIn`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: low
+reason: listenery wchodzą do shadow root dopiero przy `focusin`, który przez niego przechodzi. (1) Element dostaje fokus, a `attachShadow` woła później: przejście z niego do pola w nowym roocie nic nie wysyła, więc klawiatura się nie otwiera. (2) Komponent ma na swoim roocie wcześniejszy listener capture ze `stopImmediatePropagation()`: zmiana fokusu wewnątrz tego roota nic nie wysyła. (3) Fokus przechodzi z przycisku w roocie na element `contenteditable`, który ma ten root: Chromium nie daje `focusin`, więc `true` nie idzie. Przed ticketem 2.13 te przypadki też nie działały. Klawiaturę otwiera i zamyka przycisk „Klawiatura”. Naprawa: na `window` w capture `pointerdown` i `keydown` dodać listenery do otwartych rootów ze ścieżki i od `activeElement` w dół, a po `pointerup` i `keyup` sprawdzić `activeElement`.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-646: strona, która w `blur` pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe `textFocus{false}`
+origin: niezależny przegląd 2.13 (adversarial), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`onFocusOut`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: handler `blur` przenosi fokus na inne pole (np. formularz wraca do błędnego pola), więc `focusin` nowego pola przychodzi przed `focusout` starego. Stary `focusout` nie ma pola w `relatedTarget`, a `activeElement` nie jest jego celem, więc obserwator wysyła `false`, choć pole ma fokus: `[true, true, false]`. Klawiatura zamyka się nad aktywnym polem. Wada istniała przed ticketem 2.13 (tak samo na `bc39de1c`). Ticket 2.13 naprawił ją tylko dla pola w shadow root, bo zwykłe pola miały działać bez zmian (BUG-07, także Netflix). Naprawa: w `onFocusOut` nie wysyłać `false`, gdy `activeElementOf(document)` jest polem, z testem Netflixa.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: backlog
 status: open
 
