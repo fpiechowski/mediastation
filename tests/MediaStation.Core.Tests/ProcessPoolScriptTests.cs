@@ -34,6 +34,20 @@ public class ProcessPoolScriptTests
 
         """;
 
+    // The functions and variables of tools/run-gates.ps1 (the statements above its -SelfTest line), without running the gate.
+    private const string GateLoader = """
+        $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'tools\run-gates.ps1'), [ref]$null, [ref]$null)
+        foreach ($statement in $ast.EndBlock.Statements) {
+            if ($statement -is [System.Management.Automation.Language.IfStatementAst] -and $statement.Clauses[0].Item1.Extent.Text -ceq '$SelfTest') { break }
+            if ($statement -is [System.Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.Extent.Text -ceq '$repoRoot') { continue }
+            if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $statement -is [System.Management.Automation.Language.AssignmentStatementAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }
+        }
+        $repoRoot = $Root
+        $StubCase = ''
+        $StepTimeoutMinutes = 30
+
+        """;
+
     [Theory]
     [InlineData("powershell")]
     [InlineData("pwsh")]
@@ -217,6 +231,101 @@ public class ProcessPoolScriptTests
         var report = run.Lines.Where(line => line.StartsWith("PASS ", StringComparison.Ordinal) || line.StartsWith("FAIL ", StringComparison.Ordinal) || line.StartsWith("SELFTESTS ", StringComparison.Ordinal)).ToArray();
         var expected = new[] { "PASS check-a [5.1] ", "PASS check-a [7] ", "PASS check-b [5.1] ", "PASS check-b [7] ", "PASS node --test ", "SELFTESTS PASS: 2 checks x 2 editions + node --test (1 files), " };
         Assert.True(run.ExitCode == 0 && report.Length == expected.Length && report.Zip(expected).All(pair => pair.First.StartsWith(pair.Second, StringComparison.Ordinal)), string.Join(Environment.NewLine, run.Lines));
+        Assert.Contains(run.Lines, line => line.StartsWith("ended check-a [5.1] ", StringComparison.Ordinal));
+        Assert.Contains(run.Lines, line => line.StartsWith("ended node --test ", StringComparison.Ordinal));
+    }
+
+    // Each run of a stub writes its own lines, waits for its other edition and fails: exit code 3 means that the two editions did not run at once. With fewer
+    // than 4 processors the pool has one run at a time, so the stub does not wait.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void The_self_test_runner_runs_its_runs_at_once_and_the_lines_under_a_fail_are_those_of_that_run(string host)
+    {
+        using var folder = new TempFolder();
+        var checks = new[] { "check-x", "check-y" };
+        foreach (var check in checks)
+        {
+            File.WriteAllText(Path.Combine(folder.Path, check + ".ps1"), """
+                param([switch]$SelfTest)
+                $name = [System.IO.Path]::GetFileNameWithoutExtension($PSCommandPath)
+                $edition = if ($PSVersionTable.PSVersion.Major -ge 7) { '7' } else { '5.1' }
+                $other = if ($edition -eq '7') { '5.1' } else { '7' }
+                [Console]::Out.WriteLine("out of $name $edition")
+                [Console]::Error.WriteLine("err of $name $edition")
+                Set-Content -LiteralPath (Join-Path $PSScriptRoot "signal-$name-$edition") -Value x
+                if ([Environment]::ProcessorCount -ge 4) {
+                    $path = Join-Path $PSScriptRoot "signal-$name-$other"
+                    $until = (Get-Date).AddSeconds(60)
+                    while (-not (Test-Path -LiteralPath $path) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 100 }
+                    if (-not (Test-Path -LiteralPath $path)) { exit 3 }
+                }
+                exit 1
+                """);
+        }
+
+        var run = Run(host, Path.Combine(FindRepoRoot(), "tools", "run-all-check-selftests.ps1"), folder.Path, "-ToolsDir", folder.Path);
+
+        var all = string.Join(Environment.NewLine, run.Lines);
+        Assert.True(run.ExitCode == 1, all);
+        foreach (var check in checks)
+        {
+            foreach (var edition in new[] { "5.1", "7" })
+            {
+                var at = Array.FindIndex(run.Lines, line => line.StartsWith($"FAIL {check} [{edition}] ", StringComparison.Ordinal));
+                Assert.True(at >= 0, all);
+                var under = run.Lines.Skip(at + 1).TakeWhile(line => line.StartsWith("     ", StringComparison.Ordinal)).Select(line => line.Trim()).ToArray();
+                Assert.Equal(new[] { "exit code 1", $"out of {check} {edition}", $"err of {check} {edition}" }, under);
+            }
+        }
+    }
+
+    // REQ-05 and DW-182: what the gate gives to the run of a pure check.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void The_two_log_append_checks_of_the_gate_share_a_group_and_a_pure_check_gets_its_module_path(string host)
+    {
+        var lines = RunCase(host, GateLoader + """
+            $runs = @(Get-PureCheckSteps -TrxDir $Work -SelfTestsDir $Work | ForEach-Object { [pscustomobject]@{ Name = $_.Name; Run = (New-StepRun -Step $_ -Folder $Work) } })
+            foreach ($item in $runs) { if ($item.Run.Group -ne '') { "GROUP $($item.Name) $($item.Run.Group)" } }
+            "RUNS $($runs.Count) WITH-MODULE-PATH $(@($runs | Where-Object { [string]$_.Run.Environment['PSModulePath'] -ne '' }).Count)"
+            $own = New-Run -Name 'own' -Text "Write-Output `$env:MS_POOL_PROBE"
+            $own | Add-Member -NotePropertyName Environment -NotePropertyValue @{ MS_POOL_PROBE = 'value of the run' }
+            [void]@(Invoke-ProcessPool -Runs @($own))
+            "CHILD $(Get-Lines -Name 'own')"
+            "PARENT [$env:MS_POOL_PROBE]"
+            """);
+
+        Assert.Equal(
+            new[]
+            {
+                "GROUP check-log-append [5.1] log-append-build", "GROUP check-log-append [7] log-append-build",
+                "RUNS 14 WITH-MODULE-PATH 14", "CHILD value of the run", "PARENT []",
+            },
+            lines);
+    }
+
+    // REQ-10: a step whose output cannot be read is never a pass.
+    [Theory]
+    [InlineData("powershell")]
+    [InlineData("pwsh")]
+    public void An_output_file_that_cannot_be_read_is_a_fail_of_the_step(string host)
+    {
+        var lines = RunCase(host, GateLoader + """
+            $step = [pscustomobject]@{ Name = 'check-x [7]'; LogName = 'check-x-7'; HostError = ''; Pure = $true; Check = 'check-x'; Edition = '7' }
+            $out = Join-Path $Work 'check-x-7.out.tmp'
+            $locked = New-Object System.IO.FileStream($out, 'Create', 'Write', 'None')
+            try {
+                $run = [pscustomobject]@{ Started = $true; Ok = $true; Seconds = 1.0; Code = 0; TimedOut = $false; StartError = ''; LimitMinutes = 5.0 }
+                $result = Invoke-GateStep -Step $step -Folder $Work -TrxDir $Work -Run $run
+                "RESULT ok=$($result.Ok)"
+            }
+            finally { $locked.Dispose() }
+            """);
+
+        Assert.Contains("RESULT ok=False", lines);
+        Assert.Contains(lines, line => line.Contains("could not read ", StringComparison.Ordinal) && line.Contains("check-x-7.out.tmp", StringComparison.Ordinal));
     }
 
     // REQ-10: an error of the judging of a step is a FAIL of the step with its text, so the gate goes on to the next step and to its last line.
@@ -225,13 +334,7 @@ public class ProcessPoolScriptTests
     [InlineData("pwsh")]
     public void An_error_while_the_gate_judges_a_step_is_a_fail_of_that_step_with_the_text_of_the_error(string host)
     {
-        var lines = RunCase(host, """
-            $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $Root 'tools\run-gates.ps1'), [ref]$null, [ref]$null)
-            foreach ($statement in $ast.EndBlock.Statements) {
-                if ($statement -is [System.Management.Automation.Language.IfStatementAst] -and $statement.Clauses[0].Item1.Extent.Text -ceq '$SelfTest') { break }
-                if ($statement -is [System.Management.Automation.Language.AssignmentStatementAst] -and $statement.Left.Extent.Text -ceq '$repoRoot') { continue }
-                if ($statement -is [System.Management.Automation.Language.FunctionDefinitionAst] -or $statement -is [System.Management.Automation.Language.AssignmentStatementAst]) { . ([scriptblock]::Create($statement.Extent.Text)) }
-            }
+        var lines = RunCase(host, GateLoader + """
             function Get-CaseRecords { throw 'boom in the judging' }
             $step = [pscustomobject]@{ Name = 'check-x [7]'; LogName = 'check-x-7'; HostError = ''; Pure = $true; Check = 'check-x'; Edition = '7' }
             Set-Content -LiteralPath (Join-Path $Work 'check-x-7.out.tmp') -Value 'a line of the step'

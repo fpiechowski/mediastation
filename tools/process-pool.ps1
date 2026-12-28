@@ -126,7 +126,8 @@ function Start-PoolChild {
     if ($null -ne $process) {
         # Windows PowerShell 5.1 keeps no exit code of a process whose handle was not read while it ran.
         $handle = $process.Handle
-        if ($UseJob) { $job = [MediaStationTools.ProcessJob]::Create($handle) }
+        # A child that ended before the read of its handle has none; it needs no job.
+        if ($UseJob -and $null -ne $handle) { $job = [MediaStationTools.ProcessJob]::Create($handle) }
     }
     return [pscustomobject]@{ Process = $process; Job = $job; Watch = $watch; StartError = $startError; Index = 0; Group = ''; LimitMinutes = [double]$Run.LimitMinutes }
 }
@@ -136,9 +137,11 @@ function Invoke-ProcessPool {
     # before it have ended (a caller that prints in the pipeline prints in a fixed order while the runs go on). A run has FilePath, ArgumentList, OutPath, ErrPath,
     # LimitMinutes and, when needed, WorkingDirectory, Group (two runs of one group never run at once) and Environment (a hashtable of variables of the child).
     # The limit of a run counts from the start of its process; past it the process tree is stopped. In a pool of more than one run each child gets MS_GATE_PARALLEL=1
-    # and VITEST_MAX_WORKERS=1, so no run starts parallel work of its own. -StartFromEnd starts the last runs of the list first.
-    # Result: Index, Started, Ok, Seconds, Code, TimedOut, StartError, LimitMinutes.
-    param([object[]]$Runs, [int]$Limit = 1, [switch]$StartFromEnd)
+    # and VITEST_MAX_WORKERS=1, so a gate script and Vitest start no parallel work of their own in it (node --test keeps its own file concurrency).
+    # -StartFromEnd starts the last runs of the list first. -OnEnd is called with the result of each run as soon as it ends, out of the order of the list.
+    # Result: Index, Started, Ok, Seconds, Code, TimedOut, StartError, LimitMinutes. Seconds is the time of the process, so work of the caller between two
+    # results does not count.
+    param([object[]]$Runs, [int]$Limit = 1, [switch]$StartFromEnd, [scriptblock]$OnEnd = $null)
     $list = @($Runs)
     if ($list.Count -eq 0) { return }
     $Limit = [Math]::Max(1, $Limit)
@@ -165,6 +168,7 @@ function Invoke-ProcessPool {
                 $child = Start-PoolChild -Run $run -Environment $environment -UseJob $useJob
                 if ($null -eq $child.Process) {
                     $results[$index] = [pscustomobject]@{ Index = $index; Started = $false; Ok = $false; Seconds = $child.Watch.Elapsed.TotalSeconds; Code = $null; TimedOut = $false; StartError = $child.StartError; LimitMinutes = $child.LimitMinutes }
+                    if ($null -ne $OnEnd) { & $OnEnd $results[$index] }
                     continue
                 }
                 $child.Index = $index
@@ -184,7 +188,9 @@ function Invoke-ProcessPool {
                 $child.Watch.Stop()
                 $code = if ($timedOut) { -1 } else { $child.Process.ExitCode }
                 $ok = (-not $timedOut) -and $null -ne $code -and $code -eq 0
-                $results[$child.Index] = [pscustomobject]@{ Index = $child.Index; Started = $true; Ok = $ok; Seconds = $child.Watch.Elapsed.TotalSeconds; Code = $code; TimedOut = $timedOut; StartError = ''; LimitMinutes = $child.LimitMinutes }
+                $seconds = if ($timedOut) { $child.Watch.Elapsed.TotalSeconds } else { ($child.Process.ExitTime - $child.Process.StartTime).TotalSeconds }
+                $results[$child.Index] = [pscustomobject]@{ Index = $child.Index; Started = $true; Ok = $ok; Seconds = $seconds; Code = $code; TimedOut = $timedOut; StartError = ''; LimitMinutes = $child.LimitMinutes }
+                if ($null -ne $OnEnd) { & $OnEnd $results[$child.Index] }
                 if ($child.Job -ne [System.IntPtr]::Zero) { [MediaStationTools.ProcessJob]::Close($child.Job) }
                 if ($child.Group -ne '') { [void]$busy.Remove($child.Group) }
                 $live.RemoveAt($i)

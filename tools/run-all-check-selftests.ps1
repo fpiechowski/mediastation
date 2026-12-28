@@ -18,7 +18,10 @@
     MS_GATE_PARALLEL can only lower it). The pool starts them from the end of the list (node --test first). In a pool each child gets
     MS_GATE_PARALLEL=1 and VITEST_MAX_WORKERS=1. Each run has output files of its own and a time limit (-TimeoutMinutes) from the start of its
     process: past it the runner stops the process tree of that child, and the run is a FAIL. It stops no other process. A self-test starts no app,
-    no Edge and no Netflix and does not touch the user's config. The report is in the order of the list, not in the order the runs end: per run
+    no Edge and no Netflix and does not touch the user's config. A self-test runs beside its other edition and beside the other self-tests, so it
+    uses folders, ports and names of its own; node --test keeps its own file concurrency. As soon as a run ends the runner prints
+    `ended <check> [5.1|7] <s> s`, so a run that the gate stops at its step limit still shows which runs ended. The report is in the order of the
+    list, not in the order the runs end: per run
     `PASS|FAIL <check> [5.1|7] <s> s`, for a FAIL the last 20 lines of the output, then
     `SELFTESTS PASS|FAIL: <n> checks x 2 editions[ + node --test (<k> files)], <total> s` (the sum of the times of the runs, not the wall time) and the
     three slowest runs. Exit code 0 = every run exited 0; 1 = a run failed or gave no result, the list is empty or `pwsh.exe` is not found.
@@ -196,7 +199,12 @@ try {
         }
     }
     # The longest runs are at the end of the list (node --test, probe-tiles, live-run), so the pool starts from the end. Each result comes out in the order of the list.
-    Invoke-ProcessPool -Runs $planned.ToArray() -Limit (Get-ParallelLimit) -StartFromEnd | ForEach-Object {
+    $onEnd = {
+        param($Result)
+        $ended = $planned[$Result.Index]
+        Write-Host ('ended {0}{1} {2} s' -f $ended.Check, $(if ($ended.Edition -eq '') { '' } else { ' [' + $ended.Edition + ']' }), (Format-Seconds $Result.Seconds))
+    }
+    Invoke-ProcessPool -Runs $planned.ToArray() -Limit (Get-ParallelLimit) -StartFromEnd -OnEnd $onEnd | ForEach-Object {
         $item = $planned[$_.Index]
         $results.Add([pscustomobject]@{ Check = $item.Check; Edition = $item.Edition; Seconds = $_.Seconds; Ok = $_.Ok })
         Write-RunVerdict -Name $item.Check -Edition $item.Edition -Run $_ -Output @($item.OutPath, $item.ErrPath)

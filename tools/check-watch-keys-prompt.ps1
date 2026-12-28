@@ -124,6 +124,12 @@ function Report {
     else { $script:failures++; Write-CaseResult -Name $Name -Result FAIL -Detail $Detail -Ledger $caseLedger }
 }
 
+# Backlog-67: a stub below stands in for New-HoldClock of the helpers, so this case takes the real one from the file: it gives a running stopwatch.
+$holdAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'check-netflix-dpad\helpers.ps1'), [ref]$null, [ref]$null)
+$holdSource = @($holdAst.EndBlock.Statements | Where-Object { $_ -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $_.Name -ceq 'New-HoldClock' })
+$realClock = if ($holdSource.Count -eq 1) { & { . ([scriptblock]::Create($holdSource[0].Extent.Text)); New-HoldClock } } else { $null }
+Report -Name 'hold-clock-of-the-helpers' -Ok ($realClock -is [System.Diagnostics.Stopwatch] -and $realClock.IsRunning) -Detail "functions $($holdSource.Count), type $(if ($null -ne $realClock) { $realClock.GetType().Name } else { 'none' })"
+
 # --- The simulated page and app. ---
 $WatchProbeExpression = 'PROBE'
 $WatchDomExpression = 'DOM'

@@ -41,7 +41,8 @@
                               Backlog-67: these 14 runs run at once, at most half of the processors (at least 1; the variable MS_GATE_PARALLEL can only lower it), each with its own log and
                               its own time limit from the start of its process. Two runs of one group of $pureCheckGroups never run at once (check-log-append [5.1] and [7] build the same
                               project). The gate judges and reports them one by one in the order of the table, so the time on a line is the time of that run, not the wall time. In a
-                              pool each child gets MS_GATE_PARALLEL=1 and VITEST_MAX_WORKERS=1.
+                              pool each child gets MS_GATE_PARALLEL=1 and VITEST_MAX_WORKERS=1. The step npm-test-edge runs alone and starts up to 6 test files at once
+                              (web/vitest.edge.config.ts: a third of the processors, 1 to 6); VITEST_MAX_WORKERS changes that number, MS_GATE_PARALLEL does not.
      11. coverage-map         tools/test-coverage-map.ps1 (ticket 3.3, AD-20, AD-22): the coverage map test, the last step of the gate. It reads
                               tools/coverage-map.json and the `$Steps` of the checks (no run of a check) and prints `MAP covered=<n> live-only=<n> gap=<n>`
                               before its verdict. A map problem is a FAIL of the step; `gap` items alone are not.
