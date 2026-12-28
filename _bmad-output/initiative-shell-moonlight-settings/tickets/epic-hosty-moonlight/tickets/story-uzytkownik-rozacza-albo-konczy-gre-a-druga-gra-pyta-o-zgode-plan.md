@@ -19,7 +19,14 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-moonlight-game.html
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-3.7-1: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie.
+    evidence: |-
+      `OnEndGame` porównuje grę z odczytem sprzed najwyżej 20 s; `quit` nie niesie gry, więc może skończyć inną grę niż ta z dialogu.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs (OnEndGame)
+    severity: medium
 ---
 
 <intent-contract>
@@ -332,6 +339,53 @@ Przebieg testów trzyma muteks `Local\MediaStation.Gate`, jak mówi brief etapu.
 - Na UM760 w czasie tego `quit` patrz na ekran przez 5 s (DW-307). Oczekiwane: ekran MediaStation jest na wierzchu najpóźniej 2 s po wyborze i okno Qt nie wraca.
 - Na UM760 uruchom drugą grę, gdy działa pierwsza, i wybierz „Zakończ i uruchom nową”. Oczekiwane: pierwsza gra się kończy, a potem rusza druga.
 - Na UM760 zamknij grę na komputerze, a zaraz potem wybierz „Zakończ grę”, zanim pasek się zmieni. Oczekiwane: brak komunikatu o błędzie; zapisz kod `quit` z logu.
+
+## Independent review
+
+Niezależny przegląd skillem `bmad-review` na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28 (auto). Treść: diff `eb5f5a99..e9a44cb5` bez planu. Soczewki: Adversarial (A, 15 uwag), Edge-Case Hunter (E, 8 uwag), Verification Gap (V, 3 uwagi). Soczewki redakcyjne nie biegły, bo treścią jest kod.
+
+Razem 26 uwag: 11 `patch`, 6 `defer`, 9 `reject`. A15 ma dwie części, obie `reject`.
+
+**Strażnik `_namedConflict`.** Miał wadę: gdy żaden `conflict` nie nazwał gry na tym komputerze, `launchGame` z `replaceRunning` od razu wysyłał `quit`. Zgoda nigdy też nie wygasała. Obecny Shell tą drogą nie idzie, więc użytkownik nie mógł tego wywołać, ale Core nie pilnował reguły sam. Teraz `quit` po `replaceRunning` wychodzi tylko dla gry, którą nazwał ostatni `conflict` tego komputera, a zgoda liczy się dla jednej prośby.
+
+**Drogi do `quit` przed potwierdzeniem.** `QuitGame` tworzy tylko `StartEnding`. Wywołują go `OnEndGame` (Intent z potwierdzonego dialogu) i `OnStartAnswer` (za strażnikiem). Innej drogi sesji nie ma. Zostaje jedno ryzyko: DW-NEW-3.7-1.
+
+| Uwaga | Decyzja | Opis i powód |
+| --- | --- | --- |
+| A1, E2, E7, V2 | `patch` (medium) | Strażnik przepuszczał `quit` bez nazwanej gry. Poprawka: brak zgody na dokładnie tę grę daje `conflict`. Test `Replace_with_no_conflict_of_this_computer_asks_first`; dawny test, który utrwalał wadę, usunięty. |
+| A2, E3 | `patch` (medium) | Zgoda nie wygasała. Poprawka: `TakeConfirmedEnd` zabiera ją przy następnej prośbie. Test `A_confirmation_counts_for_the_next_request_only`. Pole w Intencie nie jest potrzebne. |
+| A5 | `patch` (medium) | „Zakończ i uruchom nową” dla gry bez nazwy kończyło działającą grę, a potem nowa nie ruszała. Poprawka: `unknownGame` przed `quit`. Test `Replace_with_a_game_that_cannot_start_ends_nothing`. |
+| E4 | `patch` (low) | Dialog „Zakończyć grę?” otwarty nad komunikatem (np. stary Moonlight) zamykał się przy następnym `moonlight`. Poprawka: zamyka go zmiana siatki w komunikat, nie sam komunikat. Nowy test w `computerNav.test.ts`. |
+| E5 | `patch` (low) | `conflict` nad komunikatem ginął bez dialogu. Poprawka: dialog otwiera się przy każdej treści ekranu. Nowy test w `computerNav.test.ts`. |
+| A14 | `patch` (low) | Starszy błąd Moonlight zasłaniał linię o nieudanym „Rozłącz”. Poprawka: „Rozłącz” zapamiętuje ostatni błąd jak start gry. Nowy test w `computerNav.test.ts`. |
+| V1 | `patch` (low) | Brak testu udanego zakończenia przy `unknown`, gdy klient skończył się w czasie `quit`. Test `A_successful_end_after_the_client_ended_forgets_the_game_on_a_computer_that_cannot_say`. |
+| A3, E1, V3 | `defer` (medium) | „Zakończ grę” sprawdza grę bez świeżego odczytu: DW-NEW-3.7-1. Odczyt przed `quit` zmienia AD-30, więc decyduje Architekt. |
+| A9, A11, E6 | `defer` (low) | Odmowa bez tekstu: DW-NEW-3.7-2. Potrzebna decyzja UX. |
+| A4 | `reject` | `gameId` w `endGame` jest opcjonalne w kontrakcie architektury, a Shell zawsze je wysyła. |
+| A6 | `reject` | Back nie anuluje zamiany: tak mówią Design Notes. Anuluje Home. |
+| A7 | `reject` | `quit` sesji idzie tylko do `MoonlightHost`, który odpowiada z `finally` i ma termin 30 s; bez hosta wychodzi `CommandFailed`. Nie znaleziono drogi bez odpowiedzi. |
+| A8 | `reject` | Jeden odczyt po `quit`, a brak odpowiedzi to porażka: tak mówi tabela wyniku w Design Notes. |
+| A10 | `reject` | Teksty dialogów i tytuł „W grze” są z UX i z Design Notes. |
+| A12 | `reject` | Okno `quit` pojawia się po 0,26–0,30 s od startu procesu i samo zabiera pierwszy plan. Przejście do obcego programu w tym czasie jest mało realne, a poprawka wymaga nowego faktu w Core. |
+| A13 | `reject` | `KillTree` kończy własny proces potomny, a nowy start czeka jeszcze na odczyt komputera. Odmowy systemu nikt nie widział. |
+| A15 | `reject` | Zamknięcie DW-307 z próbą na UM760 nakazuje plan. Droga `QuitGame` ma testy hosta, routera i Core, a krok po `QuitWindowShown` jest wspólny z testem pętli. |
+| E8 | `reject` | Po nieudanym zakończeniu cudzej gry i stanie `unknown` pasek znika: tak działa `unknown` w AD-29. Zdanie „pasek dalej pokazuje grę” w triage dev jest prawdą tylko dla własnej gry i żywej sesji. |
+
+**Ryzyka z `## Auto Run Result`.** `quit` z uuid, kod `quit` bez gry i prawdziwe okno Qt zostają do odbioru na UM760. Porażka „Zakończ grę” po wyjściu z ekranu komputera dalej się nie pokazuje.
+
+**Weryfikacja** na commicie `eb4a7dc1`. Logi są w `%TEMP%\mediastation-briefs\`. Pełna bramka biegnie przy scaleniu.
+
+| Komenda | Kod | Wynik |
+| --- | --- | --- |
+| `dotnet test --filter "Category!=Desktop"` | 0 | 9043 z 9043, `3.7-review-test-1.log` |
+| `npm run contracts`, `npm run typecheck` | 0 | `3.7-review-contracts.log`, `3.7-review-typecheck.log` |
+| `npm test` | 0 | 82 pliki, 3080 z 3080, `3.7-review-test-2.log` |
+| `npm run build:shell`, `npm run test:edge` | 0 | 20 plików, 208 z 208, `3.7-review-test-3.log` |
+| `git diff --stat 29c8eaed HEAD -- src/MediaStation.App/Platform/Window web/shell/src/Dialog.tsx` | 0 | brak zmian |
+
+Czerwonych testów nie było. `npm ci` nie biegło, bo lockfile się nie zmienił.
+
+Każdy punkt z listy **Live** w `## Verification`: `not-applicable`, powód `live checks off`.
 
 ## Auto Run Result
 

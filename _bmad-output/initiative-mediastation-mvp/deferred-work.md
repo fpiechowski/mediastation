@@ -7137,3 +7137,23 @@ evidence: w bramce `Timed out waiting for the second window fact` po 30,07 s; re
 reason: DW-466 jest zamknięty (strażnik 30 s), a test nadal potrafi przekroczyć limit pod obciążeniem. Ticket 3.6 zmienia `MoonlightHost` i `OrchestratorLoop`, więc rzadki wyścig z tych zmian nie jest wykluczony; przy następnej czerwieni tego testu najpierw sprawdzić wyścig.
 owner: backlog
 status: open
+
+### DW-NEW-3.7-1: „Zakończ grę” sprawdza grę w ostatnim znanym stanie, a nie w świeżym odczycie
+origin: niezależny przegląd 3.7 (VG3, A3, E1), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightEnd.cs` (`OnEndGame`, `KnownGameOf`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
+severity: medium
+evidence: `OnEndGame` porównuje grę z dialogu z ostatnim odczytem albo z własną sesją. Odczyt biegnie co 20 s (`MoonlightPolicy.Interval`). Gdy inne urządzenie zmieni grę po ostatnim odczycie, `quit <uuid>` kończy grę, której dialog nie dotyczył, bo `quit` nie niesie gry. Zamiana gry (`replaceRunning`) robi świeży odczyt i nie ma tej wady.
+reason: AD-30 i plan 3.7 opisują drogę `quit`, a potem odczyt. Odczyt przed `quit` to zmiana architektury, więc najpierw decyduje Architekt. Naprawa: spytać komputer przed `quit`, jak przed startem (2 s), i odmówić z `unknownGame`, gdy świeża odpowiedź daje inną grę; przy `none`, `noneOwn`, `unknown` i braku odpowiedzi `quit` idzie dalej.
+owner: backlog
+status: open
+
+### DW-NEW-3.7-2: odmowa prośby o grę nie ma tekstu na ekranie komputera
+origin: niezależny przegląd 3.7 (A9, A11, E6), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/focus.ts` (`applyGameResult`), `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` (`OnLaunchGame`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-uzytkownik-rozacza-albo-konczy-gre-a-druga-gra-pyta-o-zgode-plan.md`
+severity: low
+evidence: `unknownGame` i `busy` nic nie pokazują. Dwa przypadki: „Wróć do działającej gry”, gdy lista gier komputera nie ma tej gry (dialog się zamyka, a Core tylko czyta listę od nowa); „Zakończ grę” na komputerze B w czasie, gdy trwa zakończenie na komputerze A (`busy`).
+reason: UX nie ma tekstu dla tych odmów. Naprawa wymaga decyzji UX: linia pod nazwą komputera albo ukrycie opcji, która nie zadziała.
+owner: backlog
+status: open
