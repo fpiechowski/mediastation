@@ -322,6 +322,8 @@ Maszyna planu: ALDER. Dev zapisuje maszynę jeszcze raz. Etap planu nie uruchomi
 
 Te punkty są best-effort w akceptacji epiki na UM760 (retrospektywa, U6).
 
+Poprawka po niezależnym przeglądzie (2026-12-28 (auto)): pierwszych trzech punktów nie da się wykonać z programem, który wymaga administratora. Start z kafelka pada (błąd 740), a przejęcie takiego programu nie widzi. Próba, którą da się wykonać, to program, który sam uruchamia swoją kopię z prawami. Dziś jego kafelek znika, a okno zostaje (DW-NEW-2.12-5, DW-609).
+
 ## Auto Run Result
 
 Status: built
@@ -389,3 +391,58 @@ Dwa wiersze nie mają wariantu Moonlight, bo nie może on wystąpić: sprawdzani
 - Drugi stop w czasie trwającego stopu (DW-NEW-2.12-1) i pamięć po restarcie (DW-NEW-2.12-2).
 - Przejęta, zachowana sesja kończy każdy start powodem `stoppedDuringStart`, bez próby zamknięcia. Orchestrator nie ma dziś drogi do takiego startu.
 - Koniec procesu, którego Windows nie pozwala odczytać, host widzi dopiero przy następnym stopie.
+
+## Independent review
+
+2026-12-28 (auto), sesja Review 2.12, ran on ALDER (płyta i model `B760 Pro RS/D4`). Skill `bmad-review` na diffie gałęzi (`29029158..dda17ebb`), soczewki `adversarial` (A), `edge-case-hunter` (E) i `verification-gap` (V). Soczewki redakcyjne pominięte, bo treść to kod. Baza `bc39de1c` jest przodkiem HEAD.
+
+Wynik: 32 znaleziska. Kod produkcyjny nie wymagał zmiany zachowania. Zmiany to 3 nowe testy, 1 komentarz, 2 zdania w AD-10 i wpisy DW.
+
+**Sprawdzone na ALDER, bez praw administratora:**
+- Proces potomny z DACL, który daje tylko `PROCESS_QUERY_LIMITED_INFORMATION` i `SYNCHRONIZE`: `Process.WaitForExitAsync` rzuca `Win32Exception(5)`, `KillTree` nic nie kończy, `HasExited` daje `false`. Odczyt co 250 ms widzi koniec po ok. 260 ms. `ExitCode` to `null`.
+- WMI nie podaje ścieżki ani linii poleceń takiego procesu, więc przejęcie go pomija.
+- Program z manifestem `requireAdministrator` uruchomiony przez `Process.Start` bez powłoki: `Win32Exception(740)`, program nie startuje.
+
+**Poprawione (patch):**
+
+| Znaleziska | Co | Poprawka |
+| --- | --- | --- |
+| V1, E12, A14 | Żaden test nie szedł prawdziwą drogą `SystemHostProcess` przy odmowie | `NativeAdoptionProcessTests.A_program_that_windows_does_not_let_end_fails_each_stop_and_its_later_end_is_reported`: prawdziwy proces, wrapper i host; dwa nieudane stopy, późniejszy koniec, stop po końcu |
+| V2 | Warunek `StopRequested` w `Unregister` bez testu | `HostSessionRaceTests.A_start_that_a_failed_stop_ended_leaves_the_kept_process_to_the_next_stop` (3 warianty) |
+| V3 | Reguła `Retain`, że nowsza sesja zostaje, bez testu | `HostSessionRaceTests.A_failed_stop_does_not_replace_the_session_of_a_newer_start` (2 warianty) |
+| A2 (opis) | Komentarz i AD-10 podawały zły powód odmowy czekania | Czekanie .NET prosi o pełne prawa; poprawione oba opisy |
+| E13 | Kroku `Live` nie da się wykonać z programem, który wymaga administratora | Dopisek przy `Live`, poprawione DW-NEW-2.12-2 i DW-NEW-2.12-3 |
+
+**Odroczone (defer):**
+
+| Znaleziska | Wpis |
+| --- | --- |
+| E2, E3, E4, E15, A7, A8: nakładające się stopy i starty | DW-NEW-2.12-1, rozszerzony o dwa układy |
+| A1, A2 (kod), A3, A4, E6: brak własnego uchwytu, numer PID, kod wyjścia, .NET 11 | DW-NEW-2.12-4 |
+| E1, E14, A5: korzeń się kończy, a kopia z prawami administratora i jej okno zostają | DW-NEW-2.12-5 |
+
+**Odrzucone (reject):**
+- A6 (nieudany start, po którym Windows odmówił zabicia): przyjęta granica planu i AD-10. Proces, który MediaStation uruchomiło, ma pełny uchwyt.
+- A9, E10 (`previousStillRuns` daje `Failed` bez `StopFailed`): sprawdzone w kodzie. `StartApp` wychodzi tylko z `NotRunning` i po udanym stopie restartu (`Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`), a wtedy host nie ma zachowanej sesji.
+- A10, E9 (przejęta zachowana sesja daje `stoppedDuringStart` bez próby zamknięcia): ta sama brakująca droga. Druga kopia nie startuje.
+- A11, E8 (każdy nieudany stop dodaje czekanie): jedno lekkie czekanie na jedno żądanie użytkownika, do końca programu. Fakt końca wychodzi raz.
+- A12, E5 (jeden odczyt, który rzuca, kończy obserwatora): sesję z odmową odczytu odrzuca już `Open`, a prawa działającego procesu się nie zmieniają. Granica jest w AD-10.
+- A13 (błąd dopiero po terminie `Stopping`): reguła AD-10; bilet nie zmienia limitów.
+- E7 (brak odczytu przy końcu limitu): o wyniku stopu i tak decyduje późniejszy `HasExited`. Skutek to najwyżej zbędny wpis w logu.
+- E11 (`HasMoonlightClient` sprawdza tylko `RootPid`): potrzebuje klienta bez zgłoszonego okna, a skutek to jeden odczyt rejestru Moonlight za wcześnie.
+
+**Uwaga o intencji.** Kod spełnia kryteria BUG-01 do BUG-10. Przypadek, od którego zaczął się bilet (program z prawami administratora), dochodzi jednak do hosta głównie jako kopia, którą uruchamia program bez praw. Ten przypadek bilet wyłączył (BUG-09, DW-609), więc E02-REQ-13 zostaje dla niego niespełnione.
+
+**Weryfikacja przeglądu.** Logi są w `%TEMP%\mediastation-briefs\`.
+
+| Polecenie | Kod | Commit | Wynik |
+| --- | --- | --- | --- |
+| `NativeAdoptionProcessTests` (`2.12-review-test-1.log`) | 0 | `a20b8a1c` (przed commitem) | 9/9 |
+| `HostSessionRaceTests` (`2.12-review-test-2.log`) | 0 | jak wyżej | 59/59 |
+| to samo bez warunku `StopRequested` w `Unregister` (`2.12-review-test-mut-unregister.log`) | 2 | mutacja, cofnięta | 3 czerwone: `CommandCompleted { CmdId = 3 }` zamiast `CommandFailed` |
+| to samo bez ochrony nowszej sesji w `Retain` (`2.12-review-test-mut-retain.log`) | 2 | mutacja, cofnięta | 2 czerwone: `CommandFailed { CmdId = 4 }` zamiast `CommandCompleted` |
+| `dotnet build MediaStation.slnx` (`2.12-review-build-1.log`) | 0 | `92cf31c9` | 0 błędów |
+| testy dziesięciu klas z `## Verification`, `Category!=Desktop` (`2.12-review-test-3.log`) | 0 | `92cf31c9` | 1646/1646 |
+| `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 (`2.12-review-selftest-51.log`, `-7.log`) | 0, 0 | przed `a20b8a1c` | `SELFTEST PASS (55 cases)` w obu |
+
+Punkty `Live`: `not-applicable`, `live checks off`. Pełna bramka po przeglądzie: czeka na zgodę Leadów (pierwszeństwo ma backlog-66).
