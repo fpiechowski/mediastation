@@ -3,7 +3,7 @@ title: 'Przypięta gra stoi na zakładce Game i startuje jednym OK'
 type: feature
 ticket: '9'
 created: '2026-12-28'
-status: built
+status: done
 baseline_revision: '277e468210617dc310c993292571dfc637e4e292'
 route: full
 route_source: pinned
