@@ -18,7 +18,8 @@ public sealed record InputRouting(
     AppType? AppType,
     PointerPolicy Pointer,
     long Epoch,
-    long? ClipHwnd = null);
+    long? ClipHwnd = null,
+    long? LearnId = null);
 
 /// <summary>
 /// Kopia lokalna routingu wejścia (AD-8): stan początkowy to <c>shell</c> z zablokowanym wskaźnikiem i
@@ -68,7 +69,8 @@ public sealed class InputRoutingState
                 command.AppType,
                 command.Pointer,
                 command.Epoch,
-                command.ClipHwnd);
+                command.ClipHwnd,
+                command.LearnId);
             _current = applied;
         }
 

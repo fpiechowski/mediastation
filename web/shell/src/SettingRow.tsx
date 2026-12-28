@@ -23,6 +23,15 @@ export interface SettingRowProps {
   onClick: () => void;
 }
 
+/** The arrow of a row that OK opens. */
+export function Chevron() {
+  return (
+    <span className="material-symbols setting-row__chevron" aria-hidden="true">
+      chevron_right
+    </span>
+  );
+}
+
 /** components.setting-row of DESIGN.md: an inverted fill marks the focus, with no scale and no shadow. */
 export function SettingRow({ label, sub, icon, image, value, disabled, reason, children, focused, moving, onClick }: SettingRowProps) {
   const [src, onImageError] = useImage(image ?? null);

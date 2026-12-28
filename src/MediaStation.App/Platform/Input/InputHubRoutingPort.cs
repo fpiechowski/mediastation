@@ -13,6 +13,8 @@ namespace MediaStation.App.Platform.Input;
 /// <see cref="InputRoutingState"/>, z której hook czyta bez czekania. <c>epoch</c> równy albo starszy nie zmienia
 /// kopii i kończy się wpisem <c>warn inputRoutingStale {cmdId, epoch}</c>. Nie udaje wykonawcy, więc nie wysyła
 /// <see cref="CommandCompleted"/>. <c>appType</c> nie występuje, gdy żadna aplikacja nie jest aktywna.
+/// <see cref="SetInputMap"/> swaps the learned buttons of <see cref="InputMapState"/> and leaves <c>inputMap {cmdId, learned}</c>, with the number of
+/// buttons and no code.
 /// </summary>
 public sealed class InputHubRoutingPort : IInputRoutingPort
 {
@@ -22,11 +24,13 @@ public sealed class InputHubRoutingPort : IInputRoutingPort
     private readonly InputRoutingState _routing;
     private readonly ILog _log;
     private readonly ManagedWindows _managed;
+    private readonly InputMapState? _map;
 
     /// <param name="routing">Współdzielona kopia, z której czyta <see cref="InputPolicy"/> na wątku Input.</param>
     /// <param name="log">Log aplikacji.</param>
     /// <param name="managed">Kopia zbioru okien MediaStation dla bramki foreground (AD-8); bez niej port ma własną.</param>
-    public InputHubRoutingPort(InputRoutingState routing, ILog log, ManagedWindows? managed = null)
+    /// <param name="map">The live map that <see cref="InputPolicy"/> reads; without it <see cref="SetInputMap"/> only leaves its entry.</param>
+    public InputHubRoutingPort(InputRoutingState routing, ILog log, ManagedWindows? managed = null, InputMapState? map = null)
     {
         ArgumentNullException.ThrowIfNull(routing);
         ArgumentNullException.ThrowIfNull(log);
@@ -34,6 +38,15 @@ public sealed class InputHubRoutingPort : IInputRoutingPort
         _routing = routing;
         _log = log;
         _managed = managed ?? new ManagedWindows();
+        _map = map;
+    }
+
+    public void Execute(SetInputMap command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        _map?.Apply(command);
+        _log.Info(Src, "inputMap", new Dictionary<string, object?> { ["cmdId"] = command.CmdId, ["learned"] = command.Learned.Count });
     }
 
     /// <summary>Loguje zbiór okien MediaStation i zapisuje go w kopii, jeśli <c>epoch</c> jest nowszy.</summary>

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Learning;
 using ActionMessage = MediaStation.Core.Contracts.Action;
 
 namespace MediaStation.Core.Orchestrator;
@@ -86,6 +87,15 @@ public sealed partial record OrchestratorResult(IReadOnlyList<Command> Commands,
 
     /// <summary>A read of the store of Moonlight failed in this step (<c>moonlightStoreUnreadable</c> in the log), or <c>null</c>.</summary>
     public MoonlightStoreError? MoonlightStoreUnreadable { get; init; }
+
+    /// <summary>The state of the learning of the remote (AD-28) after this step, or <c>null</c> when it did not change. The loop publishes it after <see cref="Settings"/>.</summary>
+    public ShellLearning? Learning { get; init; }
+
+    /// <summary>A step of the learning was answered or ended (<c>learningStep</c> in the log), or <c>null</c>.</summary>
+    public LearningStepTrace? LearningStep { get; init; }
+
+    /// <summary>A learning ended (<c>learningFinished</c> in the log), or <c>null</c>.</summary>
+    public LearningFinishedTrace? LearningFinished { get; init; }
 }
 
 /// <summary>
@@ -282,6 +292,9 @@ public sealed partial class Orchestrator
 
         _preferences = config.Preferences;
         _initialPreferences = config.InitialPreferences;
+        _inputConfig = config.Input;
+        _inputLearned = config.Preferences.Learned;
+        _learning = new RemoteLearning(time);
         _moonlightCatalog = moonlightCatalog;
         _builtInRegistry = config.AppsBuiltIn;
         _internalMoonlightId = config.InternalMoonlightAppId;
@@ -368,6 +381,9 @@ public sealed partial class Orchestrator
             DisplayStateChanged display => OnDisplayStateChanged(display),
             MoonlightStoreRead read => OnMoonlightStoreRead(read),
             MoonlightComputerRead read => OnMoonlightComputerRead(read),
+            StartLearning intent => OnStartLearning(intent),
+            DecideLearning intent => OnDecideLearning(intent),
+            RawButtonObserved button => OnRawButtonObserved(button),
             MoonlightGamesRead read => OnMoonlightGamesRead(read),
             RefreshHosts refresh => OnRefreshHosts(refresh),
             OpenMoonlight => OnOpenMoonlight(),
@@ -403,7 +419,7 @@ public sealed partial class Orchestrator
         ForgetTextFocusOfEndedApps();
 
         // Last, so they see the states and the input mode of the whole step.
-        return PlanMoonlight(PlanAvailabilityCheck(result, message, startingBefore), message, moonlightBefore);
+        return PlanMoonlight(PlanAvailabilityCheck(SettleLearning(result), message, startingBefore), message, moonlightBefore);
     }
 
     /// <summary>
@@ -470,10 +486,10 @@ public sealed partial class Orchestrator
     /// Jedyne miejsce, w którym powstaje <see cref="SetInputRouting"/>: zapamiętuje tryb wejścia, żeby
     /// <see cref="OnAction"/> wiedział, czy Actions należą do Shell (AD-8).
     /// </summary>
-    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer, long? clipHwnd = null)
+    private SetInputRouting Route(InputMode mode, AppType? appType, PointerPolicy pointer, long? clipHwnd = null, long? learnId = null)
     {
         _mode = mode;
-        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd);
+        return new SetInputRouting(NextCmdId(), mode, appType, pointer, NextEpoch(), clipHwnd, learnId);
     }
 
     private void AddApp(AppEntry app, ImageRef? icon, bool own)

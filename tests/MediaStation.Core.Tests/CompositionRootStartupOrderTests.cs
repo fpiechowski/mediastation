@@ -53,7 +53,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight,\s+bridge\.PublishLearning\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 
@@ -339,7 +339,7 @@ public class CompositionRootStartupOrderTests
 
         const string Shared = "var routing = new InputRoutingState();";
         var routing = source.IndexOf(Shared, StringComparison.Ordinal);
-        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows)", StringComparison.Ordinal);
+        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows, inputMap)", StringComparison.Ordinal);
         var sink = source.IndexOf("new OrchestratorActionSink(log, loop.Post, routing)", StringComparison.Ordinal);
         var trace = source.IndexOf("new TracingInputTarget(inputPolicy, log, routing)", StringComparison.Ordinal);
         var hub = source.IndexOf("inputHub = new InputHub(", StringComparison.Ordinal);
@@ -353,6 +353,26 @@ public class CompositionRootStartupOrderTests
         // No other routing copy between the shared one and the hub (the calibration mode builds its own, before it).
         var afterShared = routing + Shared.Length;
         Assert.Equal(-1, source.IndexOf("new InputRoutingState()", afterShared, hub - afterShared, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// Ticket 4.1 (AD-28): the routing port swaps the learned buttons of the one map that the policy reads, so a learned button works at the next key. A
+    /// second map would keep the old buttons for ever. The map starts from the saved buttons, also on the config error screen.
+    /// </summary>
+    [Fact]
+    public void The_policy_reads_the_input_map_that_the_routing_port_applies()
+    {
+        var source = ReadCompositionRoot();
+
+        const string Shared = "var inputMap = new InputMapState(config.Input, configError ? load.FileLearned : config.Preferences.Learned);";
+        var map = source.IndexOf(Shared, StringComparison.Ordinal);
+        var port = source.IndexOf("new InputHubRoutingPort(routing, log, managedWindows, inputMap)", StringComparison.Ordinal);
+        var policy = source.IndexOf("new InputPolicy(config.Input, time, routing, foregroundProbe, inputMap)", StringComparison.Ordinal);
+
+        Assert.True(map >= 0, "no map from the saved buttons");
+        Assert.True(port > map, "the routing port applies the shared map");
+        Assert.True(policy > port, "the policy reads the shared map");
+        Assert.Equal(-1, source.IndexOf("new InputMapState(", map + Shared.Length, StringComparison.Ordinal));
     }
 
     /// <summary>

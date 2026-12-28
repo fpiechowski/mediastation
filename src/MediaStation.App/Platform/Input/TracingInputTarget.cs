@@ -12,6 +12,7 @@ namespace MediaStation.App.Platform.Input;
 /// każde zdarzenie klawiatury z hooka LL z decyzją polityki. Pokazuje, które klawisze w ogóle docierają do hooka
 /// i w jakiej kolejności; nie zmienia decyzji. In the <c>osk</c> mode (ticket 8.13) it stays silent: the key codes and the remote's events
 /// are a sequence of directions that spells the typed text; the policy failure entry (<c>keyTraceFailed</c>) stays, without a key code.
+/// A step of the learning of the remote is silent too: its key codes are not in any log (AD-28).
 /// </summary>
 internal sealed class TracingInputTarget : IInputTarget
 {
@@ -35,7 +36,7 @@ internal sealed class TracingInputTarget : IInputTarget
     public InputDecision OnKey(KeyStroke key)
     {
         // The mode is read once, on the Input thread, at the moment of the event.
-        var quiet = _routing.Current.Mode == InputMode.Osk;
+        var quiet = IsQuiet();
         if (!quiet)
         {
             _log.Info("input", "keyEnter", new Dictionary<string, object?> { ["vk"] = $"0x{key.VirtualKey:X2}", ["transition"] = key.Transition });
@@ -73,7 +74,7 @@ internal sealed class TracingInputTarget : IInputTarget
 
     public InputDecision OnHidConsumer(HidConsumerReport report)
     {
-        if (_routing.Current.Mode != InputMode.Osk)
+        if (!IsQuiet())
         {
             _log.Info("input", "hidTrace", new Dictionary<string, object?>
             {
@@ -84,6 +85,8 @@ internal sealed class TracingInputTarget : IInputTarget
 
         return _inner.OnHidConsumer(report);
     }
+
+    private bool IsQuiet() => _routing.Current.Mode is InputMode.Osk or InputMode.Learning;
 
     public InputDecision OnPointer(PointerStroke pointer, ScreenRectangle? clip) => _inner.OnPointer(pointer, clip);
 

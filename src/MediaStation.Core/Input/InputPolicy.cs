@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
 using ActionMessage = MediaStation.Core.Contracts.Action;
@@ -48,11 +47,16 @@ public sealed record HidConsumerReport(string DevicePath, long TimeMs, int Usage
 public sealed record RawKeyboardInput(string DevicePath, long TimeMs, int VirtualKey, int Scan, bool Down);
 
 /// <summary>Decyzja polityki dla jednego zdarzenia: czy połknąć klawisz i jakie Actions dostarczyć.</summary>
-public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Actions);
+public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Actions)
+{
+    /// <summary>The answer of a step of the learning (AD-28), instead of an Action; <c>null</c> for every other event.</summary>
+    public RawButtonObserved? Button { get; init; }
+}
 
 /// <summary>
 /// Czysta polityka wejścia (AD-8): zamienia zdarzenia platformy na decyzję o połknięciu i Actions.
-/// Połknięcie i <c>kind</c> zapadają po samym VK ze scalonego mapowania wszystkich urządzeń z <c>input.json</c>, a pod nim <see cref="BaseInputMap"/>,
+/// Połknięcie i <c>kind</c> zapadają po samym VK z mapy <see cref="InputMapState"/> (mapa bazowa, <c>input.json</c> i nauczone przyciski, AD-28),
+/// read once per event, so a new map lies between two events (AD-25). Mapowanie klawiszy z <c>input.json</c> jest scalane ze wszystkich urządzeń,
 /// bo hook LL działa przed <c>WM_INPUT</c>, a połknięty klawisz może nie dojść do Raw Input. <c>source</c> pochodzi
 /// z korelacji w oknie <see cref="CorrelationWindowMs"/>. Jedno naciśnięcie daje jedną Action, a strzałka trzymana
 /// dostaje <c>repeat</c> co <c>timing.repeatIntervalMs</c> po <c>timing.repeatDelayMs</c> (tylko Up|Down|Left|Right)
@@ -75,10 +79,11 @@ public sealed record InputDecision(bool Swallow, IReadOnlyList<ActionMessage> Ac
 /// <c>remote</c>. Decyzja zapada na key-down i rządzi key-upem. Bez sondy polityka zakłada okno MediaStation.
 /// Wskaźnik nie jest połykany w żadnym trybie (AD-8), by fizyczna mysz zawsze działała; wyjątkiem jest klik poza
 /// prostokątem <c>ClipCursor</c> w <c>osk</c>. Mysz nigdy nie daje Actions.
+/// A step of the learning of the remote (the <see cref="InputMode.Learning"/> mode) is in <c>InputPolicy.Learning.cs</c>.
 /// Typ nie jest wątkowo bezpieczny: App woła go z jednego wątku Input (callback hooka i timer na tym samym
 /// wątku).
 /// </summary>
-public sealed class InputPolicy : IInputTarget
+public sealed partial class InputPolicy : IInputTarget
 {
     /// <summary>Okno korelacji raportu urządzenia z klawiszem; okno jest jednostronne (raport przed klawiszem).</summary>
     public const int CorrelationWindowMs = 50;
@@ -116,17 +121,19 @@ public sealed class InputPolicy : IInputTarget
 
     private readonly InputRoutingState _routing;
     private readonly IForegroundProbe? _foreground;
+    private readonly TimeProvider _time;
     private readonly InputHolds _holds;
     private readonly GamepadPolicy _gamepad;
-    private readonly Dictionary<int, ActionKind> _kinds = [];
+    private readonly InputMapState _map;
     private readonly List<(string Signature, ActionSource Source)> _devices = [];
     private long? _lastKeyHomeMs;
     private RemoteEvidence? _pendingRemoteEvidence;
-    private readonly Dictionary<string, HashSet<int>> _hidKeyboardUsages = [];
+
     private readonly Dictionary<string, HidHeld> _hidHeld = [];
     private readonly HashSet<PointerButton> _swallowedButtons = [];
 
     /// <param name="config">Config wejścia; mapowanie jest scalane ze wszystkich urządzeń, pierwsze wygrywa, a mapa bazowa leży pod nimi.</param>
+    /// <param name="map">The live map with the learned buttons (AD-28); without it the map of <paramref name="config"/> alone.</param>
     /// <param name="time">Zegar terminów long-press i repeat (AD-14).</param>
     /// <param name="routing">Współdzielona kopia routingu (Orchestrator pisze, wątek Input czyta).</param>
     /// <param name="foreground">
@@ -137,7 +144,8 @@ public sealed class InputPolicy : IInputTarget
         InputConfig config,
         TimeProvider time,
         InputRoutingState routing,
-        IForegroundProbe? foreground = null)
+        IForegroundProbe? foreground = null,
+        InputMapState? map = null)
     {
         ArgumentNullException.ThrowIfNull(config);
         ArgumentNullException.ThrowIfNull(time);
@@ -145,55 +153,29 @@ public sealed class InputPolicy : IInputTarget
 
         _routing = routing;
         _foreground = foreground;
+        _time = time;
         _holds = new InputHolds(
             time,
             config.Timing.LongPressMs,
             config.Timing.RepeatDelayMs,
             config.Timing.RepeatIntervalMs);
 
-        foreach (var (virtualKey, kind) in BaseInputMap.Effective(config))
-        {
-            _kinds.Add(virtualKey, kind);
-        }
+        _map = map ?? new InputMapState(config);
 
         foreach (var device in config.Devices)
         {
-            if (device is null)
-            {
-                continue;
-            }
-
-            if (!string.IsNullOrWhiteSpace(device.Signature))
+            if (device is not null && !string.IsNullOrWhiteSpace(device.Signature))
             {
                 _devices.Add((device.Signature, device.Source));
-
-                if (device.Source == ActionSource.Remote
-                    && device.Signature != InputDevice.WildcardSignature
-                    && device.Hid is { } hid)
-                {
-                    foreach (var (hidKey, hidKind) in hid)
-                    {
-                        if (hidKind == ActionKind.Keyboard
-                            && TryParseHidKey(hidKey, out var page, out var usage)
-                            && page == HidConsumerUsagePage)
-                        {
-                            if (!_hidKeyboardUsages.TryGetValue(device.Signature, out var set))
-                            {
-                                _hidKeyboardUsages[device.Signature] = set = [];
-                            }
-
-                            set.Add(usage);
-                        }
-                    }
-                }
             }
         }
 
         _gamepad = new GamepadPolicy(config, routing, _holds, IsForeign);
     }
 
-    /// <summary>Najbliższy termin: próg long-press albo najbliższy <c>repeat</c>; <c>null</c>, gdy nic nie czeka.</summary>
-    public DateTimeOffset? NextDeadline => _holds.NextDeadline;
+    /// <summary>Najbliższy termin: próg long-press, najbliższy <c>repeat</c> albo a HID answer of the learning; <c>null</c>, gdy nic nie czeka.</summary>
+    public DateTimeOffset? NextDeadline =>
+        (_hidAnswer?.DueAt ?? _hidAnswer?.LongAt) is { } due && (_holds.NextDeadline is not { } next || due < next) ? due : _holds.NextDeadline;
 
     /// <summary>
     /// Jedyna decyzja o połknięciu i Actions dla zdarzenia hooka. Autorepeat systemu (drugi key-down bez key-up)
@@ -213,17 +195,19 @@ public sealed class InputPolicy : IInputTarget
             return PassDecision;
         }
 
-        if (!_kinds.TryGetValue(key.VirtualKey, out var kind))
-        {
-            return PassDecision;
-        }
-
         // One read of the copy per event: the whole decision comes from the same row (AD-8). The grid is brought in line
         // with the mode first, so a hold started in the previous mode has lost its repeat grid and long press by now.
         var routing = _routing.Current;
         _holds.SyncMode(routing.Mode);
 
         var id = HeldId.ForKeyboard(key.VirtualKey);
+        if (routing.Mode == InputMode.Learning)
+        {
+            return OnLearningKey(key, id, routing);
+        }
+
+        // One read of the map per event too: a new map lies between two events (AD-25). The entry of a held key decides before the map does.
+        var map = _map.Current;
         if (key.Transition == KeyTransition.Down)
         {
             if (_holds.TryGet(id, out var autorepeat))
@@ -239,6 +223,18 @@ public sealed class InputPolicy : IInputTarget
                 }
 
                 _holds.Release(id, out _, out _);
+            }
+
+            if (!map.TryGetKey(key.VirtualKey, out var kind))
+            {
+                _passedDown[key.VirtualKey] = key.TimeMs;
+                return PassDecision;
+            }
+
+            // A key that had no function at its key-down and got one while it was held keeps going to the application.
+            if (IsStillDown(key))
+            {
+                return PassDecision;
             }
 
             var source = ResolveSource(key);
@@ -283,15 +279,25 @@ public sealed class InputPolicy : IInputTarget
             return new InputDecision(true, [new ActionMessage(kind, ActionPhase.Press, source, key.TimeMs)]);
         }
 
+        var passed = _passedDown.Remove(key.VirtualKey);
+        _learningKeys.Remove(key.VirtualKey);
         if (_holds.Release(id, out var held, out var longPress))
         {
             return longPress is { } pending
-                ? new InputDecision(held.Swallow, [new ActionMessage(kind, ActionPhase.Press, pending.Source, key.TimeMs)])
+                ? new InputDecision(held.Swallow, [new ActionMessage(held.Kind, ActionPhase.Press, pending.Source, key.TimeMs)])
                 : new InputDecision(held.Swallow, NoActions);
         }
 
+        // The key-up of a key whose key-down passed also passes, also when the key got a function while it was held.
+        if (passed)
+        {
+            return PassDecision;
+        }
+
         // Key-up bez key-down (np. hook startował w trakcie trzymania) rozstrzyga bieżący wiersz kopii i bramka foreground.
-        return new InputDecision(!IsForeign() && ShouldSwallow(kind, routing), NoActions);
+        return map.TryGetKey(key.VirtualKey, out var released)
+            ? new InputDecision(!IsForeign() && ShouldSwallow(released, routing), NoActions)
+            : PassDecision;
     }
 
     /// <summary>
@@ -310,6 +316,8 @@ public sealed class InputPolicy : IInputTarget
     {
         _holds.DropKeyboard();
         _swallowedButtons.Clear();
+        _passedDown.Clear();
+        _learningKeys.Clear();
     }
 
     /// <summary>
@@ -330,60 +338,64 @@ public sealed class InputPolicy : IInputTarget
     /// Buforuje wyłącznie pilotowy Consumer usage Home lub Back. Atrybucję <c>remote</c> może dostać tylko
     /// wstrzyknięty Browser Home/Back VK o zgodnej parze usage, w ciągu 50 ms. Każdy nowy raport zastępuje
     /// poprzednie świadectwo, a pierwsze Home/Back naciśnięcie próbuje je zużyć.
+    /// A usage with a function in the map gives one <c>press</c> with the source <c>remote</c>, also from a device that <c>input.json</c> does not
+    /// name (AD-28: a learned button works for every device). Home works over every window, as the Home of the remote does; the other functions
+    /// go through the foreground gate and the row of the routing table. In a step of the learning the usage is the answer.
     /// </summary>
     public InputDecision OnHidConsumer(HidConsumerReport report)
     {
         ArgumentNullException.ThrowIfNull(report);
 
         _pendingRemoteEvidence = null;
-        var device = MatchDevice(report.DevicePath, includeWildcard: false);
-
-        if (device is not { } matched || matched.Source != ActionSource.Remote)
-        {
-            return PassDecision;
-        }
-
-        if (report.UsagePage == HidConsumerUsagePage
-            && report.Usage is RemoteHomeUsage or RemoteBackUsage)
-        {
-            _pendingRemoteEvidence = new RemoteEvidence(report.TimeMs, report.Usage);
-        }
-
         if (report.UsagePage != HidConsumerUsagePage)
         {
             return PassDecision;
         }
 
+        var device = MatchDevice(report.DevicePath, includeWildcard: false);
+        var signature = device is { Source: ActionSource.Remote } remote ? remote.Signature : null;
+        if (signature is not null && report.Usage is RemoteHomeUsage or RemoteBackUsage)
+        {
+            _pendingRemoteEvidence = new RemoteEvidence(report.TimeMs, report.Usage);
+        }
+
+        // The held state is per device: a device with no entry in input.json is told apart by its path.
+        var deviceKey = device?.Signature ?? report.DevicePath;
+
         // Usage 0 to zwolnienie przycisku (konwencja HID Consumer): kolejne naciśnięcie znów daje Action.
         if (report.Usage == 0)
         {
-            _hidHeld.Remove(matched.Signature);
-            return PassDecision;
+            _hidHeld.Remove(deviceKey);
+            return OnHidRelease(deviceKey, report.TimeMs);
         }
 
         // Ten sam usage bez zwolnienia to trzymanie (brak repeat/long); nieświeży wpis (zgubione zwolnienie)
         // starszy niż MaxRepeatHoldMs zaczyna nowe naciśnięcie. Inny usage kończy poprzednie trzymanie.
-        if (_hidHeld.TryGetValue(matched.Signature, out var held)
+        if (_hidHeld.TryGetValue(deviceKey, out var held)
             && held.Usage == report.Usage
             && report.TimeMs - held.TimeMs <= MaxRepeatHoldMs)
         {
-            // ĹšwieĹĽoĹ›Ä‡ liczona od ostatniego raportu: trzymany przycisk z ciÄ…gĹ‚ymi raportami nie startuje nowego naciĹ›niÄ™cia.
-            _hidHeld[matched.Signature] = held with { TimeMs = report.TimeMs };
+            // Świeżość liczona od ostatniego raportu: trzymany przycisk z ciągłymi raportami nie startuje nowego naciśnięcia.
+            _hidHeld[deviceKey] = held with { TimeMs = report.TimeMs };
             return PassDecision;
         }
 
-        _hidHeld[matched.Signature] = new HidHeld(report.Usage, report.TimeMs);
+        _hidHeld[deviceKey] = new HidHeld(report.Usage, report.TimeMs);
 
-        if (!_hidKeyboardUsages.TryGetValue(matched.Signature, out var usages)
-            || !usages.Contains(report.Usage)
-            || IsForeign())
+        var routing = _routing.Current;
+        if (routing.Mode == InputMode.Learning)
+        {
+            return OnLearningHid(deviceKey, signature, report, routing);
+        }
+
+        _hidAnswer = null;
+        if (!_map.Current.TryGetHid(signature, report.Usage, out var kind)
+            || (kind != ActionKind.Home && (IsForeign() || !ShouldSwallow(kind, routing))))
         {
             return PassDecision;
         }
 
-        return new InputDecision(
-            false,
-            [new ActionMessage(ActionKind.Keyboard, ActionPhase.Press, ActionSource.Remote, report.TimeMs)]);
+        return new InputDecision(false, [new ActionMessage(kind, ActionPhase.Press, ActionSource.Remote, report.TimeMs)]);
     }
 
     /// <summary>
@@ -459,7 +471,16 @@ public sealed class InputPolicy : IInputTarget
         var actions = new List<ActionMessage>();
 
         // A mode change since the last event ends the grids and the waiting long without emission (AD-8, DW-6).
-        _holds.SyncMode(_routing.Current.Mode);
+        var routing = _routing.Current;
+        _holds.SyncMode(routing.Mode);
+
+        if (routing.Mode == InputMode.Learning)
+        {
+            return OnLearningTimer(now, routing);
+        }
+
+        // A HID answer of a step that ended is dropped, with its deadline.
+        _hidAnswer = null;
 
         if (_holds.TakeDueLong(now) is { } pending)
         {
@@ -577,29 +598,9 @@ public sealed class InputPolicy : IInputTarget
         return null;
     }
 
-    /// <summary>Klucz sekcji <c>hid</c> w formacie <c>0x&lt;strona&gt;:0x&lt;usage&gt;</c> (1-4 cyfry hex), jak w walidacji.</summary>
-    private static bool TryParseHidKey(string key, out int page, out int usage)
-    {
-        page = 0;
-        usage = 0;
-        var separator = key.IndexOf(':', StringComparison.Ordinal);
-        return separator > 0
-            && TryParseHex(key.AsSpan(0, separator), out page)
-            && TryParseHex(key.AsSpan(separator + 1), out usage);
-    }
-
-    private static bool TryParseHex(ReadOnlySpan<char> text, out int value)
-    {
-        value = 0;
-        return text.Length is >= 3 and <= 6
-            && text.StartsWith("0x", StringComparison.Ordinal)
-            && int.TryParse(text[2..], NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
-    }
-
     /// <summary>Jednorazowy Consumer report oczekujący na zgodny, wstrzyknięty Browser Home/Back VK.</summary>
     private sealed record RemoteEvidence(long TimeMs, int Usage);
 
     /// <summary>Trzymany usage Consumer urządzenia <c>remote</c>: do rozpoznania przejścia „brak → usage”.</summary>
     private sealed record HidHeld(int Usage, long TimeMs);
-
 }

@@ -36,6 +36,11 @@ public sealed partial class Orchestrator
             return OnUpdateCheckTimer();
         }
 
+        if (elapsed.TimerId == LearningPolicy.TimerId)
+        {
+            return OnLearningTimer();
+        }
+
         if (elapsed.TimerId == ConfigRecoveryPolicy.TimerId)
         {
             return OnRestartDelayOver();

@@ -67,6 +67,26 @@ public class ShellMessageGateTests
     }
 
     [Fact]
+    public void The_intents_of_the_learning_carry_their_values()
+    {
+        var start = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("startLearning", "{\"function\":\"home\"}"), Origin));
+        var decide = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("decideLearning", "{\"learnId\":3,\"keep\":true}"), Origin));
+
+        Assert.Equal(new StartLearning(ActionKind.Home), start.Intent);
+        Assert.Equal(new DecideLearning(3, true), decide.Intent);
+    }
+
+    [Theory]
+    [InlineData("startLearning", "{\"function\":\"pointerToggle\"}")]
+    [InlineData("startLearning", "{}")]
+    [InlineData("decideLearning", "{\"learnId\":\"3\",\"keep\":true}")]
+    [InlineData("learning", "{}")]
+    public void A_bad_message_of_the_learning_is_rejected(string type, string payload)
+    {
+        Assert.Equal(type, Rejected(Message(type, payload)).Type);
+    }
+
+    [Fact]
     public void Launch_intent_carries_app_id()
     {
         var accepted = Assert.IsType<ShellMessage.IntentAccepted>(

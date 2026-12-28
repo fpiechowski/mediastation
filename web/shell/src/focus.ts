@@ -6,6 +6,7 @@ import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import { failureSeq, isMissing } from './moonlightRows';
+import { applyLearningAction, applyLearningClick, initialLearningNav, type LearningIntent, type LearningNav, type TrialButton } from './learningNav';
 import { computerAction, computerClick, openComputer, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
 import {
   applySettingsAction,
@@ -45,6 +46,8 @@ export interface FocusState {
   zone: 'tabs' | 'tiles' | 'update' | 'settings';
   /** The settings screens (AD-26); closed on the home screen. */
   settings: SettingsNav;
+  /** The screen of the learning of the remote (AD-28); while it is on, it covers every screen and takes every Action. */
+  learning: LearningNav;
   /** Aktywna zakładka (aktywuje się, gdy dostaje fokus). */
   activeTab: AppCategory;
   /** `appId` kafelka w fokusie; tylko w strefie `tiles`, w `tabs` (i do pierwszego `focusRequest`) `null`. */
@@ -75,6 +78,7 @@ export const MENU_ITEMS = [
 export const initialFocusState: FocusState = {
   zone: 'tiles',
   settings: initialSettingsNav,
+  learning: initialLearningNav,
   activeTab: 'video',
   focusedAppId: null,
   memory: {},
@@ -216,7 +220,7 @@ export function viewOf(state: FocusState): ViewChanged {
 }
 
 /** Intent do wysłania przez most. */
-export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | ComputerIntent | SettingIntent;
+export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | ComputerIntent | SettingIntent | LearningIntent;
 
 export interface ActionResult {
   state: FocusState;
@@ -232,6 +236,7 @@ export interface ActionResult {
  * Header: Up in `tabs` goes to the settings button. On it, OK (`press`) opens the settings, Down goes to `tabs` and Left goes to the
  * update button when there is an offer. On the update button (ticket 11.14), Right goes to the settings button, Down goes to `tabs` and
  * OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`. While the settings are open, `settingsNav` takes every Action.
+ * While the learning screen is on, `learningNav` takes every Action.
  * OK (`press`) on the tile of a computer opens its screen, when `moonlight` has it; while it is open, `computerNav` takes every Action but Back
  * and Home. `now` is the clock of the 500 ms rule of that screen.
  */
@@ -243,6 +248,10 @@ export function applyAction(
   values: ShellSettings | null = null,
   now = 0,
 ): ActionResult {
+  if (state.learning.screen !== null) {
+    const step = applyLearningAction(state.learning, action);
+    return { state: { ...state, learning: step.nav }, intent: step.intent };
+  }
   if (state.computer !== null) return applyScreenAction(state, state.computer, apps, action, now);
   if (state.settings.open) {
     if (action.kind === 'home' && keepsScreen(state, action.fromAppId)) return { state };
@@ -324,6 +333,7 @@ export type ClickTarget =
   | { kind: 'tile'; appId: string }
   | { kind: 'menuItem'; item: number }
   | { kind: 'menuBackdrop' }
+  | { kind: 'trialButton'; button: TrialButton }
   | ComputerTarget
   | SettingsTarget;
 
@@ -353,6 +363,7 @@ const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
   address: true,
   knownOption: true,
   tabOption: true,
+  remoteRow: true,
 };
 
 function isSettingsTarget(target: ClickTarget): target is SettingsTarget {
@@ -374,6 +385,12 @@ export function applyClick(
   now = 0,
 ): ActionResult {
   if (shellOsk) return { state };
+  if (target.kind === 'trialButton') {
+    const step = applyLearningClick(state.learning, target.button);
+    return { state: { ...state, learning: step.nav }, intent: step.intent };
+  }
+  // A click of a screen under the learning screen is late.
+  if (state.learning.screen !== null) return { state };
   if (target.kind === 'game' || target.kind === 'computerButton') {
     // Without the screen these targets are late and do nothing.
     const computer = shownComputer(state);

@@ -53,6 +53,9 @@ public sealed class LogActionSink : IActionSink, IInputHubErrorSink
         });
     }
 
+    /// <summary>A button of a learning step leaves no entry: it is a code of a button (E04-REQ-09).</summary>
+    public void Observe(RawButtonObserved button) => ArgumentNullException.ThrowIfNull(button);
+
     /// <summary>Loguje porażkę huba; klucz <c>errorCode</c> jest pomijany, gdy operacja go nie zwróciła.</summary>
     public void Report(InputHubError error)
     {
