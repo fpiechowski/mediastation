@@ -3,7 +3,7 @@ title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: 'c3a04610b9356b04cf6f99a97e17504536308011'
 route: full
 route_source: pinned
@@ -250,6 +250,49 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-NEW-5.2-1`).
   - `[low]` `[patch]` Intent: AD-20 nie zgadza się sam ze sobą — jak wiersz Blind o AD-20.
   - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o liczbie biegów (`DW-NEW-5.2-2`).
+
+## Auto Run Result
+
+Status: built
+
+Etap dev, próba 2, 2026-12-28, ran on ALDER (płyta B760 Pro RS/D4), baza `d999f6cc`.
+
+**Zmiana:** `ci.yml` biegnie na push `master` i `release/**` i na pull request, z filtrem ścieżek i `concurrency`. `release.yml` pomija bramkę tylko po zielonym biegu `ci.yml` tego samego commita. Limity kroków i jobów wynikają z obliczenia w `docs/release.md`; to szacunek, nie pomiar. `timeout-minutes` obu workflowów: 290. Największy limit kroku: 125 min (`selftests`).
+
+**Pliki:**
+- `.github/workflows/ci.yml` -- wyzwalacze, filtr, `concurrency`, `timeout-minutes: 290`.
+- `.github/workflows/release.yml` -- `actions: read`, krok `ci`, `if` bramki, `timeout-minutes: 290`.
+- `tools/find-green-ci-run.ps1` -- nowy skrypt: szuka zielonego biegu `ci.yml`.
+- `tools/run-gates.ps1` -- tylko limity, domyślny `-StepTimeoutMinutes` i ich opisy.
+- `tools/cut-release.ps1` -- z pomocy usunięty czas bramki.
+- `docs/release.md` -- nowe CI, obliczenie czasu na 2 rdzeniach, publikacja bez workflowu.
+- `tests/MediaStation.Core.Tests/CiWorkflowTests.cs`, `ReleaseWorkflowTests.cs`, `RunGatesScriptTests.cs`, `FindGreenCiRunScriptTests.cs` (nowy).
+- `architecture-mediastation.md` (AD-20, tylko wartości), `deferred-work.md`, ten plan.
+
+**Przegląd** (próba 2: 27 wierszy; high 0, medium 5, low 19, false 3):
+- Naprawione w próbie 2: 13 wierszy `low` (wartości w AD-20; DW-526 i DW-410; reguła `Filter` czyta `tools/*.test.mjs`; tabela i logi w `docs/release.md`; ryzyko czerwonej bramki na 2 rdzeniach; `git fetch --prune`, `npm ci` i usunięcie tokenu w publikacji bez workflowu). Nowych poprawek `medium` nie ma.
+- Odłożone: DW-NEW-5.2-1 (zawieszony krok trzyma mutex bramki dłużej), DW-NEW-5.2-2 (ok. 8 pełnych biegów w 1200 minutach).
+- Odrzucone: powody przy każdym wierszu `[reject]` w logu.
+- `followup_review_recommended: true`: filtr ścieżek, grupa `concurrency` i zapytanie o bieg nigdy nie biegną na GitHubie w teście. Liczby poprawek próby 1: high 0, medium 1.
+
+**Weryfikacja** (testy pod mutexem bramki):
+- `dotnet test --filter "Category!=Desktop"`: 8274 testy, 0 czerwonych, 0 pominiętych, kod 0, na `5724799f` (`%TEMP%\mediastation-briefs\5.2-dev-2-test-3.log`). Wcześniej na `a62c435c`: 8273, 0 czerwonych, kod 0 (`5.2-dev-2-test-1.log`).
+- `tools/run-gates.ps1 -SelfTest` w 5.1 i w 7 na `5724799f`: `SELFTEST PASS (55 cases)`, kod 0 (ten sam log `test-3`).
+- `tools/cut-release.ps1 -SelfTest` w 5.1 i w 7 na `a62c435c`: `SELFTEST PASS`, kod 0 (`test-1`). Skrypt nie zmienił się potem.
+- `5.2-dev-2-test-2.log` jest pusty: bieg zatrzymany w kolejce na mutex, bo limity się zmieniły.
+- Żaden test nie był czerwony.
+- `git diff 23c9a7e1 HEAD -- tools/run-gates.ps1`: tylko limity, domyślny parametr i opisy.
+- `tools/package.ps1` w świeżym klonie: kod 0 w próbie 1 (`5c5743a6`); próba 2 nie zmienia paczki.
+- Pełna bramka: nie biegła w próbie 2 (reguła z 2026-12-28); daje ją scalenie biletu.
+- Live: not-applicable, live checks off.
+
+**Ryzyka i braki:**
+- E05-REQ-09: czas na 2 rdzeniach to obliczenie, nie pomiar. Pierwszy bieg `ci.yml` w prywatnym repo daje prawdziwe czasy. Ta pozycja akceptacji jest otwarta, nie spełniona.
+- `selftests` 1801 s to dolna granica. Współczynnik 2 nie liczy mniejszej pamięci runnera.
+- `timeout-minutes: 290` czeka na zgodę Program Leada przed scaleniem (AD-20).
+- Reguły w AD-20 i założenie 45–90 min w AD-33 są nieaktualne (Winston).
+- `master` przesunął się po scaleniu `a62c435c` (`61bf92ff`, w tym backlog-65). `git merge-tree` pokazuje jeden konflikt: `deferred-work.md`. Testy nie biegły na tym `master`.
+- GitHub nie biegnie w żadnym teście.
 
 ## Earlier dev attempt 1
 
