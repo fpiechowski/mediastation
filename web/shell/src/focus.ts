@@ -6,8 +6,8 @@ import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { GameResult } from '../../contracts/generated/game-result';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
-import { applyLearningAction, applyLearningClick, initialLearningNav, type LearningIntent, type LearningNav, type TrialButton } from './learningNav';
 import { failureSeq, isMissing } from './moonlightRows';
+import { applyLearningAction, applyLearningClick, initialLearningNav, type LearningIntent, type LearningNav, type TrialButton } from './learningNav';
 import { computerAction, computerClick, openComputer, showState, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
 import { sessionBar } from './sessionBarRules';
 import {

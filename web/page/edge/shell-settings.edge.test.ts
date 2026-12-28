@@ -146,8 +146,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
 
-      // The general section, the list of the languages, the row without its task, then the name field and the field with an error. The section
-      // "Remote" stands between the tiles and it; shell-remote.edge.test.ts draws it.
+      // The general section, the list of the languages, the row without its task, then the name field and the field with an error. The sections
+      // "Moonlight" and "Remote" stand between the tiles and it; their own edge tests draw them.
       await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');

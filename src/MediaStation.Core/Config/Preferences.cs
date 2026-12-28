@@ -128,7 +128,7 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && MoonlightProgram == other.MoonlightProgram
         && Learned.SequenceEqual(other.Learned);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count, (MoonlightProgram, Learned.Count));
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, (RemovedProfiles.Count, Learned.Count), MoonlightProgram);
 
     // The typed texts are in no ToString() (E01-REQ-12), no path (AD-29) and no code of a button (E04-REQ-09).
     public override string ToString() =>

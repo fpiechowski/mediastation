@@ -133,12 +133,12 @@ internal static class ConfigLoader
 
         LogOverriddenOrder(registry.Apps, startup.Preferences!, log);
         LogOverriddenTitles(registry.Apps, startup.Preferences!, log);
+        LogOverriddenLearned(config.Input, startup.Preferences!, log);
         if (startup.Preferences!.MoonlightProgram is { } chosen && config.Settings.MoonlightExe is { } technical && !MoonlightProgramRules.SamePath(chosen, technical))
         {
             log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = "moonlight.program" });
         }
 
-        LogOverriddenLearned(config.Input, startup.Preferences!, log);
         return result with
         {
             Config = config with

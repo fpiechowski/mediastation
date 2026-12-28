@@ -65,7 +65,7 @@ let rev = 0;
 const learning = (current: EdgeRun, extra: object) =>
   host(current, 'learning', { rev: ++rev, learnId: 1, stage: 'none', function: 'ok', secondsLeft: null, note: null, result: null, ...extra });
 
-/** From the home screen to the list of the remote: the header, the settings, the third section, under "Moonlight". */
+/** From the home screen to the list of the remote: the header, the settings, the third section. */
 async function openRemote(current: EdgeRun): Promise<void> {
   await press(current, 'up', '.tab--focused');
   await press(current, 'up', '.settings-button--focused');

@@ -78,7 +78,8 @@ public sealed partial class Orchestrator
             }
 
             if (MoonlightAbsent
-                && (app.State == AppLifecycleState.NotRunning || (app.State == AppLifecycleState.Failed && app.RootPid <= 0 && !app.LateWindowExpected)))
+                && (app.State == AppLifecycleState.NotRunning
+                    || (app.State == AppLifecycleState.Failed && app.RootPid <= 0 && !app.LateWindowExpected && !app.StopFailed)))
             {
                 app.State = AppLifecycleState.Unavailable;
                 app.UnavailableReason = UnavailableReason.MoonlightMissing;

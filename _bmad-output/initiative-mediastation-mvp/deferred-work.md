@@ -7030,24 +7030,6 @@ reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-re
 owner: backlog
 status: open
 
-### DW-NEW-3.8-1: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
-origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
-location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
-source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
-severity: medium
-reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
-owner: 3.12
-status: open
-
-### DW-NEW-3.8-2: otwarty ekran komputera nie mówi, że Moonlight zniknął
-origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
-location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
-source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
-severity: low
-reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
-owner: backlog
-status: open
-
 ### DW-658: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
 origin: niezależny przegląd 4.1 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Platform/Input/RawInputBody.cs` (`TryReadHidUsage`), `src/MediaStation.Core/Input/InputPolicy.cs` (`OnHidConsumer`)
@@ -7064,5 +7046,41 @@ location: `web/page/drivers/netflix/page-error.test.ts:243`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
 severity: low
 reason: `npm test` o 07:11 dał 1 czerwony z 2899: `Test timed out in 5000ms` w „nowy dokument po reloadzie > 30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza” (`%TEMP%\mediastation-briefs\4.1-dev-test-7.log`). O 08:50 ten sam plik był zielony (2899 z 2899, `4.1-review-test-2.log`). Bilet 4.1 nie zmienia tego testu ani jego kodu. Test przesuwa sztuczny zegar o około 2 minuty krokami timerów, więc jego prawdziwy czas zależy od obciążenia. [ZAŁOŻENIE: przyczyną jest obciążenie przez równoległe sesje; nikt tego nie zmierzył.] Naprawa: własny limit czasu tego testu albo krótsze przesuwanie zegara.
+owner: backlog
+status: open
+
+### DW-660: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`StartCoreAsync`), `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs` (`HostEnabledFields`), `src/MediaStation.App/CompositionRoot.cs` (`CreateMoonlightHost`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: medium
+reason: Od 3.8 użytkownik wybiera program Moonlight, a MediaStation szuka go też w „Aplikacjach”. Ścieżka może więc mieć nazwę konta Windows. `appLaunch.commandLine` ma pełną ścieżkę przy każdym udanym starcie. `moonlightStartFailed` ma ją w `path` (`clientNotFound`), a `error` (`processStartFailed`) to tekst wyjątku, który może ją zawierać. Plan 3.8 mówi, że pełna ścieżka programu nie trafia do logu, ale zabrania zmiany w `MoonlightHost.cs`. `moonlightHostEnabled.clientExe` podaje ścieżkę z `settings.json`, a nie program w użyciu, więc myli diagnozę. Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu i źródło programu zamiast ścieżki. Trzy testy w `MoonlightHostTests` wymagają dziś pełnej ścieżki i trzeba je zmienić. Host `native` też zapisuje pełną ścieżkę w `commandLine`: naprawa ma powiedzieć, czy ta sama reguła go obejmuje.
+owner: 3.12
+status: open
+
+### DW-661: otwarty ekran komputera nie mówi, że Moonlight zniknął
+origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/shell/src/computerNav.ts` (`bodyOf`), `web/shell/src/focus.ts` (`applyMoonlight`), `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`OnRefreshHosts`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Moonlight znika, gdy ekran komputera jest otwarty (odinstalowanie, odłączony dysk). Ekran zostaje ze starą treścią, a Core pomija „Sprawdź ponownie” i „Spróbuj ponownie”, więc przycisk nic nie robi. Dopiero „Otwórz Moonlight” mówi o braku (UX-49). Wstecz działa, a kafelek pokazuje brak. EXPERIENCE nie opisuje tego stanu. Zamknięcie ekranu ukryłoby tekst z UX-49, więc potrzebna jest decyzja UX: osobna treść ekranu z tekstem `moonlight.missing` i przyciskiem „Otwórz stronę Moonlight” albo zamknięcie ekranu.
+owner: backlog
+status: open
+
+### DW-662: nieudane zamknięcie okna Moonlight zgłasza, że okno się nie otworzyło
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs` (`PlanMoonlightProgram`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Warunek „okno się nie otworzyło” obejmuje każde przejście `Stopping` → `Failed`, także termin zwykłego zamknięcia. Gdy klient nie kończy się po zamknięciu (ticket 2.12), Core zwiększa `openFailure`, więc ekran komputera albo „Dodaj komputer” może pokazać tekst, że okno się nie otworzyło. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: rozróżnić restart od zamknięcia i dodać test dla obu.
+owner: backlog
+status: open
+
+### DW-663: po zmianie programu Moonlight hosty widzą tylko nową ścieżkę
+origin: review scalenia `master` w 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/CompositionRoot.cs` (`moonlightExe`, `CreateNativeHost`), `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` (`TryAdopt`), `tests/MediaStation.Core.Tests/HostSessionRaceTests.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-sekcja-moonlight-pokazuje-program-komputery-i-droge-do-dodan-plan.md`
+severity: low
+reason: Klient starego programu może przeżyć stop (ticket 2.12), a użytkownik może potem wybrać inny program. Po ponownym starcie MediaStation adopcja szuka tylko nowej ścieżki, więc może powstać drugi klient. `ForeignProcesses` wyklucza tylko obecny program, więc wpis `native` ze starą ścieżką może przejąć żywego klienta. Gdy wyszukiwanie nic nie znajdzie, `moonlightExe` wraca do wyboru z chwili startu, a nie do obecnego. Żaden test wyścigów nie zmienia programu między nieudanym stopem a następną komendą. Wniosek jest z kodu; nikt tego nie odtworzył. Naprawa: pamiętać ścieżki użyte w tym uruchomieniu i dodać przypadki w `HostSessionRaceTests`.
 owner: backlog
 status: open

@@ -1,6 +1,7 @@
 // The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the text
 // field (AD-27), the form of a new website (AD-31), the changes that wait for their result and the line "saved". The values themselves come
 // only from the `settings` message, and those of the Moonlight section from the `moonlight` message (AD-29); its rows are in moonlightRows.ts.
+// The rows of the section "Remote" are in learningNav.ts (AD-28).
 import type { Action } from '../../contracts/generated/action';
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
@@ -694,6 +695,29 @@ function generalStep(nav: SettingsNav, action: Action, values: ShellSettings | n
   }
 }
 
+/**
+ * The rows of the section "Remote": OK asks before it gives the standard buttons back, or starts the learning of one function. The line of the
+ * learning comes from its end.
+ */
+function remoteStep(nav: SettingsNav, action: Action, values: ShellSettings | null): SettingsStep {
+  if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
+  if (!values) return { nav };
+  const rows = remoteRows(values.remote);
+  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, remoteRow: step(rows, rows.indexOf(nav.remoteRow), action) } };
+  if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
+  return nav.remoteRow === 'reset'
+    ? { nav: { ...nav, dialog: { kind: 'resetRemote', button: 'cancel' } } }
+    : { nav: { ...nav, notice: null }, intent: { type: 'startLearning', function: nav.remoteRow } };
+}
+
+/** The end of a learning that the screen showed: its line in the header, when the settings are open. */
+export function learningEnded(nav: SettingsNav, { learnId, result }: LearningEnd): SettingsNav {
+  if (!nav.open) return nav;
+  const changeId = `l${learnId}`;
+  const notice: Notice = result === 'saved' || result === 'saveFailed' ? { changeId, kind: result } : { changeId, kind: 'learning', result };
+  return { ...nav, notice };
+}
+
 /** The OK that opens a window of another application. A line of an earlier failure goes. */
 function openWindow(nav: SettingsNav, opened: 'moonlight' | 'link', moonlight: ShellMoonlight | null): SettingsStep {
   return {
@@ -740,29 +764,6 @@ export function moonlightArrived(nav: SettingsNav, previous: ShellMoonlight | nu
   const row = focusedRow(previous, nav.moonlightRow);
   const to = neighbourRow(previous, next, row);
   return to === row ? nav : { ...nav, moonlightRow: to, blockedUntil: now + BLOCK_MS };
-}
-
-/**
- * The rows of the section "Remote": OK asks before it gives the standard buttons back, or starts the learning of one function. The line of the
- * learning comes from its end.
- */
-function remoteStep(nav: SettingsNav, action: Action, values: ShellSettings | null): SettingsStep {
-  if (action.kind === 'left') return { nav: { ...nav, view: 'list' } };
-  if (!values) return { nav };
-  const rows = remoteRows(values.remote);
-  if (action.kind === 'up' || action.kind === 'down') return { nav: { ...nav, remoteRow: step(rows, rows.indexOf(nav.remoteRow), action) } };
-  if (action.kind !== 'ok' || action.phase !== 'press') return { nav };
-  return nav.remoteRow === 'reset'
-    ? { nav: { ...nav, dialog: { kind: 'resetRemote', button: 'cancel' } } }
-    : { nav: { ...nav, notice: null }, intent: { type: 'startLearning', function: nav.remoteRow } };
-}
-
-/** The end of a learning that the screen showed: its line in the header, when the settings are open. */
-export function learningEnded(nav: SettingsNav, { learnId, result }: LearningEnd): SettingsNav {
-  if (!nav.open) return nav;
-  const changeId = `l${learnId}`;
-  const notice: Notice = result === 'saved' || result === 'saveFailed' ? { changeId, kind: result } : { changeId, kind: 'learning', result };
-  return { ...nav, notice };
 }
 
 /**
