@@ -1091,6 +1091,79 @@ body {
   background: var(--focus);
 }
 
+/* components.learn-prompt (mockup key-settings-remote.html): the step of the learning, in the middle of the screen, with no focus. */
+.learn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.learn__icon.material-symbols {
+  margin-bottom: var(--space-5);
+  font-size: 96px;
+  color: var(--text-2);
+}
+
+.learn__title {
+  font-size: var(--section-title-size);
+  font-weight: var(--section-title-weight);
+}
+
+.learn__function {
+  margin-top: var(--space-4);
+  font-size: var(--tile-mark-size);
+  font-weight: var(--tile-mark-weight);
+  letter-spacing: var(--tile-mark-tracking);
+}
+
+.learn__line {
+  max-width: 1000px;
+  margin-top: var(--space-4);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+  color: var(--text-2);
+}
+
+/* components.trial-countdown: the trial of the new buttons; the number changes each second with no animation. */
+.trial {
+  position: absolute;
+  top: 300px;
+  left: var(--gutter);
+  width: 1300px;
+}
+
+.trial__title {
+  font-size: var(--section-title-size);
+  font-weight: var(--section-title-weight);
+}
+
+.trial__line {
+  margin-top: var(--space-3);
+  font-size: var(--body-size);
+  line-height: var(--body-line);
+  color: var(--text-2);
+}
+
+.trial__count {
+  margin-top: var(--space-5);
+  font-size: var(--tile-mark-size);
+  font-weight: var(--tile-mark-weight);
+  font-variant-numeric: tabular-nums;
+}
+
+.trial__buttons {
+  display: flex;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+  list-style: none;
+}
+
+.trial__buttons .form-button {
+  margin-top: 0;
+}
+
 /* components.dialog, over .scrim. */
 .dialog {
   position: absolute;

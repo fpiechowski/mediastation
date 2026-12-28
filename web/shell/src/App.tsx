@@ -2,9 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ConfigRecoveryAction, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { connectBridge, sendFocusIntent, sendIntent } from './bridge';
+import type { ShellLearning } from '../../contracts/generated/shell-learning';
 import { applyConfigErrorAction, applyConfigErrorClick, type ConfigErrorStep } from './configErrorNav';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
 import { applyAction, applyClick, applySnapshot, initialFocusState, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
+import { learningArrived } from './learningNav';
+import { LearningScreen } from './LearningScreen';
 import { Placeholder } from './Placeholder';
 import {
   applySettingResult,
@@ -12,6 +15,7 @@ import {
   applyTextMessage,
   applyTextSelect,
   expireSaved,
+  learningEnded,
   programsArrived,
   settingsArrived,
   type SettingsStep,
@@ -97,6 +101,11 @@ export function App() {
           forgetFailedImages();
           show({ ...focusRef.current, settings: programsArrived(focusRef.current.settings, programs) });
         },
+        (message: ShellLearning) => {
+          const { nav, ended } = learningArrived(focusRef.current.learning, message);
+          const settingsNav = focusRef.current.settings;
+          show({ ...focusRef.current, learning: nav, settings: ended ? learningEnded(settingsNav, ended) : settingsNav });
+        },
       ),
     [run, runConfigError, runSettings, show],
   );
@@ -143,6 +152,18 @@ export function App() {
   }
 
   const language = settings?.language ?? DEFAULT_LANGUAGE;
+  // The learning screen covers every screen; the focus under it stays, so it comes back to the same row.
+  if (focus.learning.screen !== null) {
+    return (
+      <LearningScreen
+        language={language}
+        learning={focus.learning.screen}
+        focused={snapshot.shellOsk ? null : focus.learning.button}
+        clock={settings?.clock}
+        onClick={(button) => click({ kind: 'trialButton', button })}
+      />
+    );
+  }
   switch (snapshot.screen) {
     case 'placeholder':
       return focus.settings.open ? (

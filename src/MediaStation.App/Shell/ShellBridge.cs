@@ -132,6 +132,15 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
+    /// <summary>Keeps the latest <c>learning</c> message (AD-28) and plans one flush; never waits for the UI.</summary>
+    public void PublishLearning(ShellLearning learning)
+    {
+        if (_outbox.PublishLearning(learning))
+        {
+            ScheduleFlush();
+        }
+    }
+
     /// <summary>Keeps the newest program list (AD-26) and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
     public void PublishPrograms(ShellPrograms programs)
     {
@@ -205,6 +214,12 @@ public sealed class ShellBridge : IShellTextSink
                     TrySend(ContractJson.Serialize(Envelope.Settings(settings)), Envelope.SettingsType, settings.Rev, null);
                 }
 
+                // A step or a trial comes back to a page that loaded again (AD-28).
+                if (_outbox.LatestLearning is { } learning)
+                {
+                    TrySend(ContractJson.Serialize(Envelope.Learning(learning)), Envelope.LearningType, learning.Rev, null);
+                }
+
                 break;
             case ShellMessage.IntentAccepted accepted:
                 _postIntent(accepted.Intent);
@@ -231,6 +246,9 @@ public sealed class ShellBridge : IShellTextSink
                     break;
                 case ShellDelivery.SettingsDelivery { Settings: var values }:
                     TrySend(ContractJson.Serialize(Envelope.Settings(values)), Envelope.SettingsType, values.Rev, null);
+                    break;
+                case ShellDelivery.LearningDelivery { Learning: var state }:
+                    TrySend(ContractJson.Serialize(Envelope.Learning(state)), Envelope.LearningType, state.Rev, null);
                     break;
                 case ShellDelivery.ProgramsDelivery { Programs: var list }:
                     TrySend(ContractJson.Serialize(Envelope.Programs(list)), Envelope.ProgramsType, null, null);

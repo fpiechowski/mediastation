@@ -28,6 +28,7 @@ public sealed partial class Orchestrator
     {
         var previous = _preferences;
         _preferences = changed.Preferences;
+        OnLearningSaved(changed.CmdId);
 
         // The file now holds the start values: each successful write carries them.
         _initialPreferences = null;
@@ -106,7 +107,8 @@ public sealed partial class Orchestrator
         var changedSnapshot = registryChanged || nameChanged || titlesChanged || tilesChanged || orderChanged;
         // Only the page of the tile shows `elevated` (UX-22), so the home screen needs no snapshot for it.
         var elevatedChanged = _apps.Any(app => previous.IsElevated(app.AppId) != _preferences.IsElevated(app.AppId));
-        var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged || elevatedChanged) ? SettingsState() : null;
+        var remoteChanged = !previous.Learned.SequenceEqual(_preferences.Learned);
+        var settings = _configErrors.Count == 0 && (changedSnapshot || choiceChanged || elevatedChanged || remoteChanged) ? SettingsState() : null;
 
         // The keyboard closes before the snapshot of the step, so it says `shellOsk: false`. A field of the removed tile closes as on Back.
         var closed = accepted is not null ? Accept(accepted, accepted.Text!.Field, [])

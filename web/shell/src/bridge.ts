@@ -1,6 +1,7 @@
 // The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
 // UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
-// state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
+// state (an older `rev` is dropped), `learning` with the screen of the learning of the remote (an older `rev` is dropped, AD-28),
+// `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
 // of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26) and the messages of a text field
 // (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
@@ -31,6 +32,9 @@ import type {
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
+import type { LearningNoteKind, LearningResult, LearningStage, ShellLearning } from '../../contracts/generated/shell-learning';
+import type { StartLearning } from '../../contracts/generated/start-learning';
+import type { DecideLearning } from '../../contracts/generated/decide-learning';
 import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
@@ -246,7 +250,49 @@ function isSettings(value: unknown): value is ShellSettings {
     isAutostart(s.autostart) &&
     Array.isArray(s.tiles) &&
     s.tiles.every(isSettingsTile) &&
-    typeof s.userName === 'string'
+    typeof s.userName === 'string' &&
+    Array.isArray(s.remote) &&
+    s.remote.every(isRemoteButton)
+  );
+}
+
+function isRemoteButton(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const button = value as Record<string, unknown>;
+  return isRemoteFunction(button.function) && typeof button.learned === 'boolean';
+}
+
+// The functions of the remote are every Action.
+function isRemoteFunction(value: unknown): boolean {
+  return typeof value === 'string' && Object.hasOwn(ACTION_KINDS, value);
+}
+
+const LEARNING_STAGES: Record<LearningStage, true> = { none: true, step: true, trial: true };
+const NOTE_KINDS: Record<LearningNoteKind, true> = { otherFunction: true, usedByWindows: true, works: true };
+const LEARNING_RESULTS: Record<LearningResult, true> = { alreadyWorks: true, unchanged: true, reverted: true, saved: true, saveFailed: true };
+
+function isOneOf(value: unknown, names: Record<string, true>): boolean {
+  return typeof value === 'string' && Object.hasOwn(names, value);
+}
+
+function isNote(value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  if (typeof value !== 'object') return false;
+  const note = value as Record<string, unknown>;
+  return isOneOf(note.kind, NOTE_KINDS) && (note.function === undefined || note.function === null || isRemoteFunction(note.function));
+}
+
+function isLearning(value: unknown): value is ShellLearning {
+  if (typeof value !== 'object' || value === null) return false;
+  const l = value as Record<string, unknown>;
+  return (
+    typeof l.rev === 'number' &&
+    typeof l.learnId === 'number' &&
+    isOneOf(l.stage, LEARNING_STAGES) &&
+    (l.function === undefined || l.function === null || isRemoteFunction(l.function)) &&
+    (l.secondsLeft === undefined || l.secondsLeft === null || typeof l.secondsLeft === 'number') &&
+    isNote(l.note) &&
+    (l.result === undefined || l.result === null || isOneOf(l.result, LEARNING_RESULTS))
   );
 }
 
@@ -321,6 +367,8 @@ type IntentPayloads = {
   textTyped: TextTyped;
   viewChanged: ViewChanged;
   configRecovery: ConfigRecovery;
+  startLearning: StartLearning;
+  decideLearning: DecideLearning;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
@@ -360,6 +408,12 @@ export function sendFocusIntent(intent: FocusIntent): void {
     case 'textTyped':
       sendIntent(intent.type, { showId: intent.showId });
       break;
+    case 'startLearning':
+      sendIntent('startLearning', { function: intent.function });
+      break;
+    case 'decideLearning':
+      sendIntent('decideLearning', { learnId: intent.learnId, keep: intent.keep });
+      break;
     default:
       sendIntent(intent.type, { appId: intent.appId });
   }
@@ -367,8 +421,8 @@ export function sendFocusIntent(intent: FocusIntent): void {
 
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
- * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText` and the
- * program lists to `onPrograms`.
+ * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText`, the
+ * program lists to `onPrograms` and the screen of the learning of the remote to `onLearning`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -378,6 +432,7 @@ export function connectBridge(
   onSettingResult: (result: SettingResult) => void = () => {},
   onText: (message: TextMessage) => void = () => {},
   onPrograms: (programs: ShellPrograms) => void = () => {},
+  onLearning: (learning: ShellLearning) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -387,6 +442,7 @@ export function connectBridge(
 
   let lastRev = Number.NEGATIVE_INFINITY;
   let lastSettingsRev = Number.NEGATIVE_INFINITY;
+  let lastLearningRev = Number.NEGATIVE_INFINITY;
 
   const listener: MessageListener = (event) => {
     const message = event.data;
@@ -411,6 +467,16 @@ export function connectBridge(
       if (message.payload.rev < lastSettingsRev) return;
       lastSettingsRev = message.payload.rev;
       onSettings(message.payload);
+      return;
+    }
+    if (message.type === 'learning') {
+      if (!isLearning(message.payload)) {
+        console.warn('bridge: invalid learning');
+        return;
+      }
+      if (message.payload.rev < lastLearningRev) return;
+      lastLearningRev = message.payload.rev;
+      onLearning(message.payload);
       return;
     }
     if (message.type === 'settingResult') {

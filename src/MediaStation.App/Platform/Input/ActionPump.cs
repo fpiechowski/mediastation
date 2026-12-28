@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using MediaStation.Core.Contracts;
 using MediaStation.Core.Input;
 using MediaStation.Core.Ports;
 using ActionMessage = MediaStation.Core.Contracts.Action;
@@ -7,7 +8,7 @@ using ActionMessage = MediaStation.Core.Contracts.Action;
 namespace MediaStation.App.Platform.Input;
 
 /// <summary>
-/// Wątek opróżniający kolejkę Actions z wątku Input (AD-2, AD-8): callback hooka nigdy nie czeka, a Action
+/// Wątek opróżniający kolejkę Actions z wątku Input (AD-2, AD-8), with the buttons of a learning step (AD-28): callback hooka nigdy nie czeka, a Action
 /// dociera do <see cref="IActionSink"/> poza wątkiem Input. <see cref="ActionQueue"/> powstała w konstruktorze
 /// z budzikiem <see cref="AutoResetEvent"/>. Wyjątek sinka nie zabija wątku — ląduje jako
 /// <c>inputHubError {operation: actionSink}</c>, a kolejna Action dochodzi.
@@ -92,30 +93,38 @@ internal sealed class ActionPump : IDisposable
     {
         while (!_stopping)
         {
-            if (!Queue.TryDequeue(out var action))
+            if (!Queue.TryDequeue(out var message))
             {
                 _wake.WaitOne();
                 continue;
             }
 
-            Deliver(action);
+            Deliver(message);
         }
     }
 
     /// <summary>Domyka kolejkę po zatrzymaniu wątku: żadna Action nie ginie przy zamknięciu aplikacji.</summary>
     private void Drain()
     {
-        while (Queue.TryDequeue(out var action))
+        while (Queue.TryDequeue(out var message))
         {
-            Deliver(action);
+            Deliver(message);
         }
     }
 
-    private void Deliver(ActionMessage action)
+    private void Deliver(IOrchestratorMessage message)
     {
         try
         {
-            _sink.Deliver(action);
+            switch (message)
+            {
+                case ActionMessage action:
+                    _sink.Deliver(action);
+                    break;
+                case RawButtonObserved button:
+                    _sink.Observe(button);
+                    break;
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {

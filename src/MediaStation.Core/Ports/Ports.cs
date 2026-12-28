@@ -159,6 +159,9 @@ public interface IInputRoutingPort
 
     /// <summary>Przekazuje InputHubowi zbiór okien MediaStation dla bramki foreground (AD-8) wraz z <c>epoch</c>.</summary>
     void Execute(SetManagedWindows command);
+
+    /// <summary>Gives the InputHub a new learned layer of the input map (AD-25, AD-28).</summary>
+    void Execute(SetInputMap command);
 }
 
 /// <summary>
@@ -273,6 +276,9 @@ public interface IActionSink
 {
     /// <summary>Dostarcza jedną Action; wywołanie nie blokuje się długo i nie rzuca.</summary>
     void Deliver(ActionMessage action);
+
+    /// <summary>A button of a learning step (AD-28), on the same queue and in the same order as the Actions; no log has it (E04-REQ-09).</summary>
+    void Observe(RawButtonObserved button);
 }
 
 /// <summary>

@@ -415,7 +415,8 @@ public static class CompositionRoot
             bridge.PublishSettings,
             bridge.PublishSettingResult,
             bridge.PublishText,
-            bridge.PublishPrograms);
+            bridge.PublishPrograms,
+            bridge.PublishLearning);
         postsTo = loop;
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
@@ -430,6 +431,10 @@ public static class CompositionRoot
         // Jedna kopia routingu dla portu (wątek Orchestratora) i polityki (wątek Input): key-down czyta ją bez
         // czekania na Orchestrator (AD-8), a port odrzuca `epoch` równy i starszy.
         var routing = new InputRoutingState();
+
+        // The start map with the learned buttons, so the first key needs no command (AD-28). On the config error screen they come from a readable
+        // preferences.json; the built-in values have none.
+        var inputMap = new InputMapState(config.Input, configError ? load.FileLearned : config.Preferences.Learned);
 
         // One queue and one thread (input-injection) call SendInput for both keyboard routes (ticket 10.9, DW-247, DW-251): a SendKey of the Orchestrator and a
         // character of the on-screen keyboard leave in the order of the calls, at least a gap apart. It is built and started before its two producers.
@@ -566,7 +571,7 @@ public static class CompositionRoot
             hosts,
             windowManager,
             audioRouter,
-            new InputHubRoutingPort(routing, log, managedWindows),
+            new InputHubRoutingPort(routing, log, managedWindows, inputMap),
             keyInjection,
             timers,
             oskPort,
@@ -683,7 +688,7 @@ public static class CompositionRoot
                     ["pid"] = window?.Pid,
                     ["managed"] = managed,
                 }));
-            var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe);
+            var inputPolicy = new InputPolicy(config.Input, time, routing, foregroundProbe, inputMap);
             var traceInput = Environment.GetEnvironmentVariable("MS_INPUT_TRACE") == "1";
             IInputTarget inputTarget = traceInput ? new TracingInputTarget(inputPolicy, log, routing) : inputPolicy;
             inputHub = new InputHub(inputTarget, actionPump.Queue, actionSink, time, routing, traceInput ? log : null, foregroundProbe, log);

@@ -66,7 +66,7 @@ public class RawInputReaderTests
                 new InputClock(),
                 registrationTraceLog: null,
                 (operation, code) => Reports.Add((operation, code)),
-                actions => Enqueued += actions.Count,
+                decision => Enqueued += decision.Actions.Count,
                 () => Armed++,
                 readDevicePath ?? (handle =>
                 {

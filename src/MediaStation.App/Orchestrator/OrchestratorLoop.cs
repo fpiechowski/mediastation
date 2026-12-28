@@ -29,6 +29,7 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<SettingResult>? _publishSettingResult;
     private readonly Action<TextFieldMessage>? _publishText;
     private readonly Action<ShellPrograms>? _publishPrograms;
+    private readonly Action<ShellLearning>? _publishLearning;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -47,7 +48,8 @@ public sealed class OrchestratorLoop : IDisposable
         Action<ShellSettings>? publishSettings = null,
         Action<SettingResult>? publishSettingResult = null,
         Action<TextFieldMessage>? publishText = null,
-        Action<ShellPrograms>? publishPrograms = null)
+        Action<ShellPrograms>? publishPrograms = null,
+        Action<ShellLearning>? publishLearning = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -61,6 +63,7 @@ public sealed class OrchestratorLoop : IDisposable
         _publishAction = publishAction;
         _publishSettings = publishSettings;
         _publishPrograms = publishPrograms;
+        _publishLearning = publishLearning;
         _publishSettingResult = publishSettingResult;
         _publishText = publishText;
         _log = log;
@@ -542,6 +545,31 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.Settings is { } settings)
                 {
                     _publishSettings?.Invoke(settings);
+                }
+
+                // AD-28: the function and the outcome only, never a code of a key or a usage (E04-REQ-09).
+                if (result.LearningStep is { } step)
+                {
+                    _log.Info(Src, "learningStep", new Dictionary<string, object?>
+                    {
+                        ["function"] = Name(step.Function),
+                        ["outcome"] = Name(step.Outcome),
+                    });
+                }
+
+                if (result.LearningFinished is { } finished)
+                {
+                    _log.Info(Src, "learningFinished", new Dictionary<string, object?>
+                    {
+                        ["added"] = finished.Added,
+                        ["kept"] = finished.Kept,
+                    });
+                }
+
+                // After the settings, so the list says "learned" when the result of the learning comes.
+                if (result.Learning is { } learning)
+                {
+                    _publishLearning?.Invoke(learning);
                 }
 
                 if (result.Programs is { } programs)

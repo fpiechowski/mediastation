@@ -226,6 +226,7 @@ describe('settings and settingResult (AD-16)', () => {
     languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null },
     tiles: [{ appId: 'netflix', category: 'video', kind: 'service', title: 'Netflix', hidden: false, url: null, own: false, programName: null, elevated: false }],
     userName: 'Ala',
+    remote: [{ function: 'ok', learned: true }],
   };
 
   it('passes a good settings message, and rejects an older rev and a bad one', () => {
@@ -284,7 +285,7 @@ describe('settings and settingResult (AD-16)', () => {
 });
 
 describe('the messages of a website tile (AD-26, AD-27)', () => {
-  const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala' };
+  const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: 'Ala', remote: [] };
   const site = { appId: 'site-0a1b2c3d', category: 'video', kind: 'website', title: 'Kino', hidden: false, url: null, own: true, programName: null, elevated: false };
 
   it('passes the address of a tile as a string or null, and logs no bad message with it', () => {
@@ -431,7 +432,7 @@ describe('the program list (AD-26)', () => {
     const onResult = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(() => {}, () => {}, onSettings, onResult);
-    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
+    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '', remote: [] };
     const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: false };
 
     emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, programName: undefined }] } });
@@ -449,7 +450,7 @@ describe('the program list (AD-26)', () => {
     const onSettings = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(() => {}, () => {}, onSettings, () => {});
-    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '' };
+    const settings = { rev: 1, language: 'en', languageChoice: 'pl', windowsLanguage: 'pl', clock: 'h24', autostart: { enabled: true, problem: null }, userName: '', remote: [] };
     const tile = { appId: 'program-0a1b2c3d', category: 'video', kind: 'program', title: 'Radio', hidden: false, url: null, own: true, programName: 'Radio', elevated: true };
 
     emit({ v: 1, type: 'settings', payload: { ...settings, tiles: [{ ...tile, elevated: undefined }] } });
@@ -549,6 +550,48 @@ describe('the computers of Moonlight in a snapshot (AD-29)', () => {
     expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
       ['viewChanged', { view: 'home', tab: 'game' }],
       ['viewChanged', { view: 'settings' }],
+    ]);
+  });
+});
+
+describe('learning (AD-28)', () => {
+  const step = { rev: 2, learnId: 1, stage: 'step', function: 'home', secondsLeft: 10, note: null, result: null };
+  const connect = () => {
+    const stub = stubWebview();
+    const onLearning = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
+    return { ...stub, onLearning, send: (payload: unknown) => stub.emit({ v: 1, type: 'learning', payload }) };
+  };
+
+  it('passes a good message, and drops an older rev and a bad one', () => {
+    const { send, onLearning } = connect();
+
+    send(step);
+    send({ ...step, rev: 1 });
+    expect(onLearning).toHaveBeenCalledExactlyOnceWith(step);
+
+    send({ ...step, rev: 3, stage: 'other' });
+    send({ ...step, rev: 3, learnId: '1' });
+    send({ ...step, rev: 3, function: 'volumeUp' });
+    send({ ...step, rev: 3, secondsLeft: '10' });
+    send({ ...step, rev: 3, note: { kind: 'other' } });
+    send({ ...step, rev: 3, result: 'kept' });
+    send(null);
+    expect(onLearning).toHaveBeenCalledTimes(1);
+
+    send({ rev: 4, learnId: 1, stage: 'trial', function: 'ok', secondsLeft: 20, note: { kind: 'works', function: 'back' } });
+    send({ rev: 5, learnId: 1, stage: 'none', result: 'saved' });
+    expect(onLearning).toHaveBeenCalledTimes(3);
+  });
+
+  it('sends startLearning and decideLearning', () => {
+    const { postMessage } = stubWebview();
+    sendFocusIntent({ type: 'startLearning', function: 'up' });
+    sendFocusIntent({ type: 'decideLearning', learnId: 3, keep: true });
+    expect(postMessage.mock.calls.map(([envelope]) => envelope)).toEqual([
+      { v: 1, type: 'startLearning', payload: { function: 'up' } },
+      { v: 1, type: 'decideLearning', payload: { learnId: 3, keep: true } },
     ]);
   });
 });

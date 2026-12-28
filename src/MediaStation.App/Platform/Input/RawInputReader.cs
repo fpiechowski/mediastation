@@ -28,7 +28,7 @@ internal sealed unsafe class RawInputReader
     private readonly InputClock _clock;
     private readonly ILog? _registrationTraceLog;
     private readonly global::System.Action<string, int?> _report;
-    private readonly global::System.Action<IReadOnlyList<ActionMessage>> _enqueue;
+    private readonly global::System.Action<InputDecision> _enqueue;
     private readonly global::System.Action _armTimer;
     private readonly DevicePathCache _devicePaths;
     private byte[] _rawBuffer = new byte[256];
@@ -37,7 +37,7 @@ internal sealed unsafe class RawInputReader
     /// <param name="clock">The hub's clock, shared with the keyboard and mouse hooks.</param>
     /// <param name="registrationTraceLog">Optional log for the <c>rawInputRegistration</c> entry.</param>
     /// <param name="report">The hub's failure report (operation, Win32 error code).</param>
-    /// <param name="enqueue">The hub's Action queueing.</param>
+    /// <param name="enqueue">The hub's queueing of a decision: its Actions and the button of a learning step.</param>
     /// <param name="armTimer">The hub's deadline timer arming.</param>
     /// <param name="readDevicePath">Seam: the read of a device path by its handle (default: <c>GetRawInputDeviceInfo</c>, <see cref="ReadDevicePath"/>).</param>
     internal RawInputReader(
@@ -45,7 +45,7 @@ internal sealed unsafe class RawInputReader
         InputClock clock,
         ILog? registrationTraceLog,
         global::System.Action<string, int?> report,
-        global::System.Action<IReadOnlyList<ActionMessage>> enqueue,
+        global::System.Action<InputDecision> enqueue,
         global::System.Action armTimer,
         global::System.Func<nint, (string? Path, int? Error)>? readDevicePath = null)
     {
@@ -194,7 +194,7 @@ internal sealed unsafe class RawInputReader
     internal void DeliverHidUsage(string devicePath, long timeMs, int usage)
     {
         var decision = _target.OnHidConsumer(new HidConsumerReport(devicePath, timeMs, HidConsumerUsagePage, usage));
-        _enqueue(decision.Actions);
+        _enqueue(decision);
         _armTimer();
     }
 

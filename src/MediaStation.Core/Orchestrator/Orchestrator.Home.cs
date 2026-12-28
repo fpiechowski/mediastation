@@ -24,6 +24,12 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnAction(ActionMessage action)
     {
+        // Before everything: the trial of the learning takes Back, Home and Keyboard (AD-28).
+        if (OnLearningAction(action) is { } learning)
+        {
+            return learning;
+        }
+
         // A held Home is the Windows key (AD-8, "Skutek `long`"): one SendKey and nothing else, in every mode and state. No transitionId,
         // snapshot, routing, HideOsk or Action to the Shell, so the mode, the app state and an open keyboard stay as they are.
         if (action is { Kind: ActionKind.Home, Phase: ActionPhase.Long })

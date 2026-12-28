@@ -33,9 +33,9 @@ public class ActionQueueTests
         await producer.WaitAsync(TimeSpan.FromSeconds(30), canceled);
 
         var received = new List<Action>();
-        while (queue.TryDequeue(out var action))
+        while (queue.TryDequeue(out var message))
         {
-            received.Add(action);
+            received.Add(Assert.IsType<Action>(message));
         }
 
         Assert.Equal(MessageCount, received.Count);
@@ -69,7 +69,7 @@ public class ActionQueueTests
     public void Wake_runs_after_the_action_is_queued()
     {
         ActionQueue? queue = null;
-        Action? dequeued = null;
+        IOrchestratorMessage? dequeued = null;
         queue = new ActionQueue(() => Assert.True(queue!.TryDequeue(out dequeued)));
 
         var message = Message(1);
@@ -85,8 +85,27 @@ public class ActionQueueTests
         var wakes = 0;
         var queue = new ActionQueue(() => wakes++);
 
-        Assert.Throws<ArgumentNullException>(() => queue.Enqueue(null!));
+        Assert.Throws<ArgumentNullException>(() => queue.Enqueue((Action)null!));
+        Assert.Throws<ArgumentNullException>(() => queue.Enqueue((RawButtonObserved)null!));
         Assert.Equal(0, wakes);
         Assert.False(queue.TryDequeue(out _));
+    }
+
+    [Fact]
+    public void A_button_of_the_learning_keeps_its_place_between_the_actions()
+    {
+        var queue = new ActionQueue();
+        var button = new RawButtonObserved(1, ButtonSource.Key, null, ButtonPress.Short, false) { Code = 0xB3 };
+        queue.Enqueue(Message(1));
+        queue.Enqueue(button);
+        queue.Enqueue(Message(2));
+
+        var received = new List<IOrchestratorMessage>();
+        while (queue.TryDequeue(out var message))
+        {
+            received.Add(message);
+        }
+
+        Assert.Equal([Message(1), button, Message(2)], received);
     }
 }

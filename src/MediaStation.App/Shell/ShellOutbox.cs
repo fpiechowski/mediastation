@@ -12,6 +12,9 @@ public abstract record ShellDelivery
     /// <summary>The settings values to send (latest wins, AD-26).</summary>
     public sealed record SettingsDelivery(ShellSettings Settings) : ShellDelivery;
 
+    /// <summary>The state of the learning of the remote to send, after the settings (latest wins, AD-28).</summary>
+    public sealed record LearningDelivery(ShellLearning Learning) : ShellDelivery;
+
     /// <summary>The program list to send, after the settings and before the setting results (AD-26).</summary>
     public sealed record ProgramsDelivery(ShellPrograms Programs) : ShellDelivery;
 
@@ -65,6 +68,8 @@ public sealed class ShellOutbox
     private readonly Queue<TextFieldMessage> _texts = new();
     private ShellSettings? _settings;
     private bool _settingsPending;
+    private ShellLearning? _learning;
+    private bool _learningPending;
     private ShellPrograms? _programs;
 
     // One flag for the settings, the program list, the results, the text messages and the Actions: at most one planned Drain for them.
@@ -128,6 +133,31 @@ public sealed class ShellOutbox
         }
     }
 
+    /// <summary>The latest <c>learning</c> message, or <c>null</c> before the first; the answer to <c>ready</c> after the settings.</summary>
+    public ShellLearning? LatestLearning
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _learning;
+            }
+        }
+    }
+
+    /// <summary>Keeps the latest <c>learning</c> message; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishLearning(ShellLearning learning)
+    {
+        ArgumentNullException.ThrowIfNull(learning);
+
+        lock (_gate)
+        {
+            _learning = learning;
+            _learningPending = true;
+            return ScheduleLocked();
+        }
+    }
+
     /// <summary>Keeps the newest program list; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
     public bool PublishPrograms(ShellPrograms programs)
     {
@@ -187,6 +217,7 @@ public sealed class ShellOutbox
         {
             _ready = true;
             _settingsPending = false;
+            _learningPending = false;
             _slot.TakePending();
             return _slot.Latest;
         }
@@ -215,6 +246,7 @@ public sealed class ShellOutbox
         TextFieldMessage[] texts;
         bool ready;
         ShellSettings? settings = null;
+        ShellLearning? learning = null;
         ShellSnapshot? snapshot = null;
         ShellPrograms? programs;
         lock (_gate)
@@ -237,6 +269,12 @@ public sealed class ShellOutbox
                     _settingsPending = false;
                 }
 
+                if (_learningPending)
+                {
+                    learning = _learning;
+                    _learningPending = false;
+                }
+
                 snapshot = _slot.TakePending();
             }
         }
@@ -250,6 +288,11 @@ public sealed class ShellOutbox
         if (settings is not null)
         {
             deliveries.Add(new ShellDelivery.SettingsDelivery(settings));
+        }
+
+        if (learning is not null)
+        {
+            deliveries.Add(new ShellDelivery.LearningDelivery(learning));
         }
 
         if (programs is not null)

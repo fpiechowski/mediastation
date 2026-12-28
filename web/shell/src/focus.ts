@@ -4,6 +4,7 @@ import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
+import { applyLearningAction, applyLearningClick, initialLearningNav, type LearningIntent, type LearningNav, type TrialButton } from './learningNav';
 import {
   applySettingsAction,
   applySettingsClick,
@@ -41,6 +42,8 @@ export interface FocusState {
   zone: 'tabs' | 'tiles' | 'update' | 'settings';
   /** The settings screens (AD-26); closed on the home screen. */
   settings: SettingsNav;
+  /** The screen of the learning of the remote (AD-28); while it is on, it covers every screen and takes every Action. */
+  learning: LearningNav;
   /** Aktywna zakładka (aktywuje się, gdy dostaje fokus). */
   activeTab: AppCategory;
   /** `appId` kafelka w fokusie; tylko w strefie `tiles`, w `tabs` (i do pierwszego `focusRequest`) `null`. */
@@ -65,6 +68,7 @@ export const MENU_ITEMS = [
 export const initialFocusState: FocusState = {
   zone: 'tiles',
   settings: initialSettingsNav,
+  learning: initialLearningNav,
   activeTab: 'video',
   focusedAppId: null,
   memory: {},
@@ -149,7 +153,11 @@ export function viewOf(state: FocusState): ViewChanged {
 }
 
 /** Intent do wysłania przez most. */
-export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | SettingIntent;
+export type FocusIntent =
+  | { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string }
+  | { type: 'installUpdate' }
+  | SettingIntent
+  | LearningIntent;
 
 export interface ActionResult {
   state: FocusState;
@@ -165,6 +173,7 @@ export interface ActionResult {
  * Header: Up in `tabs` goes to the settings button. On it, OK (`press`) opens the settings, Down goes to `tabs` and Left goes to the
  * update button when there is an offer. On the update button (ticket 11.14), Right goes to the settings button, Down goes to `tabs` and
  * OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`. While the settings are open, `settingsNav` takes every Action.
+ * While the learning screen is on, `learningNav` takes every Action.
  */
 export function applyAction(
   state: FocusState,
@@ -173,6 +182,10 @@ export function applyAction(
   update: UpdateSnapshot = NO_UPDATE,
   values: ShellSettings | null = null,
 ): ActionResult {
+  if (state.learning.screen !== null) {
+    const step = applyLearningAction(state.learning, action);
+    return { state: { ...state, learning: step.nav }, intent: step.intent };
+  }
   if (state.settings.open) {
     const step = applySettingsAction(state.settings, action, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };
@@ -246,6 +259,7 @@ export type ClickTarget =
   | { kind: 'tile'; appId: string }
   | { kind: 'menuItem'; item: number }
   | { kind: 'menuBackdrop' }
+  | { kind: 'trialButton'; button: TrialButton }
   | SettingsTarget;
 
 const PRESS: Action = { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 };
@@ -272,6 +286,7 @@ const SETTINGS_TARGETS: Record<SettingsTarget['kind'], true> = {
   address: true,
   knownOption: true,
   tabOption: true,
+  remoteRow: true,
 };
 
 function isSettingsTarget(target: ClickTarget): target is SettingsTarget {
@@ -292,6 +307,12 @@ export function applyClick(
   shellOsk = false,
 ): ActionResult {
   if (shellOsk) return { state };
+  if (target.kind === 'trialButton') {
+    const step = applyLearningClick(state.learning, target.button);
+    return { state: { ...state, learning: step.nav }, intent: step.intent };
+  }
+  // A click of a screen under the learning screen is late.
+  if (state.learning.screen !== null) return { state };
   if (isSettingsTarget(target)) {
     const step = applySettingsClick(state.settings, target, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };

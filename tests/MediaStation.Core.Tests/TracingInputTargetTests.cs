@@ -64,12 +64,14 @@ public class TracingInputTargetTests
 
     private static readonly HidConsumerReport Report = new(@"\\?\hid#vid_1915", 5, 0x000C, 0x0042);
 
-    [Fact]
-    public void In_osk_mode_a_key_and_a_hid_report_leave_no_entry_and_the_decision_is_the_inner_one()
+    [Theory]
+    [InlineData(InputMode.Osk)]
+    [InlineData(InputMode.Learning)]
+    public void In_osk_and_learning_mode_a_key_and_a_hid_report_leave_no_entry_and_the_decision_is_the_inner_one(InputMode mode)
     {
         var log = new RecordingLog();
         var inner = new StubTarget();
-        var target = new TracingInputTarget(inner, log, RoutingIn(InputMode.Osk));
+        var target = new TracingInputTarget(inner, log, RoutingIn(mode));
 
         var key = target.OnKey(Key);
         var hid = target.OnHidConsumer(Report);
