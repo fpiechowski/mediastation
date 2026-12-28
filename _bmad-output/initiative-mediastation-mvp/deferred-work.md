@@ -7145,3 +7145,12 @@ severity: low
 reason: DW-660 usunął pełną ścieżkę z logu hosta Moonlight. Host `native` dalej ją zapisuje, a ścieżka programu użytkownika może mieć nazwę konta Windows (także kafelek programu z `Moonlight.exe`). Naprawa: w logu sama nazwa pliku z argumentami, typ błędu zamiast tekstu wyjątku.
 owner: backlog
 status: open
+
+### DW-NEW-3.12-2: log dawnego wpisu Moonlight zapisuje `host` z apps.json
+origin: handoff Ticket Leada 3.12, decyzja Epic Leada 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Moonlight` (log startu dawnego wpisu)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-ma-najwyzej-jednego-klienta-moonlight-takze-po-plan.md`
+severity: low
+reason: E03-REQ-05 mówi, że log nie zapisuje nazw komputerów ani adresów, a `host` z apps.json to nazwa albo adres komputera. Naprawa: nie zapisywać tego pola w logu.
+owner: backlog
+status: open
