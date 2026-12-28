@@ -7223,3 +7223,13 @@ severity: medium
 reason: Gałąź `master` moonlight-qt (odczyt 2026-12-28) różni się od 6.2.0 w dwóch miejscach. `cli/listapps.cpp` podwaja cudzysłów w tytule i w adresie okładki. Tytuł `A "B"` przyjdzie wtedy jako `A ""B""`, zastąpi znany tytuł, a `stream` nie znajdzie gry do następnego odczytu magazynu. `backend/boxartmanager.cpp` przy końcu procesu porzuca okładki, które czekają na pobranie, więc jeden `list` pobierze ich tylko kilka. MediaStation przyjmuje każdą wersję od 6.2.0, więc problem zacznie się po aktualizacji Moonlight. Naprawa: dla nowszej wersji rozebrać podwojony cudzysłów (parser nie zna dziś wersji klienta) i sprawdzić, skąd brać brakujące okładki.
 owner: backlog
 status: open
+
+### DW-NEW-3.11-4: test L3 „reloads once on a page of a title” pada w bramce na `Invalid InterceptionId`
+origin: pierwsza bramka merge 3.11, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/edge/netflix-errors.edge.test.ts`
+source_spec: `DW-566`
+severity: low
+evidence: `npm-test-edge` 207 z 208, `errors` zawiera `fail https://www.netflix.com/favicon.ico: Invalid InterceptionId.`; `coverage-map` czerwony tylko przez ten test. Ticket 3.11 nie zmienia `web/` ani `tools/`. Maszyna była obciążona równoległymi sesjami. Bramkę puszczono drugi raz.
+reason: fixture CDP zapisuje jako błąd odpowiedź na żądanie, które strona już porzuciła przy przeładowaniu. Naprawa: harness pomija `Invalid InterceptionId` dla porzuconego żądania.
+owner: backlog
+status: open
