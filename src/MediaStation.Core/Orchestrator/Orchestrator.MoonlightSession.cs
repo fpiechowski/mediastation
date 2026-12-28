@@ -73,10 +73,11 @@ public sealed partial class Orchestrator
     private bool HasLiveSession =>
         _session is { State: AppLifecycleState.Foreground or AppLifecycleState.Background } && _windowShown && _end is null && _target is not null;
 
-    // Whether a client of the session can still run, so it has to end before the next one starts.
+    // Whether a client of the session can still run, so it has to end before the next one starts. A client that never showed a window has no RootPid, so a
+    // failed stop counts too.
     private bool SessionClientAlive =>
         _session is { State: AppLifecycleState.Foreground or AppLifecycleState.Background or AppLifecycleState.Stopping }
-        || _session is { State: AppLifecycleState.Failed, RootPid: > 0 };
+        || _session is { State: AppLifecycleState.Failed, RootPid: > 0 } or { State: AppLifecycleState.Failed, StopFailed: true };
 
     private Computer? ComputerOf(string hostId) => _computers.Find(computer => computer.Known.HostId == hostId);
 
@@ -99,7 +100,9 @@ public sealed partial class Orchestrator
             return Refused(launch.RequestId, GameErrorCode.UnknownGame);
         }
 
-        if (_request is not null || session.State == AppLifecycleState.Starting)
+        // In Foreground a second OK came after the return to the window: a question now would close the picture that the user sees. A computer whose hide
+        // waits for the client gets no new game.
+        if (_request is not null || session.State is AppLifecycleState.Starting or AppLifecycleState.Foreground || _hideAfterSession?.HostId == launch.HostId)
         {
             return Refused(launch.RequestId, GameErrorCode.Busy);
         }
@@ -117,8 +120,7 @@ public sealed partial class Orchestrator
 
         if (MoonlightAbsent || session.State == AppLifecycleState.Unavailable || !HasHost(session))
         {
-            // The line of the computer screen (E03-REQ-09).
-            _openFailure = new ShellOpenFailure((_openFailure?.Seq ?? 0) + 1, OpenFailureReason.MoonlightMissing);
+            ShowMoonlightMissing();
             return Refused(launch.RequestId, GameErrorCode.MoonlightMissing);
         }
 
@@ -199,6 +201,7 @@ public sealed partial class Orchestrator
             return;
         }
 
+        // Before the client of before is closed; StartGame asks again after that wait.
         if (MoonlightAbsent)
         {
             FailRequest(step, GameErrorCode.MoonlightMissing);
@@ -256,6 +259,12 @@ public sealed partial class Orchestrator
     private void StartGame(SessionStep step)
     {
         var request = _request!;
+        if (MoonlightAbsent)
+        {
+            FailRequest(step, GameErrorCode.MoonlightMissing);
+            return;
+        }
+
         var computer = ComputerOf(request.HostId);
         if (computer is null || GameOf(computer, request.GameId) is not { } game || string.IsNullOrWhiteSpace(game.Title))
         {
@@ -295,9 +304,18 @@ public sealed partial class Orchestrator
         var request = _request!;
         CancelRequestTimer(step, request);
         _request = null;
+        if (code == GameErrorCode.MoonlightMissing)
+        {
+            ShowMoonlightMissing();
+        }
+
         step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, code, null));
         step.Changed = true;
     }
+
+    // The line of the computer screen (E03-REQ-09).
+    private void ShowMoonlightMissing() =>
+        _openFailure = new ShellOpenFailure((_openFailure?.Seq ?? 0) + 1, OpenFailureReason.MoonlightMissing);
 
     private void CancelRequestTimer(SessionStep step, GameRequest request)
     {
@@ -412,7 +430,13 @@ public sealed partial class Orchestrator
                 EndSession(step, _windowShown, processAlive: false, exited.ExitCode);
                 break;
             case AppLifecycleState.Foreground or AppLifecycleState.Background:
-                // The client ended while the computer is asked; the facts of the trigger stay.
+                // The client ended while the computer is asked; the facts of the trigger stay. Its Qt window can have the foreground and the input.
+                if (session.State == AppLifecycleState.Foreground)
+                {
+                    NextTransitionId();
+                    ShowShellForSession(step);
+                }
+
                 session.Hwnd = null;
                 if (ForgetRule(session) is { } forget)
                 {
@@ -467,8 +491,7 @@ public sealed partial class Orchestrator
                 step.Commands.Add(new MuteProcessTree(NextCmdId(), session.RootPid));
             }
 
-            step.Commands.Add(new ShowShell(NextCmdId()));
-            step.Commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
+            ShowShellForSession(step);
         }
 
         session.Hwnd = null;
@@ -523,8 +546,7 @@ public sealed partial class Orchestrator
         {
             if (session.State == AppLifecycleState.Foreground)
             {
-                step.Commands.Add(new ShowShell(NextCmdId()));
-                step.Commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
+                ShowShellForSession(step);
             }
 
             _failAfterClose = failed;
@@ -537,6 +559,12 @@ public sealed partial class Orchestrator
 
         step.Trace = new GameSessionTrace(final, target.HostId, target.GameId, outcome, end.ExitCode);
         step.Changed = true;
+    }
+
+    private void ShowShellForSession(SessionStep step)
+    {
+        step.Commands.Add(new ShowShell(NextCmdId()));
+        step.Commands.Add(Route(InputMode.Shell, null, PointerPolicy.Blocked));
     }
 
     // StopApp of the session: the host closes the client with no `quit`. The same stop deadline and correlation as a close of an app.
@@ -565,12 +593,26 @@ public sealed partial class Orchestrator
 
     // ----- Hide of a computer -----
 
-    // A hide of a computer whose session client can run: the client is closed first, the write follows (AD-30: only a disconnect).
+    // A hide of a computer whose session client can run: the client is closed first, the write follows (AD-30: only a disconnect). A start on this
+    // computer that still waits is cancelled, so no game starts on a computer without a tile.
     private OrchestratorResult? HideAfterSession(string changeId, string hostId)
     {
-        if (_session is not { } session || _target?.HostId != hostId || (!SessionClientAlive && session.State != AppLifecycleState.Starting))
+        if (_session is not { } session)
         {
             return null;
+        }
+
+        var step = new SessionStep();
+        if (_target?.HostId != hostId || (!SessionClientAlive && session.State != AppLifecycleState.Starting))
+        {
+            if (_request?.HostId != hostId)
+            {
+                return null;
+            }
+
+            FailRequest(step, GameErrorCode.Cancelled);
+            step.Commands.Add(WriteTile(changeId, hostId, hidden: true));
+            return step.ToResult(this);
         }
 
         if (session.State == AppLifecycleState.Starting || AnotherAppIsActive(session))
@@ -578,7 +620,11 @@ public sealed partial class Orchestrator
             return Answer(changeId, SettingErrorCode.AppCloseFailed, SessionName());
         }
 
-        var step = new SessionStep();
+        if (_request?.HostId == hostId)
+        {
+            FailRequest(step, GameErrorCode.Cancelled);
+        }
+
         RememberOwnGame(string.Empty, 0);
         _end = null;
         CloseSession(step);

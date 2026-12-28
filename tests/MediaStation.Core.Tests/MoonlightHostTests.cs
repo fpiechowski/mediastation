@@ -210,6 +210,47 @@ public class MoonlightHostTests
         Assert.Equal(3, Assert.Single(rig.Posted.OfType<ProcessExited>()).ExitCode);
     }
 
+    /// <summary>After the stream window went, the stop closes the Qt window, which may show an error, and kills nothing.</summary>
+    [Fact]
+    public async Task A_session_stop_without_a_stream_window_closes_the_qt_window()
+    {
+        var rig = new Rig(entry: PcSession);
+        var process = rig.Prepare();
+        rig.Windows.Add(new WindowInfo(process.Id + 2, process.Id, SdlClass, Visible: true, HasOwner: false));
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+        rig.Windows.Add(new WindowInfo(process.Id + 1, process.Id, QtClass, Visible: true, HasOwner: false));
+        rig.Windows.Remove(process.Id + 2);
+        await rig.AdvanceUntil(() => rig.Posted.OfType<StreamWindowLost>().Any());
+
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.WaitCompleted(2);
+
+        Assert.Equal([process.Id + 1L], rig.PostedCloses);
+        Assert.Equal(0, process.KillCalls);
+        Assert.Empty(rig.QuitStarts);
+    }
+
+    /// <summary>A start that takes over a live client of the same game keeps the rules of the session: the loss of its window is a fact, and its stop runs no <c>quit</c>.</summary>
+    [Fact]
+    public async Task A_client_that_a_session_start_adopts_is_closed_without_quit()
+    {
+        var rig = new Rig(entry: PcSession);
+        rig.Client(LivePid, commandLine: $"\"{DefaultExe}\" stream alder TEST-GAME-1 --display-mode borderless --mute-on-focus-loss");
+        rig.Port.Start(new StartApp(1, AppId));
+        await rig.WaitCompleted(1);
+        Assert.Empty(rig.Starts);
+
+        rig.Windows.Remove(LivePid + 1);
+        await rig.AdvanceUntil(() => rig.Posted.OfType<StreamWindowLost>().Any());
+        rig.Windows.Add(new WindowInfo(LivePid + 1, LivePid, QtClass, Visible: true, HasOwner: false));
+        rig.Port.Stop(new StopApp(2, AppId));
+        await rig.WaitCompleted(2);
+
+        Assert.Equal([LivePid + 1L], rig.PostedCloses);
+        Assert.Empty(rig.QuitStarts);
+    }
+
     /// <summary>The tile in app mode (AD-11): no <c>host</c> and no <c>app</c>, so no <c>stream</c> arguments and no <c>quit</c> (backlog-30).</summary>
     private static readonly MoonlightApp PcAppMode = new(AppId, AppCategory.Game, "Moonlight", "moonlight.png");
 

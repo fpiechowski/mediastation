@@ -114,5 +114,13 @@ public class MoonlightProgramTests
         Assert.Equal(("moonlight-link-2", MoonlightProgramRules.DownloadUrl), (link.Id, link.Url));
     }
 
+    [Fact]
+    public void The_entry_of_the_game_session_takes_a_free_id()
+    {
+        var session = AppRegistry.SessionEntry([new WebApp("moonlight-session", AppCategory.Game, "Test", "test.png", "test", BrowserKind.Edge, 9222)]);
+
+        Assert.Equal(("moonlight-session-2", true), (session.Id, session.IsSession));
+    }
+
     private static JsonObject Json(string text) => (JsonObject)JsonNode.Parse(text)!;
 }

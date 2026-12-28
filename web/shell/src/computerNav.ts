@@ -176,7 +176,9 @@ function gridStep(index: number, count: number, kind: Action['kind']): number {
   }
 }
 
-function press(nav: ComputerNav, button: ComputerButton): ComputerStep {
+/** A button of a message. The line of a client that did not close goes, so the line of the state shows again. */
+function press(from: ComputerNav, button: ComputerButton): ComputerStep {
+  const nav: ComputerNav = { ...from, closeFailed: null };
   if (button === 'openMoonlight') return { nav: { ...nav, opened: 'moonlight' }, intent: { type: 'openMoonlight' } };
   if (button === 'openDownload') return { nav: { ...nav, opened: 'link', failedAfter: null }, intent: { type: 'openLink' } };
   // "Try again" is the same question: Core reads the games again (AD-29).

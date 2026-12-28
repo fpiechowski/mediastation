@@ -318,6 +318,9 @@ public class OrchestratorGameSessionTests
 
         var reply = Reply(Ask(Launch(2)), RunningGame.None);
 
+        // The mute of the client does not stay for the next client.
+        var commands = reply.Commands.ToList();
+        Assert.InRange(commands.FindIndex(command => command is UnmuteProcessTree { RootPid: 5000 }), 0, commands.FindIndex(command => command is StopApp));
         Assert.Single(reply.Commands.OfType<StopApp>());
         Assert.Empty(reply.Commands.OfType<StartApp>());
         Assert.Equal(new StartingGame(A, 2), _moonlight!.StartingGame);
@@ -392,6 +395,7 @@ public class OrchestratorGameSessionTests
 
         Assert.Contains(trigger.Commands, command => command is ShowShell);
         Assert.Equal(windowLost, trigger.Commands.Any(command => command is MuteProcessTree));
+        Assert.Equal(!windowLost, trigger.Commands.Any(command => command is ForgetProcessTree { RootPid: 5000 }));
         Assert.Null(_moonlight!.LastOutcome);
         var ask = Ask(trigger);
         Assert.False(ask.BeforeStart);
@@ -613,6 +617,60 @@ public class OrchestratorGameSessionTests
         Assert.Contains(_snapshot.Apps, app => app.AppId == A);
     }
 
+    [Fact]
+    public void Hiding_a_computer_cancels_its_waiting_start_and_takes_no_new_one()
+    {
+        Ready();
+        var ask = Ask(Launch(1));
+
+        var hide = Step(new ChangeSetting("hide", new SetTileHidden(A, true)));
+
+        Assert.Equal(GameErrorCode.Cancelled, Assert.Single(hide.GameResults).ErrorCode);
+        Assert.Single(hide.Commands.OfType<ApplyPreferenceChange>());
+        Assert.Empty(Reply(ask, RunningGame.None).Commands.OfType<StartApp>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void A_hide_that_waits_for_the_client_starts_no_game_on_that_computer(bool launchFirst)
+    {
+        Ready();
+        Running(1);
+        Home();
+        var hide = new ChangeSetting("hide", new SetTileHidden(A, true));
+        GameResult answer;
+        if (launchFirst)
+        {
+            Reply(Ask(Launch(2)), RunningGame.None);
+            answer = Assert.Single(Step(hide).GameResults);
+        }
+        else
+        {
+            Step(hide);
+            answer = Assert.Single(Launch(2).GameResults);
+        }
+
+        var ended = Exit();
+
+        Assert.Equal(launchFirst ? GameErrorCode.Cancelled : GameErrorCode.Busy, answer.ErrorCode);
+        Assert.Single(ended.Commands.OfType<ApplyPreferenceChange>());
+        Assert.Empty(ended.Commands.OfType<StartApp>());
+    }
+
+    [Fact]
+    public void A_computer_whose_game_starts_is_not_hidden()
+    {
+        Ready();
+        Reply(Ask(Launch(1)), RunningGame.None);
+
+        var hide = Step(new ChangeSetting("hide", new SetTileHidden(A, true)));
+
+        var answer = Assert.Single(hide.SettingResults);
+        Assert.Equal((SettingErrorCode.AppCloseFailed, "TEST-GAME-1"), (answer.ErrorCode!.Value, answer.Args!["name"]));
+        Assert.DoesNotContain(hide.Commands, command => command is ApplyPreferenceChange or StopApp);
+    }
+
     // ----- A new request beside an end -----
 
     [Fact]
@@ -719,6 +777,173 @@ public class OrchestratorGameSessionTests
 
         Assert.Single(result.Commands.OfType<StopApp>());
         Assert.Single(result.Commands.OfType<ShowShell>());
+        Assert.Equal(InputMode.Shell, result.Commands.OfType<SetInputRouting>().Last().Mode);
+    }
+
+    // The user closes the Qt error window: the client ends before the computer answers, and the remote belongs to MediaStation again.
+    [Fact]
+    public void A_client_that_ends_in_the_foreground_during_the_evaluation_gives_the_input_back()
+    {
+        Ready();
+        Running(1);
+        var lost = Step(new StreamWindowLost(Session));
+        var end = Ask(lost);
+        foreach (var command in lost.Commands.Where(command => command is ShowShell or MuteProcessTree))
+        {
+            Step(new CommandCompleted(command.CmdId));
+        }
+
+        var switched = Step(new ForegroundChanged(0x999, 5000));
+        var settled = Step(new TimerElapsed(Assert.Single(switched.Commands.OfType<ScheduleTimer>()).TimerId));
+        Assert.Equal(InputMode.App, Assert.Single(settled.Commands.OfType<SetInputRouting>()).Mode);
+
+        var exit = Exit();
+
+        Assert.Single(exit.Commands.OfType<ShowShell>());
+        Assert.Equal(InputMode.Shell, Assert.Single(exit.Commands.OfType<SetInputRouting>()).Mode);
+        Reply(end, RunningGame.Of(1));
+        Assert.Equal(SessionOutcome.Lost, _moonlight!.LastOutcome!.Outcome);
+    }
+
+    [Fact]
+    public void A_second_request_after_the_return_to_the_window_keeps_the_picture()
+    {
+        Ready();
+        Running(1);
+        Home();
+        Assert.True(Assert.Single(Launch(1).GameResults).Ok);
+
+        var second = Launch(1);
+
+        Assert.Equal(GameErrorCode.Busy, Assert.Single(second.GameResults).ErrorCode);
+        Assert.DoesNotContain(second.Commands, command => command is AskMoonlightComputers or StopApp);
+        Assert.NotNull(_moonlight!.Session);
+    }
+
+    // The client never showed a window, so its process is unknown to Core, but it can still run.
+    [Fact]
+    public void A_client_without_a_window_that_does_not_end_is_closed_again_before_the_next_start()
+    {
+        Ready();
+        var started = Reply(Ask(Launch(1)), RunningGame.None);
+        var closing = Step(new TimerElapsed(Assert.Single(started.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == Session).TimerId));
+        Assert.Single(closing.Commands.OfType<StopApp>());
+        Step(new TimerElapsed(Assert.Single(closing.Commands.OfType<ScheduleTimer>(), timer => timer.Owner == Session).TimerId));
+
+        var retry = Reply(Ask(Launch(1)), RunningGame.None);
+
+        Assert.Single(retry.Commands.OfType<StopApp>());
+        Assert.Empty(retry.Commands.OfType<StartApp>());
+        Assert.Single(Exit().Commands.OfType<StartApp>());
+    }
+
+    [Fact]
+    public void A_client_that_ends_while_a_start_waits_leaves_no_late_result()
+    {
+        Ready();
+        Running(1);
+        Home();
+        var launch = Launch(2);
+        var end = Ask(Exit());
+
+        var start = Reply(Ask(launch), RunningGame.None);
+        Assert.Single(start.Commands.OfType<StartApp>());
+        Assert.Empty(start.Commands.OfType<StopApp>());
+        Attach();
+        var late = Reply(end, RunningGame.Of(1));
+
+        Assert.Empty(late.Commands.OfType<StopApp>());
+        Assert.Equal(2, _moonlight!.Session!.GameId);
+        Assert.Null(_moonlight.LastOutcome);
+    }
+
+    [Fact]
+    public void A_retry_after_a_client_that_ended_starts_at_once()
+    {
+        Ready();
+        Running(1);
+        Reply(Ask(Exit()), RunningGame.Unknown, answered: false);
+
+        var retry = Reply(Ask(Launch(1)), RunningGame.None);
+
+        Assert.Single(retry.Commands.OfType<StartApp>());
+        Assert.Empty(retry.Commands.OfType<StopApp>());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_computer_or_a_game_that_leaves_the_list_during_a_request_gives_one_answer(bool gameOnly)
+    {
+        Ready();
+        Running(1);
+        Home();
+        // A request for a computer that is not in the list reads the store; the answer comes while the next request waits.
+        Assert.Single(Step(new LaunchGame("r-host", "host-00000000-0000-4000-8000-000000000009", 1)).Commands.OfType<ReadMoonlightStore>());
+        Reply(Ask(Launch(2)), RunningGame.None);
+        var other = new MoonlightComputer(B, "TEST-PC-2", true, [Game(3)]);
+        if (gameOnly)
+        {
+            Stored(new MoonlightComputer(A, "TEST-PC-1", true, [Game(1)]), other);
+        }
+        else
+        {
+            Stored(other);
+        }
+
+        var ended = Exit();
+
+        Assert.Equal(GameErrorCode.UnknownGame, Assert.Single(ended.GameResults).ErrorCode);
+        Assert.Empty(ended.Commands.OfType<StartApp>());
+        Assert.Null(_moonlight!.StartingGame);
+        Assert.Empty(Launch(3, B).GameResults);
+    }
+
+    [Fact]
+    public void A_start_beside_another_application_that_starts_is_busy()
+    {
+        Ready();
+        Step(new LaunchApp("netflix"));
+
+        var launch = Launch(1);
+
+        Assert.Equal(GameErrorCode.Busy, Assert.Single(launch.GameResults).ErrorCode);
+        Assert.DoesNotContain(launch.Commands, command => command is AskMoonlightComputers or StartApp);
+    }
+
+    // The page has not answered the pause yet: the mute and the minimize of the application go before the window of the game.
+    [Fact]
+    public void A_return_to_the_game_ends_the_leave_of_a_web_application_first()
+    {
+        Ready();
+        Running(1);
+        Home();
+        Step(new LaunchApp("netflix"));
+        Step(new AppWindowAttached("netflix", 0x44, 6000, Adopted: false));
+        Home();
+
+        var back = Launch(1);
+
+        var commands = back.Commands.ToList();
+        var minimize = commands.FindIndex(command => command is MinimizeWindow { Hwnd: 0x44 });
+        Assert.InRange(minimize, 0, commands.FindIndex(command => command is ActivateWindow { Hwnd: Window }));
+    }
+
+    [Fact]
+    public void Moonlight_that_goes_away_while_the_client_of_before_ends_gives_moonlightMissing()
+    {
+        Ready(program: true);
+        Running(1);
+        Home();
+        Reply(Ask(Launch(2)), RunningGame.None);
+        Step(new CommandFailed(999, ErrorCode.ClientNotFound));
+        Step(new MoonlightProgramRead(_programRead, MoonlightProgramState.Missing, null, null));
+
+        var ended = Exit();
+
+        Assert.Equal(GameErrorCode.MoonlightMissing, Assert.Single(ended.GameResults).ErrorCode);
+        Assert.Empty(ended.Commands.OfType<StartApp>());
+        Assert.Equal(OpenFailureReason.MoonlightMissing, _moonlight!.OpenFailure!.Reason);
     }
 
     [Theory]

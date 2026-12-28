@@ -349,6 +349,13 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
     expect(applyClick(state, apps, { kind: 'barButton', button: 'backToGame' }).intent).toBeUndefined();
   });
 
+  it('a click on a cover takes the focus from the bar and starts that game', () => {
+    const step = applyClick(enter({}, { lastOutcome: failed }), apps, { kind: 'game', gameId: 2 });
+
+    expect(step.state.computer).toMatchObject({ bar: null, gameId: 2 });
+    expect(step.intent).toMatchObject({ type: 'launchGame', gameId: 2 });
+  });
+
   it('a bar that appears or goes does not move the focus of the grid', () => {
     const state = press(enter(), 'right');
     const shown = next(state, { running });
@@ -443,5 +450,15 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
     const failure = applyGameResult(state, { requestId: 'g1', action: 'launch', ok: false, errorCode: 'appCloseFailed', conflict: null }, 0);
 
     expect(key(failure, 'ok').state.computer).toMatchObject({ closeFailed: null, requested: 'g2' });
+  });
+
+  it('"Check again" forgets the line of a client that did not close', () => {
+    const state = key(enter({ state: 'off' }, { lastOutcome: lost }), 'ok').state;
+    const failure = applyGameResult(state, { requestId: 'g1', action: 'launch', ok: false, errorCode: 'appCloseFailed', conflict: null }, 0);
+    const again = key(press(failure, 'down'), 'ok');
+
+    expect(failure.computer!.closeFailed).not.toBeNull();
+    expect(again.intent).toEqual({ type: 'refreshHosts', hostId: HOST });
+    expect(again.state.computer!.closeFailed).toBeNull();
   });
 });
