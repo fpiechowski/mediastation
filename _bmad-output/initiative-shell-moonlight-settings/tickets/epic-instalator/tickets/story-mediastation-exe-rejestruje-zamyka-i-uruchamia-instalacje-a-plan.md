@@ -19,21 +19,21 @@ context:
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-6.2-1: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` jednej instalacji zamyka też aplikację innej.
+      DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` jednej instalacji zamyka też aplikację innej.
     evidence: |-
       Supervisor i aplikacja każdej instalacji czekają na `Local\MediaStation.Shutdown` (AD-32, E06-REQ-03). Zabicie dotyczy tylko folderu instalacji, event nie.
     location: >-
       src/MediaStation.Core/Install/InstallDefaults.cs (ShutdownEventName)
     severity: medium
   - summary: >-
-      DW-NEW-6.2-2: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie.
+      DW-650: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie.
     evidence: |-
       `ScheduledTaskRegistration.Read` czyta tylko `Enabled` wyzwalacza. E06-REQ-04 i AD-32 nie opisują zadania wyłączonego w całości.
     location: >-
       src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs (Read)
     severity: medium
   - summary: >-
-      DW-NEW-6.2-3: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej.
+      DW-651: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej.
     evidence: |-
       Połączenia pilnują tylko testy tekstu źródeł, a zabicie też daje kod 0. Przesłanka o jobie Harmonogramu (DW-356, DW-401) jest niesprawdzona.
     location: >-
@@ -215,7 +215,7 @@ Poprawki po przeglądzie, 2026-12-28 (auto), ran on ALDER:
 ### 2026-12-28 — Review pass
 - verdicts: 38 findings — high 0, medium 8, low 26, false 3, maybe-false 1
 - findings:
-  - `[medium]` `[defer]` Blind: `--shutdown` sięga innych instalacji przez event; `docs/release.md` mówi inaczej — Potwierdzone: jeden event na sesję. Nazwę daje AD-32 i E06-REQ-03, więc kod zostaje: DW-NEW-6.2-1. Zdanie w `docs/release.md` poprawione.
+  - `[medium]` `[defer]` Blind: `--shutdown` sięga innych instalacji przez event; `docs/release.md` mówi inaczej — Potwierdzone: jeden event na sesję. Nazwę daje AD-32 i E06-REQ-03, więc kod zostaje: DW-649. Zdanie w `docs/release.md` poprawione.
   - `[low]` `[reject]` Blind: `--register` włącza zadanie wyłączone w całości, więc start z Windows wraca — Prawda tylko dla zadania wyłączonego ręcznie w Harmonogramie. E06-REQ-04 i AD-32 każą zachować `Enabled` wyzwalacza, a decyzja planu naprawia całe zadanie, bo wyłączonego zadania nie uruchomi `--launch`. Rzadkie; poprawka to nowa reguła.
   - `[low]` `[reject]` Blind: nieudany krok zadania zostawia `install.json`, wpis i skrót na nowej wersji — Kolejność daje AD-32. Stara wersja uruchomiona zadaniem poprawia wpis i skrót po gotowości; cofanie zapisów to nowy kod.
   - `[low]` `[patch]` Blind: naprawa bez `--data-root` i `--task-name` wraca do domyślnych — Zachowanie jak w dawnym `install.ps1` (AD-17). Dopisane w `docs/release.md`.
@@ -244,7 +244,7 @@ Poprawki po przeglądzie, 2026-12-28 (auto), ran on ALDER:
   - `[low]` `[patch]` Verification gap: nic nie testuje kodu 2 dla złych argumentów trybów — Dodany `Wrong_arguments_end_with_code_2`.
   - `[low]` `[patch]` Verification gap: opis eventu w `docs/release.md` pomija inne instalacje — Poprawiony (jak wiersz 1).
   - `[low]` `[patch]` Intent: DW-597 nie jest zamknięty — Jak wiersz 14.
-  - `[medium]` `[defer]` Intent: event zamyka też MediaStation spoza folderu instalacji — Jak wiersz 1: DW-NEW-6.2-1.
+  - `[medium]` `[defer]` Intent: event zamyka też MediaStation spoza folderu instalacji — Jak wiersz 1: DW-649.
   - `[false]` `[reject]` Intent: nieczytelny proces daje 0, a nie 21 — Wiersz macierzy E06-REQ-03 „Obcy proces” każe właśnie tak.
   - `[medium]` `[patch]` Intent: wybór trybu (`SetupMode`) nie ma testu zachowania — Dodany `SetupModeTests`.
   - `[low]` `[reject]` Intent: testy `install.ps1` nie uruchamiają prawdziwego `MediaStation.exe` — App Control na ALDER blokuje świeże niepodpisane exe (Design Notes). Obejmuje to żywy check.
@@ -367,7 +367,7 @@ Status: built
 - `tools/check-install.ps1`: kroki dla nowej rejestracji, bez biegu bez `-DataRoot`.
 - `tools/coverage-map.json`: `InstallScriptTests` są w `MediaStation.App.Tests`.
 - `docs/release.md`: tryby, kody, event i naprawa instalacji.
-- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-597 zamknięty, nowy DW-NEW-6.2-1.
+- `_bmad-output/initiative-mediastation-mvp/deferred-work.md`: DW-597 zamknięty, nowy DW-649.
 - `tests/MediaStation.App.Tests/`: testy trybów, wpisu, słuchacza i skryptu oraz zaślepki i foldery testu; test zabicia supervisora biegnie sam.
 - `tests/MediaStation.Core.Tests/`: testy parsera, reguł instalacji, supervisora i testy źródeł.
 
@@ -380,7 +380,7 @@ Poprawki (wpisy bez powtórzeń): medium 3, low 9.
 - medium: test, że zabicie nie bierze drzewa procesów; test wykrycia supervisora na prawdziwym procesie; szew i testy `SetupMode` (katalog instalacji, błędny `install.json`).
 - low: opisy w `docs/release.md` (naprawa z własnym katalogiem danych, kody 21 i 22, wpis bez `UninstallString`, event); komunikat błędu `install.ps1` z katalogiem logów; komentarz o sesji w `InstallProcesses`; test kodu 2; test kroku `entry`; DW-597 zamknięty.
 
-Odłożone: DW-NEW-6.2-1 (medium): event zamknięcia jest jeden na sesję Windows.
+Odłożone: DW-649 (medium): event zamknięcia jest jeden na sesję Windows.
 
 Odrzucone, z powodem (pełny zapis w `## Review Triage Log`):
 
@@ -422,7 +422,7 @@ Zalecany: tak (`followup_review_recommended: true`). Poprawione: medium 3, low 9
 
 - Kroki live i akceptacja epika na UM760 są jeszcze przed nami.
 - Domyślny katalog danych z Windows w `SetupMode` sprawdza tylko żywy check.
-- `--shutdown` jednej instalacji zamyka też aplikację innej w tej sesji (DW-NEW-6.2-1).
+- `--shutdown` jednej instalacji zamyka też aplikację innej w tej sesji (DW-649).
 - Regułę inwentarza mapy pokrycia i pozostałe kroki bramki udowodni dopiero bramka merge.
 - `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
 
@@ -444,9 +444,9 @@ Sesja przeglądu (`bmad-review`), 2026-12-28 (auto), ran on ALDER (B760 Pro RS/D
 | V3: nic nie sprawdza, gdzie `--shutdown` pisze log | patch (low) | Test `Shutdown_writes_its_log_in_the_data_root`. |
 | V4: nic nie sprawdza prawdziwych folderów konta, w tym domyślnego katalogu danych | patch (medium) | Test `The_account_is_the_one_of_the_user`, tylko odczyt. |
 | A21: druga stała z nazwą procesu | patch (low) | Kod używa `VersionFolder.ProcessName`. |
-| A4, E11: zadanie wyłączone w całości wraca jako włączone | defer (medium) | DW-NEW-6.2-2. Kod jest zgodny z dosłownym E06-REQ-04; zmiana to decyzja w AD-32. `docs/release.md` mówi to teraz wprost. |
-| A17, V6: nic nie sprawdza `--shutdown` na prawdziwej aplikacji ani życia Edge i Moonlight | defer (medium, niesprawdzone) | DW-NEW-6.2-3. |
-| E6: event skasowany, zanim supervisor innej instalacji go przeczyta | defer (medium) | Dopisane do DW-NEW-6.2-1. Supervisor tej samej instalacji jest na liście, więc event czeka na jego koniec. |
+| A4, E11: zadanie wyłączone w całości wraca jako włączone | defer (medium) | DW-650. Kod jest zgodny z dosłownym E06-REQ-04; zmiana to decyzja w AD-32. `docs/release.md` mówi to teraz wprost. |
+| A17, V6: nic nie sprawdza `--shutdown` na prawdziwej aplikacji ani życia Edge i Moonlight | defer (medium, niesprawdzone) | DW-651. |
+| E6: event skasowany, zanim supervisor innej instalacji go przeczyta | defer (medium) | Dopisane do DW-649. Supervisor tej samej instalacji jest na liście, więc event czeka na jego koniec. |
 | A6, E7: nieudany krok zadania zostawia nowe `install.json`, wpis i skrót | reject | Kolejność daje AD-32, a dawny `install.ps1` też pisał `install.json` przed zadaniem. |
 | A7: błąd wpisu albo skrótu zatrzymuje rejestrację | reject | Tego żąda E06-REQ-01 („Zadanie na końcu”): kod 22 i zadanie bez zmian. |
 | A8: `--register` z innego folderu bez `--task-name` przejmuje zadanie `MediaStation` | reject | Tak samo działał `install.ps1`; nazwa domyślna wynika z AD-32, a kontrole podają własną. |

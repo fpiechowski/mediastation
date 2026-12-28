@@ -6853,7 +6853,7 @@ reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skró
 owner: 3.11
 status: open
 
-### DW-NEW-6.2-1: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
+### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
 origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Install/InstallDefaults.cs` (`ShutdownEventName`), `src/MediaStation.App/Setup/ShutdownMode.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
@@ -6862,7 +6862,7 @@ reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gd
 owner: backlog
 status: open
 
-### DW-NEW-6.2-2: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
+### DW-650: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
 origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs` (`Read`), `src/MediaStation.App/Setup/RegisterMode.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
@@ -6871,7 +6871,7 @@ reason: `--register` czyta tylko `Enabled` wyzwalacza „at logon”. Gdy całe 
 owner: backlog
 status: open
 
-### DW-NEW-6.2-3: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
+### DW-651: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
 origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/CompositionRoot.cs` (`ShutdownListener`), `src/MediaStation.App/Supervise/SuperviseMode.cs`, `tools/check-install.ps1`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
