@@ -3,7 +3,7 @@ title: 'Użytkownik uczy jeden przycisk pilota i potwierdza go w próbie'
 type: feature
 ticket: '1'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: 'dc0e7b91ca98666ac81911b8f063f7d715121057'
 route: full
 route_source: pinned
