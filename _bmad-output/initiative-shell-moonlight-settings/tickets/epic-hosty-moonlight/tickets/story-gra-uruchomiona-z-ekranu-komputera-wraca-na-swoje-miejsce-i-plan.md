@@ -3,7 +3,7 @@ title: 'Gra uruchomiona z ekranu komputera wraca na swoje miejsce i mówi, jak s
 type: feature
 ticket: '6'
 created: '2026-12-28'
-status: built
+status: done
 baseline_revision: '640d03dc4be25067dc2eeaa2266498fdedf226e4'
 route: full
 route_source: pinned

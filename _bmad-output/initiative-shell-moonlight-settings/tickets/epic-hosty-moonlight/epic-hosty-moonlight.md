@@ -145,3 +145,7 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - Notatka dla 3.10 (z 3.8, note 10): Core nie czyta magazynu, gdy Moonlight brakuje. Czytnik nie może zwrócić pustego `Ok` w miejsce „nie zainstalowano”, bo skasuje pamięć komputerów.
 - Notatka dla 3.11 (z 3.8, note 11): Core nie prosi o gry, gdy Moonlight brakuje albo jest starszy niż 6.2.0. Czytnik `list --csv` bierze skuteczną ścieżkę z 3.8.
 - Notatka dla 3.12 (z 3.8, note 12): skuteczna ścieżka Moonlight stoi w stanie Core. Test Orchestratora „kafelek programu z tym plikiem i gra” należy do 3.12.
+- 2026-12-28 (auto), z 3.6: dla 3.7 — po wyniku `conflict` nie ma dialogu. Dla 3.12 — cała aplikacja Moonlight i sesja gry mogą teraz żyć jednocześnie.
+- 2026-12-28 (auto), z 3.6, otwarte dla UX (EXPERIENCE.md): dwie linie kafelka „W tle” nie mają wzorca; `appCloseFailed` przy starcie używa tekstu `settings.closeFailed`; `dialog.hide.computer` jest nowy.
+- 2026-12-28 (auto), z 3.6, otwarte dla architektury (AD-26, AD-29, AD-30): nowe nazwy kontraktu (kody `gameResult`, pola `moonlight` i snapshotu, `gameId` w `focusRequest`, `StreamWindowLost`, limit 1,8 s); brakuje reguł: użytkownik, który poszedł dalej, nie dostaje `focusRequest`; Core wysyła `StopApp` po wyniku przy żywym kliencie.
+- 2026-12-28 (auto), z 3.6, odbiór na UM760 (best-effort): start, Home i powrót, rozłączenie, koniec gry, kody wyjścia klienta, 3 s.
