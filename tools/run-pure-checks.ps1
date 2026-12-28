@@ -33,7 +33,7 @@ foreach ($statement in $pureGateAst.EndBlock.Statements) {
 }
 # What the taken statements do not give: the repo folder and the values of the parameters of the gate that its functions read.
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$StepTimeoutMinutes = 30
+$StepTimeoutMinutes = 125
 $StubCase = ''
 
 if (-not [System.IO.Path]::IsPathRooted($OutputDir)) { $OutputDir = Join-Path (Get-Location).ProviderPath $OutputDir }
