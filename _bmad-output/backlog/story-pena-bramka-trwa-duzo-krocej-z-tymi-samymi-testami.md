@@ -36,6 +36,8 @@ Kierunek (metodę wybiera plan):
 - **`npm-test-edge`**: skąd wzięło się 280 s (start Edge na przypadek, stałe czekania, pliki po kolei).
 - **Powtórzona praca i stałe czekania** w najdłuższych self-testach. Najdłuższy pojedynczy bieg wyznacza dół czasu (dziś 192 s), więc sama równoległość może nie wystarczyć.
 
+Błąd limitu kroku (CI, bieg 52231283453 na `be7bc8c1`, 2026-12-28): `selftests` doszedł do limitu 30 min, a `Read-LogText` (`tools/run-gates.ps1`, `ReadAllText`) rzucił „being used by another process” na `selftests.out.tmp`. Skrypt skończył się wyjątkiem: bez linii `FAIL`, bez czystych checków i bez raportu. `Stop-OwnTree` czyta listę procesów raz, więc nie widzi procesu, którego rodzic już nie żyje, ani dziecka uruchomionego po odczycie. Ten sam wzór jest w `tools/run-all-check-selftests.ps1`; plan go sprawdza.
+
 ## Requirements
 
 - **REQ-01 — Czas:** WHEN pełna bramka biegnie na ALDER bez innej bramki, `run-gates.ps1` shall skończyć najwyżej po 20 min od startu do linii `GATE`.
@@ -47,12 +49,13 @@ Kierunek (metodę wybiera plan):
 - **REQ-07 — Osobne wyjścia:** Wyjścia biegów równoległych shall nie mieszać się w logu kroku ani w plikach wyników.
 - **REQ-08 — Kontrakt bramki:** Mutex bramki, kody wyjścia, `merge_checks`, parametry wywołania bramki i kolejność oraz format linii raportu shall zostać bez zmian; wszystkie kroki biegną mimo czerwonego, `coverage-map` jest ostatni, zależności danych między krokami zostają, a pulpit nie jest zajmowany.
 - **REQ-09 — Plan z liczbami:** Plan shall podać oczekiwany czas każdego kroku, a po budowie czas zmierzony.
+- **REQ-10 — Limit kroku kończy się raportem:** IF krok bramki przekroczy swój limit czasu, THEN skrypt shall zatrzymać całe drzewo procesów kroku, dać linię `FAIL <krok>` z powodem `timed out after ...`, uruchomić następne kroki i skończyć linią `GATE FAIL`, także wtedy, gdy proces potomny przeżyje i dalej trzyma plik wyjścia kroku.
 
 ## Invariants & Boundaries
 
 - Must not change: `src/`, werdykty i kody wyjścia bramki, limity zegara ściany w testach bez dowodu z pomiaru.
 - Poza ticketem: DW-639 (`probe-moonlight.ps1`), chyba że równoległość go wymaga; wtedy tylko atrapa w jego self-teście.
-- Poza ticketem: zmiana tekstu AD-20 (Winston), `deferred-work.md`, limit joba CI.
+- Poza ticketem: zmiana tekstu AD-20 (Winston), `deferred-work.md`, wartości `LimitMinutes` i limit joba CI (ticket 5.2; to on naprawia czerwone CI).
 
 ## Verification
 
@@ -66,6 +69,7 @@ Na bieżącej maszynie (zapisz jej nazwę w planie). Build **nie** uruchamia pe�
 | REQ-05, brak losowej czerwieni | ten sam commit | każdy zmieniony krok przechodzi co najmniej 3 razy z rzędu | logi biegów kroków |
 | REQ-06, REQ-07 | czerwony krok zastępczy w biegu równoległym | `FAIL` z nazwą checku i edycji, `GATE FAIL`, wyjścia nie są zmieszane | przypadek self-testu |
 | REQ-08 | self-test bramki | zielony w 5.1 i 7 | `tools/run-gates.ps1 -SelfTest` |
+| REQ-10 | krok przekracza limit, a osierocony proces potomny trzyma jego plik wyjścia | `FAIL <krok>` z `timed out after ...`, następne kroki biegną, `GATE FAIL`; przypadek czerwony na starym kodzie, zielony na nowym | przypadek w `tools/run-gates.ps1 -SelfTest` w 5.1 i 7 |
 | REQ-01 | bramka scalenia (Backlog Lead), bez innej bramki | `GATE PASS` najwyżej po 20 min; porównanie z logiem backlog-66 (ok. 42 min) | log bramki scalenia |
 | REQ-02, REQ-03 | inwentarz całej bramki scalenia i backlog-66 | zbiór nazw „przed” zawiera się w „po” w każdym runnerze i edycji; `coverage-map` zielony | porównanie plików `<LogDir>\inventory` |
 
@@ -78,7 +82,7 @@ Verify: Build dowodzi zmienionych kroków; czas ściany całej bramki, `GATE PAS
 - code — tools/run-all-check-selftests.ps1 (nagłówek: biegi po kolei, bo część self-testów używa plików o stałych nazwach)
 - code — web/vitest.edge.config.ts (`fileParallelism: false`)
 - architecture — _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-20
-- deferred — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-526 (limit kroku `selftests`), DW-552 (krótkie limity w `live-run`), DW-512 (przypadek widzi wszystkie powłoki maszyny), DW-639 (drzewo procesów w `probe-moonlight.ps1`)
+- deferred — _bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-526 (limit kroku `selftests`), DW-552 (krótkie limity w `live-run`), DW-512 (przypadek widzi wszystkie powłoki maszyny), DW-639 (ten sam wzór: drzewo procesów zatrzymane z jednego odczytu; wpis wymienia `probe-moonlight.ps1` i `run-gates.ps1`)
 - wcześniejsza praca — backlog-45 (self-test `live-run`), backlog-61 (`drift-probe-assess.test.mjs`), ticket 3.30 (self-test bramki w częściach)
 
 ## Notes
@@ -87,4 +91,5 @@ Verify: Build dowodzi zmienionych kroków; czas ściany całej bramki, `GATE PAS
 - Decision (użytkownik, 2026-12-28, `83e6fce9`): pełna bramka biegnie tylko przy scaleniu ticketu i w CI, także nie dla pomiaru czasu. Backlog Lead wycofał swój wyjątek z 3 pełnymi bramkami (2026-12-28 (auto)).
 - Decision (2026-12-28 (auto), Sofia): próg 20 min. Same równoległe `selftests`, czyste checki (dziś 1877 s, najdłuższy bieg 192 s) i pliki L3 dają szacunek ok. 15 min, więc próg zostawia zapas na obciążenie. `risk: medium`, bo błąd daje losową czerwień albo cichą utratę testu.
 - Decision (2026-12-28 (auto), Sofia): sposób wymuszenia małego limitu równoległości (REQ-04) wybiera build; wywołanie bramki w `merge_checks` i CI się nie zmienia.
+- Decision (2026-12-28 (auto), Backlog Lead): błąd limitu kroku (REQ-10) wchodzi do backlog-67, bo ten ticket i tak zmienia uruchamianie kroków, a osobny ticket kosztowałby następną pełną bramkę.
 - Po scaleniu (praca Winstona): AD-20 opisuje kroki jeden po drugim i `run-all-check-selftests` „po kolei”; po tickecie trzeba to zaktualizować.

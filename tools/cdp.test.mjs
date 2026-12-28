@@ -15,6 +15,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as cdpModule from './cdp.mjs';
 import { ACCOUNT_READ_COMMANDS, CDP_MODES, Cdp, SERVICE_EDGE_FLAGS, accountReadAllows, openServiceProfile, selectPageTarget, serviceEdgeArguments } from './cdp.mjs';
+import { screenMarkers } from './drift-probe-screens.mjs';
 import { EXCLUDED_DIRS, EXCLUDED_FILES, copyServiceProfile, robocopyArguments } from './service-profile.mjs';
 
 const GATE = { patterns: [{ urlPattern: '*' }] };
@@ -1688,4 +1689,385 @@ test('copyServiceProfile: the settings are copied, the caches and the lock files
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+// ── The one click on the profile gate (AD-19, backlog-65) ───────────────────
+// The client is a fresh instance of the module for each case with a click: the right to the click is a state of the module. The server is
+// a stub socket whose answers a scenario gives: the tree of `DOM.getDocument`, the quads of each tile and the node at the point. The names
+// and the ids are written by hand; nothing comes from an account.
+
+let instance = 0;
+const freshCdp = () => import(`./cdp.mjs?click=${++instance}`);
+const tick = () => new Promise((done) => setImmediate(done));
+
+const PRIVATE_NAME = 'Jan Testowy';
+const PRIVATE_ID = 'ZZQ9X8W7';
+const GATE_URL = 'https://www.netflix.com/browse';
+const TILE_IDS = [10, 11, 12, 13];
+const ADD = 14;
+const MANAGE = 15;
+const CHILD = 16;
+const PSEUDO = 17;
+const BODY = 3;
+
+const element = (id, name, attributes = {}, children = [], extra = {}) => ({ nodeId: id, backendNodeId: id, nodeType: 1, nodeName: name.toUpperCase(), attributes: Object.entries(attributes).flat(), children, ...extra });
+const text = (id, value) => ({ nodeId: id, backendNodeId: id, nodeType: 3, nodeName: '#text', nodeValue: value, attributes: [], children: [] });
+const tile = (id, index, more = {}) => element(id, 'button', { 'data-uia': `profile-selector+tile-${PRIVATE_ID}${index}`, 'aria-label': PRIVATE_NAME, ...more }, index === 0 ? [element(CHILD, 'span', {}, [text(18, PRIVATE_NAME)])] : [], index === 0 ? { pseudoElements: [element(PSEUDO, '::after')] } : {});
+const gateTiles = () => TILE_IDS.map((id, index) => tile(id, index));
+const addButton = () => element(ADD, 'button', { 'data-uia': 'profile-selector+add' });
+const manageButton = () => element(MANAGE, 'button', { 'data-uia': 'profile-gate-screen+manage' });
+const gateScreen = (tiles = gateTiles(), extra = []) => [element(4, 'div', { 'data-uia': 'profile-gate-screen' }, [element(5, 'div', { 'data-uia': 'profile-selector' }, [...tiles, addButton()]), manageButton()]), ...extra];
+const documentOf = (body = gateScreen(), url = GATE_URL) => ({ nodeId: 1, backendNodeId: 1, nodeType: 9, nodeName: '#document', documentURL: url, children: [element(2, 'html', {}, [element(BODY, 'body', {}, body)])] });
+// The box of a tile: 40 x 40, the tile `index` at x = 100.4 + 50 * index, so the centre of the first one is (120.4, 120.4).
+const boxAt = (x, y, width = 40, height = 40) => [x, y, x + width, y, x + width, y + height, x, y + height];
+const defaultQuads = (backendNodeId) => [boxAt(100.4 + 50 * TILE_IDS.indexOf(backendNodeId), 100.4)];
+
+// A client past its gate on a stub. `scenario`: `document(read)`, `quads(backendNodeId, read)`, `hit` (the node at the point), `fail(frame,
+// read)` (an error answer), `silent(frame)` (no answer). `read` counts the `DOM.getDocument` calls, from 1.
+async function gateClient(scenario = {}, { mode = 'account-read', options = READ, module = null } = {}) {
+  const fresh = module ?? (await freshCdp());
+  const ws = fakeSocket();
+  const times = [];
+  let read = 0;
+  const answer = (frame) => {
+    if (frame.method === 'DOM.getDocument') read++;
+    if (scenario.silent?.(frame)) return;
+    if (scenario.fail?.(frame, read)) {
+      ws.emit({ id: frame.id, error: { message: `${PRIVATE_NAME} ${PRIVATE_ID} no node` } });
+      return;
+    }
+    let result = {};
+    if (frame.method === 'DOM.getDocument') result = { root: (scenario.document ?? (() => documentOf()))(read) };
+    if (frame.method === 'DOM.getContentQuads') result = { quads: (scenario.quads ?? defaultQuads)(frame.params.backendNodeId, read) };
+    if (frame.method === 'DOM.getNodeForLocation') result = { backendNodeId: scenario.hit ?? TILE_IDS[0] };
+    scenario.after?.(frame, read, ws);
+    ws.emit({ id: frame.id, result });
+  };
+  ws.send = (data) => {
+    const frame = JSON.parse(data);
+    ws.sent.push(frame);
+    times.push(Date.now());
+    setImmediate(() => answer(frame));
+  };
+  const cdp = new fresh.Cdp(ws, mode, mode === 'account-read' ? options : {});
+  if (mode === 'account-read') await cdp.send('Page.enable');
+  if (mode === 'fixture') await cdp.send('Fetch.enable', GATE);
+  ws.sent.length = 0;
+  times.length = 0;
+  assert.equal(typeof cdp.clickFirstProfile, 'function', 'the client has the method clickFirstProfile');
+  return { ws, cdp, times, fresh };
+}
+
+const inputs = (ws) => ws.sent.filter((frame) => frame.method.startsWith('Input.'));
+const framesOf = (ws) => ws.sent.map(({ id, ...rest }) => rest);
+const refusal = (word, clicks, point) => (error) => {
+  assert.equal(error.word, word, error.message);
+  assert.equal(error.clicks, clicks, error.message);
+  if (point !== undefined) assert.match(error.message, point);
+  assert.equal(error.cause, undefined);
+  for (const secret of [PRIVATE_NAME, PRIVATE_ID]) assert.ok(!`${error.message} ${JSON.stringify(error)}`.includes(secret), error.message);
+  return true;
+};
+const PRESS = { method: 'Input.dispatchMouseEvent', params: { type: 'mousePressed', x: 120, y: 120, button: 'left', buttons: 1, clickCount: 1 } };
+const RELEASE = { method: 'Input.dispatchMouseEvent', params: { type: 'mouseReleased', x: 120, y: 120, button: 'left', buttons: 0, clickCount: 1 } };
+const READ_FRAMES = [{ method: 'DOM.getDocument', params: { depth: -1 } }, ...TILE_IDS.map((backendNodeId) => ({ method: 'DOM.getContentQuads', params: { backendNodeId } }))];
+const CLICK_FRAMES = [...READ_FRAMES, ...READ_FRAMES, { method: 'DOM.getNodeForLocation', params: { x: 120, y: 120 } }, PRESS, RELEASE];
+
+test('PROFILE_GATE (AD-19): the frozen rule of the click; its markers and error classes are the ones of screenMarkers', () => {
+  const gate = cdpModule.PROFILE_GATE;
+  assert.ok(gate, 'cdp.mjs exports PROFILE_GATE');
+  assert.deepEqual(JSON.parse(JSON.stringify(gate)), {
+    origin: 'https://www.netflix.com',
+    paths: ['/browse', '/ProfilesGate'],
+    gateUia: ['profile-gate-screen', 'profile-selector'],
+    tilePrefix: 'profile-selector+tile-',
+    memberUia: 'nav-home',
+    loginFieldUia: 'field-userLoginId',
+    errorClasses: ['error-page', 'nfp-fatal-error-view', 'watch-video--error-view'],
+    readGapMs: 500,
+    movePx: 1,
+    commandTimeoutMs: 15_000,
+  });
+  for (const value of [gate, gate.paths, gate.gateUia, gate.errorClasses]) assert.ok(Object.isFrozen(value));
+  for (const uia of gate.gateUia) assert.equal(screenMarkers(`<div data-uia="${uia}"></div>`).gate, true, uia);
+  assert.equal(screenMarkers(`<a data-uia="${gate.memberUia}" href="/browse"></a>`).member, true);
+  assert.equal(screenMarkers(`<input data-uia="${gate.loginFieldUia}">`).login, true);
+  for (const name of gate.errorClasses) assert.equal(screenMarkers(`<div class="x ${name}"></div>`).error, true, name);
+  const profiles = readFileSync(new URL('../web/page/drivers/netflix/fixtures/profiles.html', import.meta.url), 'utf8');
+  assert.ok(profiles.includes(`data-uia="${gate.tilePrefix}`), 'the fixture of the gate has tiles with the prefix');
+});
+
+test('clickFirstProfile (REQ-14): the whole frames of one click are the table of AD-19, with no sessionId; the two reads are 500 ms apart; the release does not wait for the press', async () => {
+  let held = [];
+  const { ws, cdp, times } = await gateClient({ silent: (frame) => (frame.method === 'Input.dispatchMouseEvent' ? (held.push(frame), true) : false) });
+  let settled = false;
+  const click = cdp.clickFirstProfile().then(() => (settled = true));
+  await until(() => held.length === 2, 'both mouse frames before any answer', 5000);
+  assert.deepEqual(framesOf(ws), CLICK_FRAMES);
+  assert.equal(settled, false, 'the method waits for both answers');
+  ws.emit({ id: held[1].id, result: {} });
+  await tick();
+  assert.equal(settled, false);
+  ws.emit({ id: held[0].id, result: {} });
+  await click;
+  // The gap runs from the end of the first read (its last quads) to the second read.
+  const second = ws.sent.findIndex((frame, index) => index > 0 && frame.method === 'DOM.getDocument');
+  assert.ok(times[second] - times[second - 1] >= 495, `${times[second] - times[second - 1]} ms`);
+});
+
+test('clickFirstProfile: it clicks in fixture too, after its Fetch.enable, and on /ProfilesGate with a query', async () => {
+  const fixture = await gateClient({}, { mode: 'fixture' });
+  await fixture.cdp.clickFirstProfile();
+  assert.deepEqual(inputs(fixture.ws).map((frame) => frame.params.type), ['mousePressed', 'mouseReleased']);
+  const gatePath = await gateClient({ document: () => documentOf(undefined, 'https://www.netflix.com/ProfilesGate?x=1#y') });
+  await gatePath.cdp.clickFirstProfile();
+  assert.equal(inputs(gatePath.ws).length, 2);
+});
+
+test('clickFirstProfile (REQ-04, REQ-05): every broken point of AD-19 is no-target with no input', async () => {
+  const body = (nodes) => () => documentOf(nodes);
+  const gateWith = (extra) => body(gateScreen(gateTiles(), extra));
+  const tilesWith = (first) => body(gateScreen([tile(TILE_IDS[0], 0, first), ...gateTiles().slice(1)]));
+  const quadsOf = (node, quads) => (backendNodeId) => (backendNodeId === node ? quads : defaultQuads(backendNodeId));
+  const cases = [
+    // Point 1: the address.
+    ['another path', { document: () => documentOf(undefined, 'https://www.netflix.com/title/1') }, /point 1/],
+    ['a language path', { document: () => documentOf(undefined, 'https://www.netflix.com/pl/browse') }, /point 1/],
+    ['another origin', { document: () => documentOf(undefined, 'https://netflix.com/browse') }, /point 1/],
+    ['about:blank', { document: () => documentOf(undefined, 'about:blank') }, /point 1/],
+    ['no documentURL', { document: () => ({ ...documentOf(), documentURL: undefined }) }, /point 1/],
+    // Point 2: the page.
+    ['no gate marker', { document: body(gateTiles()) }, /point 2/],
+    ['a member link', { document: gateWith([element(20, 'a', { 'data-uia': 'nav-home' })]) }, /point 2/],
+    ['the login field', { document: gateWith([element(20, 'input', { 'data-uia': 'field-userLoginId' })]) }, /point 2/],
+    ...['error-page', 'nfp-fatal-error-view', 'watch-video--error-view'].map((name) => [name, { document: gateWith([element(20, 'div', { class: `a ${name}` })]) }, /point 2/]),
+    // Point 3: the first tile.
+    ['no tile', { document: body(gateScreen([])) }, /point 3/],
+    ['only add and manage', { document: body(gateScreen([element(20, 'div', { 'data-uia': 'profile-selector+tile-x' })])) }, /point 3/],
+    ['disabled', { document: tilesWith({ disabled: '' }) }, /point 3/],
+    ['aria-disabled', { document: tilesWith({ 'aria-disabled': 'true' }) }, /point 3/],
+    ['a tile left of the first one', { quads: quadsOf(TILE_IDS[2], [boxAt(20, 100.4)]) }, /point 3/],
+    // Point 4: the box of every tile.
+    ['no quad', { quads: quadsOf(TILE_IDS[0], []) }, /point 4/],
+    ['two quads', { quads: quadsOf(TILE_IDS[0], [boxAt(100, 100), boxAt(100, 160)]) }, /point 4/],
+    ['no width', { quads: quadsOf(TILE_IDS[0], [boxAt(100, 100, 0, 40)]) }, /point 4/],
+    ['no height', { quads: quadsOf(TILE_IDS[0], [boxAt(100, 100, 40, 0)]) }, /point 4/],
+    ['no box of another tile', { quads: quadsOf(TILE_IDS[3], []) }, /point 4/],
+    // A read that fails.
+    ['DOM.getDocument fails', { fail: (frame) => frame.method === 'DOM.getDocument' }, /could not be read/],
+    ['DOM.getContentQuads fails', { fail: (frame) => frame.method === 'DOM.getContentQuads' }, /could not be read/],
+    ['the second read fails', { fail: (frame, read) => frame.method === 'DOM.getDocument' && read === 2 }, /could not be read/],
+    ['DOM.getNodeForLocation fails', { fail: (frame) => frame.method === 'DOM.getNodeForLocation' }, /could not be read/],
+    ['no gate at the second read', { document: (read) => documentOf(read === 1 ? undefined : []) }, /point 2/],
+  ];
+  await Promise.all(
+    cases.map(async ([name, scenario, point]) => {
+      const { ws, cdp } = await gateClient(scenario);
+      await assert.rejects(cdp.clickFirstProfile(), refusal('no-target', 0, point), name);
+      assert.deepEqual(inputs(ws), [], name);
+    }),
+  );
+});
+
+test('clickFirstProfile (REQ-05, point 4): a tile that moved by 1 px is clicked; by 2 px, or another first tile at the second read, is moved with no input', async () => {
+  // `axis` 0 moves the x of every corner, 1 the y.
+  const shifted = (by, axis = 0) => (backendNodeId, read) => (read === 1 ? defaultQuads(backendNodeId) : [defaultQuads(backendNodeId)[0].map((value, index) => (index % 2 === axis ? value + by : value))]);
+  for (const [by, axis] of [[-2, 0], [2, 1], [-2, 1]]) {
+    const { ws, cdp } = await gateClient({ quads: shifted(by, axis) });
+    await assert.rejects(cdp.clickFirstProfile(), refusal('moved', 0, /point 4/), `${by} on the axis ${axis}`);
+    assert.deepEqual(inputs(ws), [], `${by} on the axis ${axis}`);
+  }
+  const near = await gateClient({ quads: shifted(1) });
+  await near.cdp.clickFirstProfile();
+  assert.equal(inputs(near.ws).length, 2);
+  // The point is the centre of the second read.
+  assert.equal(inputs(near.ws)[0].params.x, 121);
+  const far = await gateClient({ quads: shifted(2) });
+  await assert.rejects(far.cdp.clickFirstProfile(), refusal('moved', 0, /point 4/));
+  assert.deepEqual(inputs(far.ws), []);
+  // Another first tile at the same place and under the point: only its identity tells the two reads apart.
+  const another = await gateClient({ document: (read) => documentOf(read === 1 ? undefined : gateScreen([tile(30, 0), ...gateTiles()])), quads: (backendNodeId) => defaultQuads(backendNodeId === 30 ? TILE_IDS[0] : backendNodeId), hit: 30 });
+  await assert.rejects(another.cdp.clickFirstProfile(), refusal('moved', 0, /point 4/));
+  assert.deepEqual(inputs(another.ws), []);
+});
+
+test('clickFirstProfile (REQ-04, point 5): add, manage, another tile or the body at the point is moved with no input; a node in the tile is clicked', async () => {
+  await Promise.all(
+    [ADD, MANAGE, TILE_IDS[1], BODY, undefined].map(async (hit) => {
+      const { ws, cdp } = await gateClient({ hit: hit ?? 999 });
+      await assert.rejects(cdp.clickFirstProfile(), refusal('moved', 0, /point 5/), String(hit));
+      assert.deepEqual(inputs(ws), [], String(hit));
+    }),
+  );
+  await Promise.all(
+    [CHILD, 18, PSEUDO].map(async (hit) => {
+      const { ws, cdp } = await gateClient({ hit });
+      await cdp.clickFirstProfile();
+      assert.equal(inputs(ws).length, 2, String(hit));
+    }),
+  );
+});
+
+test('clickFirstProfile (REQ-06): an error answer to a mouse command is click-failed with one click and no second try', async () => {
+  await Promise.all(
+    ['mousePressed', 'mouseReleased'].map(async (type) => {
+      const { ws, cdp } = await gateClient({ fail: (frame) => frame.params?.type === type });
+      await assert.rejects(cdp.clickFirstProfile(), refusal('click-failed', 1, /mouse/));
+      assert.deepEqual(inputs(ws).map((frame) => frame.params.type), ['mousePressed', 'mouseReleased'], type);
+    }),
+  );
+});
+
+test('clickFirstProfile (REQ-04): a read command with no answer in 15 000 ms is no-target with no input', async (context) => {
+  for (const method of ['DOM.getDocument', 'DOM.getContentQuads', 'DOM.getNodeForLocation']) {
+    const { ws, cdp } = await gateClient({ silent: (frame) => frame.method === method });
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    let outcome = null;
+    const click = cdp.clickFirstProfile().then(
+      () => (outcome = 'clicked'),
+      (error) => (outcome = error),
+    );
+    const asked = () => ws.sent.some((frame) => frame.method === method);
+    for (let step = 0; step < 100 && !asked(); step++) {
+      await tick();
+      context.mock.timers.tick(100);
+    }
+    assert.ok(asked(), method);
+    context.mock.timers.tick(14_000);
+    await tick();
+    assert.equal(outcome, null, `${method}: before the limit`);
+    context.mock.timers.tick(1000);
+    await tick();
+    assert.notEqual(outcome, null, `${method}: refused at the limit`);
+    await click;
+    assert.ok(refusal('no-target', 0)(outcome), method);
+    assert.deepEqual(inputs(ws), [], method);
+    context.mock.timers.reset();
+  }
+});
+
+test('clickFirstProfile (REQ-06): a mouse command with no answer in 15 000 ms is click-failed', async (context) => {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    const { ws, cdp } = await gateClient({ silent: (frame) => frame.params?.type === type });
+    context.mock.timers.enable({ apis: ['setTimeout'] });
+    let outcome = null;
+    const click = cdp.clickFirstProfile().then(
+      () => (outcome = 'clicked'),
+      (error) => (outcome = error),
+    );
+    for (let step = 0; step < 100 && inputs(ws).length < 2; step++) {
+      await tick();
+      context.mock.timers.tick(100);
+    }
+    await tick();
+    assert.equal(inputs(ws).length, 2, type);
+    context.mock.timers.tick(14_000);
+    await tick();
+    assert.equal(outcome, null, 'before the limit');
+    context.mock.timers.tick(1000);
+    await tick();
+    assert.notEqual(outcome, null, `${type}: refused at the limit`);
+    await click;
+    assert.ok(refusal('click-failed', 1)(outcome), type);
+    assert.equal(inputs(ws).length, 2);
+    context.mock.timers.reset();
+  }
+});
+
+test('clickFirstProfile (REQ-16): a second call is refused with no frame: the same client, a new client, a new openServiceProfile, after a refusal and after an error', async () => {
+  const scenarios = [['after a click', {}], ['after a refusal', { document: () => documentOf([]) }], ['after an error', { fail: (frame) => frame.method === 'DOM.getDocument' }]];
+  for (const [name, scenario] of scenarios) {
+    const first = await gateClient(scenario);
+    await first.cdp.clickFirstProfile().catch(() => {});
+    const before = first.ws.sent.length;
+    await assert.rejects(first.cdp.clickFirstProfile(), refusal('no-target', 0, /used up/), name);
+    assert.equal(first.ws.sent.length, before, name);
+    const next = await gateClient({}, { module: first.fresh });
+    await assert.rejects(next.cdp.clickFirstProfile(), refusal('no-target', 0, /used up/), name);
+    assert.deepEqual(next.ws.sent, [], name);
+  }
+  const used = await gateClient();
+  await used.cdp.clickFirstProfile();
+  await withServer(async (server) => {
+    await withFolders(async ({ source, tempRoot }) => {
+      const launcher = fakeLauncher((_args, _child, profile) => writePort(profile, server.port));
+      const session = await used.fresh.openServiceProfile({ mode: 'account-read', options: READ, source, tempRoot, edgePath: process.execPath, launcher });
+      await session.cdp.send('Page.enable');
+      await assert.rejects(session.cdp.clickFirstProfile(), refusal('no-target', 0, /used up/));
+      await server.flush(session.cdp);
+      assert.deepEqual(server.methods(), ['Page.enable']);
+      await session.close();
+    });
+  });
+});
+
+test('clickFirstProfile (REQ-14): account-manual, a closed gate, a violation and a closed socket refuse it with no frame', async () => {
+  const manual = await gateClient({}, { mode: 'account-manual' });
+  await assert.rejects(manual.cdp.clickFirstProfile(), refusal('no-target', 0, /account-manual/));
+  assert.deepEqual(manual.ws.sent, []);
+  // The refusal used the right too.
+  const next = await gateClient({}, { module: manual.fresh });
+  await assert.rejects(next.cdp.clickFirstProfile(), refusal('no-target', 0, /used up/));
+  for (const mode of ['account-read', 'fixture']) {
+    const fresh = await freshCdp();
+    const ws = fakeSocket();
+    const cdp = new fresh.Cdp(ws, mode, optionsOf(mode));
+    assert.equal(typeof cdp.clickFirstProfile, 'function');
+    await assert.rejects(cdp.clickFirstProfile(), refusal('no-target', 0, /before the gate/), mode);
+    assert.deepEqual(ws.sent, [], mode);
+  }
+  const violated = await gateClient();
+  violated.ws.emit(frameNavigated({ id: 'MAIN', url: 'https://evil.test/' }));
+  violated.ws.sent.length = 0;
+  await assert.rejects(violated.cdp.clickFirstProfile(), refusal('no-target', 0, /violation/));
+  assert.deepEqual(violated.ws.sent, []);
+  const closed = await gateClient();
+  closed.ws.shut();
+  await assert.rejects(closed.cdp.clickFirstProfile(), refusal('no-target', 0, /closed socket/));
+});
+
+test('clickFirstProfile: a page that leaves the list during the method sends no input', async () => {
+  for (const at of ['DOM.getContentQuads', 'DOM.getNodeForLocation']) {
+    const { ws, cdp } = await gateClient({
+      after: (frame, _read, socket) => {
+        if (frame.method === at) socket.emit(frameNavigated({ id: 'MAIN', url: `https://www.netflix.com/account/${PRIVATE_ID}` }));
+      },
+    });
+    await assert.rejects(cdp.clickFirstProfile(), refusal('no-target', 0));
+    assert.ok(cdp.violation !== null, at);
+    assert.deepEqual(inputs(ws), [], at);
+  }
+});
+
+test('clickFirstProfile (REQ-14): send refuses every Input.* before the method and after it, in account-read and in fixture', async () => {
+  for (const mode of ['account-read', 'fixture']) {
+    const { ws, cdp } = await gateClient({}, { mode });
+    const refused = () => {
+      for (const options of [undefined, { sessionId: 'S1' }]) assert.throws(() => cdp.send('Input.dispatchMouseEvent', PRESS.params, options), /AD-19/, mode);
+    };
+    refused();
+    assert.deepEqual(ws.sent, []);
+    await cdp.clickFirstProfile();
+    const before = ws.sent.length;
+    refused();
+    assert.equal(ws.sent.length, before);
+  }
+  assert.equal(ACCOUNT_READ_COMMANDS.length, 8);
+});
+
+test('clickFirstProfile (AD-19): the only call in tools/ outside the tests is in drift-probe-capture.mjs, and no tool imports cdp.mjs with a query', () => {
+  const tools = new URL('./', import.meta.url);
+  const files = readdirSync(tools, { recursive: true })
+    .map((name) => String(name).split('\\').join('/'))
+    .filter((name) => /\.([cm]?[jt]s|ps1|psm1)$/.test(name) && !name.endsWith('.test.mjs') && name !== 'cdp.d.mts' && !name.includes('node_modules'));
+  assert.ok(files.includes('cdp.mjs') && files.includes('drift-probe-capture.mjs'));
+  const calls = [];
+  for (const name of files) {
+    const code = codeOf(`./${name}`);
+    // The bare name: a call through brackets, an alias or `.call` counts too.
+    const found = code.replace('async clickFirstProfile() {', '').match(/clickFirstProfile/g) ?? [];
+    for (let index = 0; index < found.length; index++) calls.push(name);
+    assert.ok(!/cdp\.mjs\?/.test(code), `${name} imports a second instance of cdp.mjs`);
+  }
+  assert.deepEqual(calls, ['drift-probe-capture.mjs']);
 });

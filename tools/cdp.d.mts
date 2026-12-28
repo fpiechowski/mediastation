@@ -8,6 +8,28 @@ export const CDP_MODES: readonly CdpMode[];
 /** The closed list of commands of the mode `account-read` (AD-19, W4): the seed of AD-19, frozen. No option changes it. A method outside it makes `send` throw. */
 export const ACCOUNT_READ_COMMANDS: readonly string[];
 
+/** The rule of the click on the profile gate (AD-19), frozen. No option changes it. */
+export const PROFILE_GATE: Readonly<{
+  origin: string;
+  paths: readonly string[];
+  gateUia: readonly string[];
+  tilePrefix: string;
+  memberUia: string;
+  loginFieldUia: string;
+  errorClasses: readonly string[];
+  /** The least time between the two reads of the page. */
+  readGapMs: number;
+  /** How far the tile may move between the two reads. */
+  movePx: number;
+  commandTimeoutMs: number;
+}>;
+
+/** What `clickFirstProfile` rejects with: a fixed text, never a text of the page or of the server. */
+export interface ProfileClickError extends Error {
+  word: 'no-target' | 'moved' | 'click-failed';
+  clicks: 0 | 1;
+}
+
 /** One entry of the list of targets (`/json/list`). */
 export interface CdpTarget {
   id: string;
@@ -65,6 +87,11 @@ export class Cdp {
   on(method: string, fn: (params: any, sessionId?: string) => void): void;
   send(method: string, params?: object, options?: CdpSendOptions): Promise<any>;
   evaluate(expression: string): Promise<any>;
+  /**
+   * The one click of the process on the first profile tile of the profile gate (AD-19), in `account-read` and `fixture` after their gate.
+   * It takes no argument. Rejects with a `ProfileClickError`; a second call of the process rejects and sends nothing.
+   */
+  clickFirstProfile(): Promise<void>;
   close(): void;
 }
 

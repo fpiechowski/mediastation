@@ -21,9 +21,15 @@
 // A step never opens `/watch`, types text, logs in or out, or clears cookies (C1). The page of a step that stops the run (`limit`, an account in use, no session) is
 // written as `stop-<file>`, and a page that is not the expected screen as `unexpected-<file>`, never under the name of the screen: the assessment reads only the names of
 // `screens.json`. The two kinds of file are the evidence for DW-529 and DW-530.
-// Prints one JSON object on stdout and nothing else (no titles, no profile names, no addresses; `detail` has addresses as `<url>`):
+// The profile gate (AD-23 "Brama profili", AD-19; backlog-65). When the page of the step `browse` is the gate, its HTML is the dump of the step `profiles`
+// (`profiles.html`), and it has settled, the run waits `limits.gate` from the load event and calls `clickFirstProfile()` of the client once: the one click of the run, on the first
+// profile tile. Then it reads the page until it is `/browse` with `nav-home`, twice in a row, or the time of the screen ends. A run that met the gate does not open
+// `/ProfilesGate`. A gate that stays, comes back or cannot be clicked is `error` with the reason `profile-gate`; `detail` starts with `<word>; clicks <0|1>`
+// (`no-target`, `moved`, `click-failed`, `still-gate`, `other-page`, `gate-again`, `left-paths`). The HTML of the gate never gets the name of another screen.
+// Prints one JSON object on stdout and nothing else (no titles, no profile names, no addresses; `detail` has addresses as `<url>`, and a part of a path that may
+// hold an id as `<id>`):
 //   { result: 'captured'|'could-not-run'|'error', reason, detail, browseCaptured, dumpDir, screens: [{ screen, file, page, settled, bytes }],
-//     counts: { planned, captured }, dropped }
+//     counts: { planned, captured }, dropped, gate: { seen, clicks, word } }
 // Exit code: 0 `captured`, 2 `could-not-run`, 1 `error`. `could-not-run` reasons are words of AD-22: `not-under-runner`, `lock`, `busy`, `no-profile`, `limit`, `no-session`.
 // The tool does not commit and writes no file of the repo.
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
@@ -36,8 +42,11 @@ import { BASE, dataRoot, lockHolder, powershell, profileHeld, runnerRefusal, sou
 
 /** How many folders `<stamp>` stay in the dump root, the folder of the run included (AD-23: "7 ostatnich surowych zrzutów"). */
 export const RETENTION = 7;
-/** `screen`: time for one screen (load and settling); `poll`: time between two reads; `call`: time limit of one CDP command. */
-export const LIMITS_MS = { screen: 30_000, poll: 500, call: 15_000 };
+/**
+ * `screen`: time for one screen (load and settling), also after the click on the profile gate; `poll`: time between two reads; `call`: time limit of one CDP command;
+ * `gate`: time from the load event of the gate to the click (the `GATE_CLICK_MS` of `netflix-probe-common.mjs`: a click right after the gate appears did nothing).
+ */
+export const LIMITS_MS = { screen: 30_000, poll: 500, call: 15_000, gate: 8_000 };
 /** The name of a dump folder: the UTC time of the start, `YYYYMMDDTHHMMSSZ`. Sorting by name is sorting by time. */
 export const STAMP = /^\d{8}T\d{6}Z$/;
 
@@ -54,13 +63,18 @@ const isWatchPath = (path) => WATCH_PATH.test(withoutLanguage(String(path).split
 /** A text for `detail`: local paths as `<path>`, addresses as `<url>`, at most 500 characters. The drive letter must not end a longer word (`https:/`). */
 const safeDetail = (value) => safeText(String(value ?? '').replace(/(?<![A-Za-z])[A-Za-z]:[\\/][^\s"'<>|]*/g, '<path>'));
 
-// The path of an address for `detail`: no origin, no query, a long number (an id) as `<id>`. The run ends there, so the path is what tells where the page went.
+// A first part of a path that is a language prefix (`es-419` has digits): the live-run script knows a home page by it, so it stays.
+const LANGUAGE_PART = /^[a-z]{2}(-[a-z0-9]{2,3})?$/i;
+
+// The path of an address for `detail`: no origin, no query. A part with a digit or longer than 24 characters may hold an id of a profile: it is `<id>`.
+// The run ends there, so the path is what tells where the page went.
 function shownPath(url) {
   try {
     const parsed = new URL(url);
     // An address that is not a web page (`about:`, `data:`, `chrome-error:`) has no path to show; its scheme tells where the page went.
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return parsed.protocol;
-    return parsed.pathname.split('/').map((part) => (/^\d{3,}$/.test(part) ? '<id>' : part)).join('/');
+    // The path starts with `/`, so the part 1 is the first one.
+    return parsed.pathname.split('/').map((part, index) => ((/\d/.test(part) || part.length > 24) && !(index === 1 && LANGUAGE_PART.test(part)) ? '<id>' : part)).join('/');
   } catch {
     return 'unknown';
   }
@@ -112,7 +126,7 @@ export function checkPlan(plan) {
   return null;
 }
 
-/** The steps in the order of the capture: the order of the plan, the steps `profiles` last (DW-528: the profile gate does not touch the steps before it). */
+/** The steps in the order of the capture: the order of the plan, the steps `profiles` last (DW-528: the profile gate does not touch the steps before it; a gate that the step `browse` meets takes the place of the step). */
 export function captureOrder(steps) {
   return [...steps.filter((step) => step.screen !== 'profiles'), ...steps.filter((step) => step.screen === 'profiles')];
 }
@@ -143,6 +157,8 @@ const UIA = /\sdata-uia\s*=\s*(["'])(.*?)\1/gis;
 const DEVICES_PATH = /^\/[A-Za-z0-9/_-]+$/;
 const MARKER_WORD = /^[A-Za-z0-9_-]+$/;
 const MEASURE_FILE = 'devices.html';
+// The badge of the row of this session, as the real page writes it: one value with the model of the device, which may hold a space (REQ-11).
+const CURRENT_BADGE = /^device-list\+[\s\S]+\+current-device-badge\+ANNOUNCE$/;
 
 const withoutInert = (html) => String(html).replace(INERT, ' ');
 
@@ -198,10 +214,12 @@ export function devicesFacts(html, markers) {
   let currentActive = false;
   starts.forEach((start, index) => {
     const content = source.slice(start, starts[index + 1] ?? source.length);
-    const words = (content.match(TAG) ?? []).flatMap(uiaWords);
+    const tags = content.match(TAG) ?? [];
+    const words = tags.flatMap(uiaWords);
     const active = words.includes(markers.active);
     if (active) activeDevices += 1;
-    if (words.includes(markers.current)) {
+    // The word of the config, or the whole value of the badge (`uiaWords` splits a value at its spaces).
+    if (words.includes(markers.current) || tags.some((tag) => [...tag.matchAll(UIA)].some((match) => CURRENT_BADGE.test(match[2])))) {
       currentRows += 1;
       currentActive = active;
     }
@@ -268,22 +286,32 @@ export function pruneDumps(root, keep = RETENTION, protect = null) {
   return removed;
 }
 
+// The verdict of a gate that cannot be passed (AD-23): the word is one of a closed list, and `detail` starts with it and the count of clicks.
+function gateFailure(state, word, detail) {
+  state.gate.word = word;
+  return { result: 'error', reason: 'profile-gate', detail: `${word}; clicks ${state.gate.clicks}; ${detail}` };
+}
+
 // The verdict of a violation of the client: the page left its allowed paths. A page of the login (`/login`, also with a language prefix) is a missing session.
-function violationVerdict(cdp) {
+// After the click on the gate and before the browse screen, every other address is `profile-gate` with `left-paths` (the live-run script reads a home page of
+// `left-allowed-paths` as a missing session, and the gate proves that there is one).
+function violationVerdict(cdp, state) {
   const { url } = cdp.violation;
+  const afterClick = state.clickPhase && state.gate.clicks === 1;
   try {
     const parsed = new URL(url);
     if (parsed.origin === BASE && LOGIN_PATH.test(withoutLanguage(parsed.pathname))) return { result: 'could-not-run', reason: 'no-session', detail: 'the profile has no session: the page went to the login' };
     // The error page of Edge (no network, no name resolution) is a navigation that failed, not a page of Netflix.
-    if (parsed.protocol === 'chrome-error:') return { result: 'error', reason: 'navigate-failed', detail: 'the page did not load: Edge shows its error page' };
+    if (parsed.protocol === 'chrome-error:' && !afterClick) return { result: 'error', reason: 'navigate-failed', detail: 'the page did not load: Edge shows its error page' };
   } catch {
     // An address that cannot be parsed is not the login.
   }
-  return { result: 'error', reason: 'left-allowed-paths', detail: `the page left its allowed paths: ${shownPath(url)}` };
+  const detail = `the page left its allowed paths: ${shownPath(url)}`;
+  return afterClick ? gateFailure(state, 'left-paths', detail) : { result: 'error', reason: 'left-allowed-paths', detail };
 }
 
-function errorVerdict(cdp, error) {
-  if (cdp.violation !== null) return violationVerdict(cdp);
+function errorVerdict(cdp, state, error) {
+  if (cdp.violation !== null) return violationVerdict(cdp, state);
   if (error instanceof ToolError) return { result: 'error', reason: error.reason, detail: error.message };
   return { result: 'error', reason: 'internal', detail: error instanceof Error ? error.message : String(error) };
 }
@@ -297,35 +325,121 @@ async function command(cdp, reason, method, params, timeoutMs) {
   }
 }
 
-// The whole HTML of the page: the node `HTML` of the document, else its root.
-async function readHtml(cdp, call) {
+// The page now: the whole HTML (the node `HTML` of the document, else its root) and the address of the same `DOM.getDocument` answer (a change of the
+// address within the document sends no `Page.frameNavigated`).
+async function readPage(cdp, call) {
   const document = await command(cdp, 'read-failed', 'DOM.getDocument', { depth: 1 }, call);
   const root = document?.root;
   const node = root?.children?.find((child) => child?.nodeName === 'HTML') ?? root;
   if (typeof node?.nodeId !== 'number') throw new ToolError('read-failed', 'DOM.getDocument gave no document node');
   const reply = await command(cdp, 'read-failed', 'DOM.getOuterHTML', { nodeId: node.nodeId }, call);
   if (typeof reply?.outerHTML !== 'string') throw new ToolError('read-failed', 'DOM.getOuterHTML gave no HTML');
-  return reply.outerHTML;
+  return { html: reply.outerHTML, url: root.documentURL };
 }
+
+const readHtml = async (cdp, call) => (await readPage(cdp, call)).html;
+
+// The profile gate (AD-23): `ok`, the gate, and no link of a member.
+const isGate = (classification, markers) => classification.page === 'ok' && markers.gate && !markers.member;
+
+const isBrowseAddress = (url) => {
+  try {
+    const parsed = new URL(url);
+    return parsed.origin === BASE && parsed.pathname === '/browse';
+  } catch {
+    return false;
+  }
+};
 
 const assertInside = (cdp) => {
   if (cdp.violation !== null) throw new Error(cdp.violation.message);
 };
 
+// The page of the step `browse` is the profile gate (AD-23, "Brama profili"). Its HTML is the dump of the step `profiles`; after the time of the gate comes the one
+// click of the client; then the page is read until it is the browse screen twice in a row or the time of the screen ends. Returns `{ html, settled,
+// classification }` of the browse screen, or `{ verdict }` that ends the run.
+async function passGate({ cdp, plan, step, state, limits, rawDir, loadedAt, gatePage }) {
+  const profiles = plan.steps.find((candidate) => candidate.screen === 'profiles');
+  const file = profiles?.file ?? 'profiles.html';
+  writeFileSync(join(rawDir, file), gatePage.html);
+  if (profiles !== undefined) state.screens.push({ screen: 'profiles', file, page: gatePage.classification.page, settled: gatePage.settled, bytes: Buffer.byteLength(gatePage.html) });
+  state.gate.seen = true;
+
+  // The click needs the time of the gate since its load event (AD-19). With no load event there is no such time, so no click.
+  if (loadedAt === null) return { verdict: gateFailure(state, 'no-target', `the page had no load event; the gate is saved as ${file}`) };
+  // AD-23 allows the click only on a page that has settled: a gate that still changes at the end of its time gets none.
+  if (!gatePage.settled) return { verdict: gateFailure(state, 'no-target', `the gate did not settle; it is saved as ${file}`) };
+  await sleep(loadedAt + limits.gate - Date.now());
+  assertInside(cdp);
+
+  state.clickPhase = true;
+  try {
+    await cdp.clickFirstProfile();
+    state.gate.clicks = 1;
+  } catch (error) {
+    state.gate.clicks = error?.clicks === 1 ? 1 : 0;
+    // The page left the list during the method: the rule of the violation says what that means.
+    assertInside(cdp);
+    if (typeof error?.word !== 'string') throw error;
+    // The text of the method is one of a closed list.
+    return { verdict: gateFailure(state, error.word, `${error.message}; the gate is saved as ${file}`) };
+  }
+
+  // Two equal reads of the gate do not end the wait (the gate may stand a while), and a read that fails does not end the run (the document changes).
+  const deadline = Date.now() + limits.screen;
+  let last = null;
+  let previous = null;
+  for (;;) {
+    let next = null;
+    try {
+      next = await readPage(cdp, limits.call);
+    } catch {
+      // Read again; a page that left the list ends here.
+    }
+    assertInside(cdp);
+    // A closed client gives no read any more: an older read of the gate would say `still-gate` of a browser that is gone.
+    if (cdp.closeCode !== null) return { verdict: gateFailure(state, 'other-page', 'the connection to Edge closed after the click') };
+    if (next !== null) {
+      next.classification = classifyPage({ url: next.url, html: next.html });
+      next.markers = screenMarkers(next.html);
+      next.browse = isBrowseAddress(next.url) && next.classification.page === 'ok' && next.markers.member && !next.markers.gate;
+      last = next;
+      if (next.browse && previous !== null && previous.html === next.html && previous.url === next.url) {
+        state.clickPhase = false;
+        return { html: next.html, settled: true, classification: next.classification };
+      }
+    }
+    previous = next;
+    if (Date.now() >= deadline) break;
+    await sleep(Math.min(limits.poll, deadline - Date.now()));
+  }
+
+  if (last === null) return { verdict: gateFailure(state, 'other-page', 'no read of the page after the click') };
+  const verdict = stepVerdict(step, last.classification, last.markers);
+  const stopped = verdict.outcome === 'could-not-run';
+  const name = `${stopped ? 'stop' : 'unexpected'}-${step.file}`;
+  writeFileSync(join(rawDir, name), last.html);
+  if (stopped) return { verdict: { result: verdict.outcome, reason: verdict.reason, detail: `${verdict.detail}; the page is saved as ${name}` } };
+  if (isGate(last.classification, last.markers)) return { verdict: gateFailure(state, 'still-gate', `the page is saved as ${name}`) };
+  return { verdict: gateFailure(state, 'other-page', `screen ${step.screen}: ${last.browse ? 'the screen did not settle' : 'not the expected screen'}; the page is saved as ${name}`) };
+}
+
 // The steps of the plan on an open client. Returns the verdict; throws on an error of the tool or on a violation of the client.
 async function runSteps({ cdp, plan, state, limits, rawDir }) {
-  const page = { url: null, loaded: false };
+  const page = { url: null, loadedAt: null };
   // The client has no `off`: the handlers stay for the whole run and work on `page`.
   cdp.on('Page.frameNavigated', ({ frame }, sessionId) => {
     if (sessionId === undefined && frame !== undefined && frame !== null && frame.parentId === undefined) page.url = frame.url;
   });
   cdp.on('Page.loadEventFired', (_params, sessionId) => {
-    if (sessionId === undefined) page.loaded = true;
+    if (sessionId === undefined) page.loadedAt = Date.now();
   });
   await command(cdp, 'open-failed', 'Page.enable', {}, limits.call);
 
   let browseHtml = null;
   for (const step of captureOrder(plan.steps)) {
+    // A run that met the gate has its dump already, and after the choice of a profile `/ProfilesGate` may send to `/browse` (AD-23).
+    if (step.screen === 'profiles' && state.gate.seen) continue;
     let url;
     try {
       url = resolveStepUrl(step, { origin: BASE, browseHtml });
@@ -333,11 +447,11 @@ async function runSteps({ cdp, plan, state, limits, rawDir }) {
       throw new ToolError('no-card', error instanceof Error ? error.message : String(error));
     }
     page.url = null;
-    page.loaded = false;
+    page.loadedAt = null;
     const deadline = Date.now() + limits.screen;
     const reply = await command(cdp, 'navigate-failed', 'Page.navigate', { url }, limits.call);
     if (typeof reply?.errorText === 'string' && reply.errorText !== '') throw new ToolError('navigate-failed', `Page.navigate: ${reply.errorText}`);
-    while (!page.loaded && cdp.violation === null && Date.now() < deadline) await sleep(Math.min(10, deadline - Date.now()));
+    while (page.loadedAt === null && cdp.violation === null && Date.now() < deadline) await sleep(Math.min(10, deadline - Date.now()));
     assertInside(cdp);
 
     // Two equal reads in a row are a page that has settled. The time of the screen ends the wait: the last read is the dump, `settled: false`.
@@ -354,7 +468,18 @@ async function runSteps({ cdp, plan, state, limits, rawDir }) {
     }
     assertInside(cdp);
 
-    const classification = classifyPage({ url: page.url ?? url, html });
+    let classification = classifyPage({ url: page.url ?? url, html });
+    // The gate on a step that does not expect it: on the first `browse` the one click; anywhere else the gate came back, and nothing is clicked.
+    if (step.screen !== 'profiles' && isGate(classification, screenMarkers(html))) {
+      if (step.screen !== 'browse' || state.gate.seen) {
+        const name = `unexpected-${step.file}`;
+        writeFileSync(join(rawDir, name), html);
+        return gateFailure(state, 'gate-again', `screen ${step.screen}: the page is the profile gate; the page is saved as ${name}`);
+      }
+      const passed = await passGate({ cdp, plan, step, state, limits, rawDir, loadedAt: page.loadedAt, gatePage: { html, settled, classification } });
+      if (passed.verdict !== undefined) return passed.verdict;
+      ({ html, settled, classification } = passed);
+    }
     if (step.screen === 'devices' && state.markers !== null) {
       // The measurement (ticket 7.9): the devices page is judged by its own rule. It is no screen of `screens.json`, so it is not in `screens` and it is not the `browse` page.
       const facts = devicesFacts(html, state.markers);
@@ -389,7 +514,8 @@ async function runSteps({ cdp, plan, state, limits, rawDir }) {
 export async function capture({ plan, measure = null, source = sourceProfile, root = join(dataRoot, 'drift-probe'), open = openServiceProfile, launcher, edgePath, tempRoot, now = () => new Date(), limits = {} } = {}) {
   const lim = { ...LIMITS_MS, ...limits };
   // `measure` is the config of the measurement (`--measure`): with it the result has the block `measure`, and the step `devices` of the plan is judged.
-  const state = { dumpDir: null, screens: [], markers: measure === null ? null : measure.devicesMarkers, devices: null, browseHtml: null };
+  // `gate` is the field of the result; `clickPhase` is true from the call of the click until the browse screen is read.
+  const state = { dumpDir: null, screens: [], markers: measure === null ? null : measure.devicesMarkers, devices: null, browseHtml: null, gate: { seen: false, clicks: 0, word: null }, clickPhase: false };
   const finish = (result, reason, detail) => ({
     result,
     reason,
@@ -399,6 +525,7 @@ export async function capture({ plan, measure = null, source = sourceProfile, ro
     screens: state.screens,
     counts: { planned: Array.isArray(plan?.steps) ? plan.steps.length : 0, captured: state.screens.length },
     dropped: Array.isArray(plan?.dropped) ? plan.dropped : [],
+    gate: { ...state.gate },
     ...(measure === null ? {} : { measure: measureBlock(state, measure, plan) }),
   });
 
@@ -441,9 +568,9 @@ export async function capture({ plan, measure = null, source = sourceProfile, ro
     verdict = await runSteps({ cdp: session.cdp, plan, state, limits: lim, rawDir });
     // A violation after the last step spoils only a capture: a `could-not-run` or an `error` of a step keeps its own reason (a limit page that Netflix then
     // sends to `/` is still `limit`).
-    if (verdict.result === 'captured' && session.cdp.violation !== null) verdict = violationVerdict(session.cdp);
+    if (verdict.result === 'captured' && session.cdp.violation !== null) verdict = violationVerdict(session.cdp, state);
   } catch (error) {
-    verdict = errorVerdict(session.cdp, error);
+    verdict = errorVerdict(session.cdp, state, error);
   } finally {
     // The client ends, Edge ends and the copy is removed after every run that opened Edge.
     let gone = false;
@@ -484,7 +611,7 @@ export function readFacts({ argv, env }, deps = REAL_CHECKS) {
 }
 
 function blank(result, reason, detail, planned = 0) {
-  return { result, reason, detail: safeDetail(detail), browseCaptured: false, dumpDir: null, screens: [], counts: { planned, captured: 0 }, dropped: [] };
+  return { result, reason, detail: safeDetail(detail), browseCaptured: false, dumpDir: null, screens: [], counts: { planned, captured: 0 }, dropped: [], gate: { seen: false, clicks: 0, word: null } };
 }
 
 // The run of `--measure`: the config (the seam `config`, else the file beside this module), then the plan with the step `devices`. A config that is not valid is `bad-config`, before Edge.
