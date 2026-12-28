@@ -7186,7 +7186,7 @@ severity: low
 evidence: `OnAdoptSession` ustawia `_windowShown = false`, a `CloseSecondClient` zamyka sesję w tym samym kroku. `RememberOwnGame` zapisuje grę tylko przy `_windowShown`, więc `OwnGame` komputera zostaje pusty. Gra na komputerze działa dalej. Komputer, który nie daje pewnej odpowiedzi (`unknown`), nie pokazuje jej. Kod istnieje w 3.12; scalenie go nie zmienia.
 reason: Wymaga dwóch klientów po restarcie i komputera bez pewnej odpowiedzi. Naprawa: przy adopcji sesji jako drugiego klienta zapisać `OwnGame` komputera, bo adopcja już dowodzi okna strumienia.
 
-### DW-NEW-3.10-1: długa blokada pliku pamięci Moonlight dalej kasuje dobrą pamięć
+### DW-674: długa blokada pliku pamięci Moonlight dalej kasuje dobrą pamięć
 origin: niezależny przegląd 3.10, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`, `Save`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight-plan.md`

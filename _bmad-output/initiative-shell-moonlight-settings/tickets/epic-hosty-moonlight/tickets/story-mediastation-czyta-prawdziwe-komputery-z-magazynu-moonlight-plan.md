@@ -29,7 +29,7 @@ deferred:
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-29)
     severity: low
   - summary: >-
-      DW-NEW-3.10-1: a lock of the Moonlight memory file that lasts longer than the retries still loses the good memory.
+      DW-674: a lock of the Moonlight memory file that lasts longer than the retries still loses the good memory.
     evidence: |-
       Independent review of 3.10 (plan section Independent review): Load tries 3 times at 100 ms, then gives an empty memory.
     location: >-
@@ -292,7 +292,7 @@ Przegląd `bmad-review` na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 202
 - Edge-case 8 — komentarz `Save` nie mówił, że plik odłożony zostaje pod nową nazwą także po nieudanym zapisie. Poprawiony komentarz. Bieżąca wersja i tak nie czyta tego pliku.
 
 **Odłożone (`defer`):**
-- Adversarial 11 i Edge-case 1 — blokada pliku pamięci dłuższa niż próby: `DW-NEW-3.10-1` (low, `backlog`).
+- Adversarial 11 i Edge-case 1 — blokada pliku pamięci dłuższa niż próby: `DW-674` (low, `backlog`).
 
 **Odrzucone (`reject`):**
 - Adversarial 1, Edge-case 2 — Moonlight, którego nikt nie uruchomił, daje `Unreadable`. Tak każą wiersz U1 i sekcja „Always”. Kafelek Moonlight jest wtedy widoczny, więc użytkownik ma drogę do pierwszego startu. Zmiana reguły należy do specyfikacji; pytanie jest pod `Open` w handoffie.
@@ -308,7 +308,7 @@ Przegląd `bmad-review` na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 202
 - Adversarial 13 — ślad kluczy testów w `HKCU`. To wzorzec z repozytorium; każdy test usuwa swój klucz.
 - Edge-case 4 — nowy komputer z `hostsbackup` nie ma gier do następnego odczytu. Tak każe wiersz S1, a chwila zapisu jest krótka.
 - Edge-case 5 — po resecie Moonlight zostają stare kafelki. Tak każe wiersz E3.
-- Edge-case 7 — opis commita `dd3cedf8` mówi, że zablokowany plik nie ginie. Historii nie zmieniamy; resztę problemu opisuje `DW-NEW-3.10-1`.
+- Edge-case 7 — opis commita `dd3cedf8` mówi, że zablokowany plik nie ginie. Historii nie zmieniamy; resztę problemu opisuje `DW-674`.
 
 **Weryfikacja po poprawkach** (ALDER, 2026-12-28):
 - `dotnet test --filter "Category!=Desktop"` -- kod 0, 9101/9101, 0 czerwonych, 0 pominiętych, commit `8b9f30438460ec5020ada0e32c55489830c557a3` (`%TEMP%\mediastation-briefs\3.10-review-test-1.log`). Późniejsze commity zmieniają tylko `_bmad-output/`.
