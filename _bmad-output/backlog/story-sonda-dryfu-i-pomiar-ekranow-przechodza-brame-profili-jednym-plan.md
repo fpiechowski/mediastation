@@ -19,7 +19,7 @@ deferred:
   - summary: >-
       Tekst AD-19 i AD-23 po scaleniu backlog-65 dalej mówi „do zbudowania” i opisuje bramę jako `unexpected-screen`.
     evidence: |-
-      architecture-mediastation.md, punkt „Brama profili” i AD-19 „jedno kliknięcie na bramie profili”; właściciel tekstu: Winston (bmad-agent-architect).
+      architecture-mediastation.md, punkt „Brama profili” i AD-19 „jedno kliknięcie na bramie profili”; właściciel tekstu: Winston (bmad-agent-architect). Razem z dwoma komentarzami w `tools/drift-probe-screens.mjs`: DW-NEW-backlog-65-4.
     location: >-
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md:1505
     severity: low
