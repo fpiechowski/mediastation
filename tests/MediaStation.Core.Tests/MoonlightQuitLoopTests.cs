@@ -256,7 +256,6 @@ public class MoonlightQuitLoopTests
         Assert.Empty(fixture.Writes);
     }
 
-    /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     // Ticket 3.7 (DW-307): the window of `quit` shows while the user is in MediaStation, and MediaStation is on top again within 2 s.
     [Fact]
     public void The_window_of_quit_is_minimized_and_MediaStation_shows_within_2_s()
@@ -283,6 +282,7 @@ public class MoonlightQuitLoopTests
         fixture.AdvanceUntil(() => fixture.State == AppLifecycleState.NotRunning);
     }
 
+    /// <summary>The host, the router and the loop wired as in the composition root, over a fake world and a fake clock.</summary>
     private sealed class Fixture : IDisposable, IPreferencesPort
     {
         private readonly ConcurrentQueue<ShellSnapshot> _published = new();

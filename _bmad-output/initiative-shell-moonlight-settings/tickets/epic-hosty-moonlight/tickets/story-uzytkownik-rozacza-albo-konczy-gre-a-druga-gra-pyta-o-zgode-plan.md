@@ -176,6 +176,7 @@ Dev na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28.
 - Pod otwartym dialogiem siatka i pasek nie rysują fokusu. Back zamyka dialog, a Home zamyka ekran komputera razem z dialogiem.
 - `dialog__title` ma `overflow-wrap: anywhere`, żeby długi tytuł gry nie wyszedł z dialogu. Ustawienia używają tego samego stylu.
 - Zrzuty L3 (`artifacts/l3-session-bar/`) sprawdzone wzrokiem: dialogi, linia błędu z nazwą komputera i długi tytuł w pasku z trzema przyciskami.
+- Po przeglądzie: zgoda z dialogu dotyczy tylko gry, którą dialog nazwał. Core pamięta grę z ostatniego `conflict` (`_namedConflict`), a gdy świeży odczyt daje inną grę, odpowiada `conflict` jeszcze raz i nie wysyła `quit`. Kontrakt się nie zmienił. Tabela „Przed startem” w AD-30 i Design Notes tego planu nie mówią o tym przypadku.
 
 note 9: endGame, disconnectGame, endingGame i errorCode endFailed są gotowe; przypięta gra używa ich w menu i w linii pod kafelkiem.
 

@@ -217,6 +217,9 @@ public sealed partial class Orchestrator
                 FailRequest(step, GameErrorCode.ComputerUnpaired);
                 return;
             case BeforeStart.Conflict:
+            case BeforeStart.Replace when OtherThanTheNamedGame(request.HostId, game.GameId):
+                // The user can confirm only the end of the game that the dialog names (E03-REQ-16).
+                _namedConflict = (request.HostId, game.GameId!.Value);
                 _request = null;
                 step.Results.Add(new GameResult(request.RequestId, GameAction.Launch, false, null, new GameConflict(game.GameId!.Value, NameOf(computer, game.GameId!.Value))));
                 step.Changed = true;

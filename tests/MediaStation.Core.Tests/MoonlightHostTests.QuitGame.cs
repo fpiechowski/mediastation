@@ -80,10 +80,18 @@ public partial class MoonlightHostTests
     public async Task A_visible_Qt_window_of_quit_goes_out_once_and_a_hidden_one_never(bool visible)
     {
         var rig = new Rig(entry: PcSession) { QuitRootExitsAfter = null, QuitExitCode = null };
+        var chosen = rig.Time.GetUtcNow();
         rig.Port.QuitGame(new QuitGame(7, AppId, Uuid));
         await rig.AdvanceUntil(() => rig.QuitProcesses.Count == 1);
         var quit = Assert.Single(rig.QuitProcesses);
         rig.Windows.Add(new WindowInfo(901, quit.Id, QtWindow, Visible: visible, HasOwner: false));
+
+        if (visible)
+        {
+            // MediaStation must be on top again within 2 s of the choice (E03-REQ-22), so the report cannot be later.
+            await rig.AdvanceUntil(() => rig.Posted.OfType<QuitWindowShown>().Any());
+            Assert.True(rig.Time.GetUtcNow() - chosen < TimeSpan.FromSeconds(2));
+        }
 
         await rig.AdvanceFor(TimeSpan.FromSeconds(2));
         quit.Exit();

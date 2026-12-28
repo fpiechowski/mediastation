@@ -494,6 +494,14 @@ describe('the session bar (E03-REQ-13, E03-REQ-14)', () => {
       expect(step.state.computer!.requested).toBeNull();
     });
 
+    it('a second "Disconnect" before the answer keeps the request whose failure counts', () => {
+      const first = key(press(inBackground(), 'right'), 'ok');
+      const second = key(first.state, 'ok');
+
+      expect(second.intent).toEqual({ type: 'disconnectGame', requestId: 'g2', hostId: HOST });
+      expect(second.state.computer!.disconnecting).toBe('g1');
+    });
+
     it('"End the game" asks first, with the focus on "Cancel"', () => {
       const state = asked();
 

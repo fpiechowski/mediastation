@@ -219,6 +219,7 @@ public partial class OrchestratorGameSessionTests
 
         Assert.Empty(gone.Commands.OfType<AskMoonlightComputers>());
         Assert.Equal(trigger == "window", gone.Commands.Any(command => command is StopApp));
+        Assert.Equal(trigger == "exit", gone.Commands.Any(command => command is ForgetProcessTree { RootPid: 5000 }));
         Assert.Null(_moonlight!.LastOutcome);
         if (trigger == "window")
         {
@@ -462,6 +463,123 @@ public partial class OrchestratorGameSessionTests
 
         Assert.Equal(code, Assert.Single(reply.GameResults).ErrorCode);
         Assert.Empty(_sent.OfType<QuitGame>());
+    }
+
+    // The dialog named game 2. The computer runs another game at the confirmation, so the dialog asks again and no `quit` goes out.
+    [Fact]
+    public void Replace_after_the_running_game_changed_asks_again_and_ends_only_the_named_game()
+    {
+        Ready();
+        Reply(Ask(Launch(1)), RunningGame.Of(2));
+
+        var changed = Reply(Ask(Replace(1)), RunningGame.Of(9));
+
+        var result = Assert.Single(changed.GameResults);
+        Assert.Equal((false, (GameErrorCode?)null, new GameConflict(9, null)), (result.Ok, result.ErrorCode, result.Conflict));
+        Assert.Empty(_sent.OfType<QuitGame>());
+        Assert.Null(_moonlight!.StartingGame);
+
+        Assert.Single(Reply(Ask(Replace(1)), RunningGame.Of(9)).Commands.OfType<QuitGame>());
+    }
+
+    [Fact]
+    public void A_conflict_of_one_computer_does_not_hold_the_replace_on_another()
+    {
+        Ready();
+        Reply(Ask(Launch(1)), RunningGame.Of(2));
+        Open(B);
+
+        var replace = Step(new LaunchGame("r-b", B, 3, ReplaceRunning: true));
+
+        Assert.Single(Reply(Ask(replace), RunningGame.Of(4)).Commands.OfType<QuitGame>());
+    }
+
+    // ----- Busy while a start or the end of a session is open -----
+
+    [Theory]
+    [InlineData("startWithNoAnswer")]
+    [InlineData("endOfSessionWithNoAnswer")]
+    public void End_while_the_computer_is_asked_is_busy(string state)
+    {
+        Ready();
+        if (state == "startWithNoAnswer")
+        {
+            Launch(1);
+        }
+        else
+        {
+            Running(1);
+            Home();
+            Step(new StreamWindowLost(Session));
+        }
+
+        var end = End(1);
+
+        Assert.Equal(GameErrorCode.Busy, Assert.Single(end.GameResults).ErrorCode);
+        Assert.Empty(_sent.OfType<QuitGame>());
+    }
+
+    [Fact]
+    public void Disconnect_while_a_start_is_asked_is_busy()
+    {
+        Ready();
+        Running(1);
+        Home();
+        Launch(2);
+
+        var disconnect = Step(new DisconnectGame("d-1", A));
+
+        Assert.Equal(GameErrorCode.Busy, Assert.Single(disconnect.GameResults).ErrorCode);
+        Assert.Empty(disconnect.Commands);
+    }
+
+    // ----- The computer of the end -----
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_end_on_a_computer_that_leaves_the_list_gives_endFailed(bool leavesDuringTheQuestion)
+    {
+        Ready();
+        Running(1);
+        Home();
+        var quit = Assert.Single(End(1).Commands.OfType<QuitGame>());
+        Assert.Single(Exit().Commands.OfType<ReadMoonlightStore>());
+        var only = new MoonlightComputer(B, "TEST-PC-2", true, [Game(3)]);
+
+        OrchestratorResult reply;
+        if (leavesDuringTheQuestion)
+        {
+            var ask = Ask(Step(new GameQuitEnded(quit.CmdId, 0)));
+            Stored(only);
+            reply = Reply(ask, RunningGame.None);
+        }
+        else
+        {
+            Stored(only);
+            reply = Step(new GameQuitEnded(quit.CmdId, 0));
+            Assert.Empty(reply.Commands.OfType<AskMoonlightComputers>());
+        }
+
+        Assert.Equal(GameErrorCode.EndFailed, Assert.Single(reply.GameResults).ErrorCode);
+        Assert.Null(_moonlight!.EndingGame);
+    }
+
+    [Fact]
+    public void An_end_on_another_computer_keeps_the_client_of_the_live_session()
+    {
+        Ready();
+        Running(1);
+        Home();
+        Open(B);
+
+        var quit = Assert.Single(Step(new EndGame("e-b", B, 3)).Commands.OfType<QuitGame>());
+        var reply = Reply(Ask(Step(new GameQuitEnded(quit.CmdId, 0))), RunningGame.None);
+
+        Assert.True(Assert.Single(reply.GameResults).Ok);
+        Assert.Empty(reply.Commands.OfType<StopApp>());
+        Assert.NotNull(_moonlight!.Session);
+        Assert.False(_moonlight.Session.GameEnded);
     }
 
     [Fact]

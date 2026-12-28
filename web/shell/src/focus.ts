@@ -237,7 +237,8 @@ function atComputer(state: FocusState, next: ComputerNav, intent: ComputerIntent
       break;
     case 'disconnectGame':
       sent = { ...intent, requestId: `g${++lastRequest}` };
-      nav = { ...nav, disconnecting: sent.requestId };
+      // As for a launch: a second press gets "busy", so the failure that counts is the one of the first request.
+      if (nav.disconnecting === null) nav = { ...nav, disconnecting: sent.requestId };
       break;
     case 'openMoonlight':
       sent = intent;
