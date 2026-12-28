@@ -434,6 +434,11 @@ export function applyAction(
   now = 0,
 ): ActionResult {
   const step = screenAction(state, apps, action, update, values, now);
+  // The user moved the focus of the home screen, so OK no longer waits.
+  const moved = step.state.zone !== state.zone || step.state.focusedAppId !== state.focusedAppId;
+  if (moved && (action.kind === 'left' || action.kind === 'right' || action.kind === 'up' || action.kind === 'down')) {
+    return { ...step, state: { ...step.state, home: { ...step.state.home, blockedUntil: 0 } } };
+  }
   if (action.kind !== 'home' || action.phase !== 'press') return step;
   const { computer, settings, learning } = step.state;
   if (computer !== null || settings.open || learning.screen !== null) return step;

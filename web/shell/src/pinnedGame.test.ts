@@ -263,6 +263,10 @@ describe('what moves or waits under the focus on the home screen (E03-REQ-18, AD
     const click = (now: number) => applyClick(next, [netflix], { kind: 'tile', appId: 'netflix' }, undefined, null, false, now).intent;
     expect(click(1000 + BLOCK_MS - 1)).toBeUndefined();
     expect(click(1000 + BLOCK_MS)).toEqual({ type: 'launchApp', appId: 'netflix' });
+    // An arrow that moves the focus ends the wait; one that stops at the edge does not.
+    expect(ok(press(next, [netflix], 'left', 1001).state, [netflix], 'press', 1002).intent).toBeUndefined();
+    const header = press(press(next, [netflix], 'up', 1001).state, [netflix], 'up', 1002).state;
+    expect(ok(header, [netflix], 'press', 1003).state.settings.open).toBe(true);
     const settings = applyClick(next, [netflix], { kind: 'settingsButton' }, undefined, null, false, 1000 + BLOCK_MS);
     expect(settings.state.settings.open).toBe(true);
   });

@@ -130,6 +130,8 @@ describe('L3 Shell: the pinned games in the built Shell', () => {
         if (page.name === 'missing') expect(await textsOf(current, '.tile__mark'), name).toContain(apps[0]!.title);
         await shoot(current, name, size, SHOTS_DIR);
 
+        // The focus request gave the focus to a pinned game, so OK waits.
+        await wait(current);
         for (const [index, entry] of page.tiles.entries()) {
           if (index > 0) await press(current, 'right', '.tile--focused');
           await action(current, 'ok', 'long');
@@ -148,6 +150,7 @@ describe('L3 Shell: the pinned games in the built Shell', () => {
       const apps = pages(words)[0]!.tiles.map((entry) => entry.tile);
       await host(current, 'snapshot', snapshot(++rev, { apps, focusRequest: { target: apps[1]!.appId, seq: ++seq } }));
       await settle(current, '.tile--focused');
+      await wait(current);
       await action(current, 'ok', 'long');
       await settle(current, '.appmenu');
       await wait(current);
