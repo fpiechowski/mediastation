@@ -333,5 +333,5 @@ Logi leżą w `C:\Users\fpiec\AppData\Local\Temp\mediastation-briefs\`.
 - **Drugi bieg** (`2.13-review-test-2.log`, kod z `c34442fc`): `typecheck` 0, 816 z 816, L3 kafelka strony 18 z 18.
 - **`verify` ticketu** na `54bcb336`, pod mutexem bramki (`2.13-review-test-3.log`), wszystkie kody wyjścia 0: `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` (2821 z 2821), `npm run build:shell`, `npm run test:edge` (185 z 185), `dotnet test --filter "Category!=Desktop"`. Żaden test nie był czerwony.
 - **Samotest bramki**: Windows PowerShell 5.1 i pwsh 7, oba kod 0 i `SELFTEST PASS (55 cases)` (`2.13-review-selftest-51.log`, `2.13-review-selftest-7.log`).
-- **Bramka** `-Ref 2.13`: czeka na zgodę Leada (kolejka mutexu, backlog-66).
+- **Bramka**: nie biegła w tym przeglądzie. Decyzja użytkownika z 2026-12-28 (master `83e6fce9`): pełna bramka biegnie tylko przy scaleniu. Ticket Lead zatrzymał bieg `-Ref 2.13`, gdy czekał na mutex, więc żaden krok nie ruszył i nie jest to czerwony bieg. Resztę dowodzi bramka scalenia. Kod nie zmienił się od zielonego biegu na `54bcb336`; późniejsze commity zmieniają tylko ten plan. Zielona bramka dev z `368712ed` nie obejmuje poprawek z `c34442fc`.
 - Punkty żywe: `not-applicable`, powód `live checks off`.
