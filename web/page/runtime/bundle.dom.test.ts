@@ -57,6 +57,14 @@ function backExpressionFor(id: string): string {
     .replace('{\\u0022key\\u0022:\\u0022up\\u0022,\\u0022repeat\\u0022:false}', 'null');
 }
 
+// The host's expression for `osk`.
+function oskExpression(id: string, active: boolean): string {
+  return upExpression
+    .replace('t-1', id)
+    .replace('\\u0022action\\u0022', '\\u0022osk\\u0022')
+    .replace('{\\u0022key\\u0022:\\u0022up\\u0022,\\u0022repeat\\u0022:false}', `{\\u0022active\\u0022:${active}}`);
+}
+
 // The measured player model for `/watch/1`: the entry and the `watch…` session that plays it (ticket 12.4).
 const filmModel = () => playingModel('1', { type: 'movie', title: 'Film', id: 1 }, 1);
 
@@ -191,7 +199,6 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
     const { win, sent, ringed, cards } = loadPage();
     const field = win.document.querySelector('[data-uia="navigation+actions+search+input"]');
     field.value = 'tajne wyszukiwanie';
-    const oskExpression = (id: string, active: boolean) => upExpression.replace('t-1', id).replace('\\u0022action\\u0022', '\\u0022osk\\u0022').replace('{\\u0022key\\u0022:\\u0022up\\u0022,\\u0022repeat\\u0022:false}', `{\\u0022active\\u0022:${active}}`);
 
     win.eval(initScript(bundle));
     const keys = Object.keys(win).sort();
@@ -217,6 +224,33 @@ describe('page bundle na oknie jsdom z fixture’em', () => {
 
     expect(JSON.stringify(sent)).not.toContain('tajne');
     expect(Object.keys(win).sort()).toEqual(keys);
+  });
+
+  // Ticket 2.13: a website tile gets no `osk` (AD-31), so the style of a field in a shadow root is proven on PageRuntime.
+  it('a service without a driver: `osk` from the host expression styles a field in a shadow root and removes the style', () => {
+    const { win, sent } = loadPage();
+    win.eval(initScript(bundle, { service: 'browserhost-sample' }));
+    const host = win.document.createElement('div');
+    win.document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    root.innerHTML = '<input type="text" style="box-shadow: 1px 1px red"><button>b</button>';
+    const field = root.querySelector('input') as HTMLInputElement;
+    const textFocus = () => sent.filter((message) => message.type === 'textFocus').map((message) => (message.payload as { active: boolean }).active);
+    const styles = () => ['caret-color', 'box-shadow', 'outline-style'].map((name) => field.style.getPropertyValue(name));
+
+    field.focus();
+    expect(textFocus()).toEqual([true]);
+    expect(win.eval(oskExpression('s-1', true))).toBe('handled');
+    expect(styles()).toEqual([expect.not.stringMatching(/^$/), expect.stringContaining('inset'), 'none']);
+
+    root.querySelector('button')!.focus();
+    expect(styles()).toEqual(['', '1px 1px red', '']);
+    expect(textFocus()).toEqual([true, false]);
+
+    field.focus();
+    expect(styles()[2]).toBe('none');
+    expect(win.eval(oskExpression('s-2', false))).toBe('handled');
+    expect(styles()).toEqual(['', '1px 1px red', '']);
   });
 
   it.each(['mousemove', 'mousedown', 'click', 'wheel'])('mysz nie jest połykana: %s dochodzi do strony, defaultPrevented false', (type) => {
