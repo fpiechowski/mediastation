@@ -501,6 +501,30 @@ Or read the file property, which holds the same text:
 
 `FileVersion` is a number of four parts, so for `0.0.0-test.1` it is `0.0.0.0`. The version of the tag is in `ProductVersion`.
 
+## Register, shut down and launch an installation
+
+These three modes work on an installation. They open no window, they take no instance mutex and they work while MediaStation
+runs. `tools/install.ps1` uses `--register`. The exe is a `WinExe`, so redirect its output when you start it by hand.
+
+| Mode | What it does |
+|------|--------------|
+| `--register [--check] [--data-root <path>] [--task-name <name>] [--autostart on\|off]` | Makes or repairs the installation that holds the exe, in this order: the data folders, `install.json`, the "Apps" entry and the Start menu shortcut, the scheduled task. It writes the entry and the shortcut only for the default install folder together with the default task `MediaStation`. The task is the last step, so a failure before it leaves the task as it was. The data root must be a full path. Without `--data-root` the installation uses the default data root, and without `--task-name` the task `MediaStation`: give both again when you repair an installation that has its own. Without `--autostart`, the "at logon" trigger keeps its value, so a start with Windows that the user turned off in the settings stays off. A task that is disabled as a whole in Task Scheduler becomes enabled. `--check` writes nothing: it only says whether the task runs a newer version than this exe. |
+| `--shutdown` | Closes the MediaStation processes of the install folder of this exe. It sets a shutdown event, waits 15 s, and then ends the supervisor first and the other processes after it. It kills no process of another folder. The event is one per Windows session, so a MediaStation from another folder that runs in the same session also closes when this folder has processes. |
+| `--launch` | Runs the scheduled task, so the app starts under its supervisor. The Start menu shortcut uses it. It also works when the start with Windows is off. |
+
+| Exit code | Meaning |
+|-----------|---------|
+| `0` | The mode did its work. For `--register --check`: the task does not run a newer version. |
+| `1` | `--launch` only: there is no `install.json`, or the task did not start. |
+| `2` | The arguments are wrong. Nothing changed. An exe that is older than these modes gives the same code. |
+| `10` | `--launch` only: `install.json` is unreadable or invalid. Repair it with `install.ps1`. |
+| `20` | `--register --check` only: the task runs a newer version. Nothing changed. |
+| `21` | `--shutdown` only: a process of the install folder still runs, and the log names it. An unexpected error gives the same code, with the reason on stderr. |
+| `22` | `--register` only: a step failed, or `--check` cannot read the task. The reason is on stderr. A failed step is also in the `registerFailed` log entry, with the name of the step. `--check` writes no log. |
+
+The "Apps" entry has no uninstall command, so Windows may not show it until the installer adds one. After a self-update, the running app points the entry and the shortcut of the default
+installation at the new version folder, after the new version is ready.
+
 ## Check the configuration of a candidate
 
 Do this check after the tag `v<x.y.z>-rc.N` and before the tag `v<x.y.z>` (step 5 of "Release day", rule P7). The app reads its

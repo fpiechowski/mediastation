@@ -194,3 +194,8 @@ CreateCompatibleDC
 DeleteDC
 BITMAPINFO
 BITMAP
+IShellLinkW
+ShellLink
+IPersistFile
+SLGP_FLAGS
+STGM
