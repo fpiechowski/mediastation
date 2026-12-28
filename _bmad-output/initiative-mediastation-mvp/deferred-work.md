@@ -6491,7 +6491,8 @@ severity: medium
 reason: listener `focusin` na `window` widzi dla pola w shadow root jego hosta, więc skrypt nie wysyła `textFocus` i klawiatura sama się nie otwiera (komponenty webowe na dowolnych stronach). Przycisk „Klawiatura” otwiera ją z celem `foreground`. Przejście ze zwykłego pola do pola w shadow root albo w `iframe` daje też `textFocus{false}`, więc zamyka otwartą klawiaturę, także otwartą przyciskiem (niezależny przegląd 2.3). Naprawa: brak `false`, gdy `activeElement` to `iframe` albo element z `shadowRoot`; cel z `composedPath()` i `activeElement` przez `shadowRoot`, z przypadkami dla `focusout` wewnątrz jednego shadow root.
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: epic-wlasne-kafelki ticket 2.13 [2026-12-27 (auto), Sofia]
-status: open
+status: done 2026-12-27
+resolution: ticket 2.13 [2026-12-27 (auto)], commit `725f962b`, ran on ALDER (B760 Pro RS/D4, Windows 11 Home): obserwator `web/page/runtime/text-focus.ts` bierze cel z `composedPath()`, idzie za `activeElement` przez otwarte `shadowRoot` i słucha w rootach, przez które przeszedł fokus. Testy: `web/page/runtime/text-focus.test.ts` („watchTextFocus: open shadow DOM”), `web/page/runtime/bundle.dom.test.ts`, `web/page/website/bundle.test.ts`, `web/page/edge/website.edge.test.ts`. Pole w `iframe` i w zamkniętym shadow DOM zostaje poza zakresem: architektura, tabela „Deferred”. Rzadkie granice w otwartym shadow DOM: DW-645.
 
 ### DW-601: adopcja strony WWW bierze pierwszy cel z listy, także okno otwarte przez stronę albo okno Edge
 origin: niezależny przegląd 2.3 (adversarial, edge-case-hunter), 2026-12-25 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6889,5 +6890,32 @@ location: `tools/drift-probe-screens.mjs:9`, `tools/drift-probe-screens.mjs:19`;
 source_spec: `_bmad-output/backlog/story-sonda-dryfu-i-pomiar-ekranow-przechodza-brame-profili-jednym-plan.md`
 severity: low
 reason: Dwa komentarze modułu ekranów mówią, że tryb nie wysyła żadnego `Input.*`. Od backlog-65 jedno wejście wysyła `clickFirstProfile`. AD-19 i AD-23 dalej opisują kliknięcie jako „do zbudowania”, a bramę jako `error unexpected-screen`. Oba pliki są poza listą zmian ticketu. Naprawa: poprawić dwa komentarze i stan w architekturze (Winston) po scaleniu.
+
+### DW-644: `InstallScriptTests` pada, gdy inny proces pisze w tym czasie do prawdziwego `%LOCALAPPDATA%\MediaStation`
+origin: ticket 2.13 (Dev), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tests/MediaStation.Core.Tests/InstallScriptTests.cs` (`Scene.Install`, ok. linia 375)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: `dotnet test --filter "Category!=Desktop"` na `11140476` (log `%TEMP%\mediastation-briefs\2.13-dev-test-2.log`): 1 z 7987 testów czerwony, `An_install_without_DataRoot_writes_install_json_without_dataRoot_and_the_folders_in_the_default_data_root` (host Windows PowerShell 5.1): „the run changed the real `C:\Users\fpiec\AppData\Local\MediaStation`: changed drift-probe/20261227T200601Z, …, changed live-runs/tree/.agents/skills, …”. Test porównuje cały prawdziwy folder danych przed biegiem i po nim, a w tym czasie pisał do niego inny proces (foldery z 21:04–21:06 czasu lokalnego), nie ten test. Branch 2.13 nie zmienia `tests/`, `tools/` ani `src/`. Naprawa: porównanie tylko tych ścieżek, które `install.ps1` może zapisać, albo pominięcie `drift-probe` i `live-runs`.
+owner: backlog
+status: open
+
+### DW-645: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia
+origin: niezależny przegląd 2.13 (adversarial, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`listen`, `onFocusIn`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: low
+reason: listenery wchodzą do shadow root dopiero przy `focusin`, który przez niego przechodzi. (1) Element dostaje fokus, a `attachShadow` woła później: przejście z niego do pola w nowym roocie nic nie wysyła, więc klawiatura się nie otwiera. (2) Komponent ma na swoim roocie wcześniejszy listener capture ze `stopImmediatePropagation()`: zmiana fokusu wewnątrz tego roota nic nie wysyła. (3) Fokus przechodzi z przycisku w roocie na element `contenteditable`, który ma ten root: Chromium nie daje `focusin`, więc `true` nie idzie. Przed ticketem 2.13 te przypadki też nie działały. Klawiaturę otwiera i zamyka przycisk „Klawiatura”. Naprawa: na `window` w capture `pointerdown` i `keydown` dodać listenery do otwartych rootów ze ścieżki i od `activeElement` w dół, a po `pointerup` i `keyup` sprawdzić `activeElement`.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
+owner: backlog
+status: open
+
+### DW-646: strona, która w `blur` pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe `textFocus{false}`
+origin: niezależny przegląd 2.13 (adversarial), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home), headless Edge
+location: `web/page/runtime/text-focus.ts` (`onFocusOut`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-wlasne-kafelki/tickets/bug-pole-tekstowe-w-shadow-dom-otwiera-klawiature-i-jej-nie-zamy-plan.md`
+severity: medium
+reason: handler `blur` przenosi fokus na inne pole (np. formularz wraca do błędnego pola), więc `focusin` nowego pola przychodzi przed `focusout` starego. Stary `focusout` nie ma pola w `relatedTarget`, a `activeElement` nie jest jego celem, więc obserwator wysyła `false`, choć pole ma fokus: `[true, true, false]`. Klawiatura zamyka się nad aktywnym polem. Wada istniała przed ticketem 2.13 (tak samo na `bc39de1c`). Ticket 2.13 naprawił ją tylko dla pola w shadow root, bo zwykłe pola miały działać bez zmian (BUG-07, także Netflix). Naprawa: w `onFocusOut` nie wysyłać `false`, gdy `activeElementOf(document)` jest polem, z testem Netflixa.
+breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: backlog
 status: open
