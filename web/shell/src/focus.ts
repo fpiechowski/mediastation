@@ -2,8 +2,10 @@
 // Fokus kluczujemy `appId`, nigdy indeksem; stan jest efemeryczny i nie wraca do hosta.
 import type { Action } from '../../contracts/generated/action';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';
+import type { ShellMoonlight } from '../../contracts/generated/shell-moonlight';
 import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
+import { computerAction, computerClick, openComputer, updateComputer, type ComputerIntent, type ComputerNav, type ComputerTarget } from './computerNav';
 import {
   applySettingsAction,
   applySettingsClick,
@@ -54,6 +56,12 @@ export interface FocusState {
    * Gdy menu jest otwarte, fokus ma pozycja menu, a nie kafelek.
    */
   menu: { appId: string; item: number } | null;
+  /** The last `moonlight` message (AD-29): the computers and their games. */
+  moonlight: ShellMoonlight | null;
+  /** The open screen of a computer, or `null`. The home screen under it keeps its focus. */
+  computer: ComputerNav | null;
+  /** The game that the user chose last on the screen of each computer, by `hostId`; lives until the page reloads. */
+  lastGames: Partial<Record<string, number>>;
 }
 
 /** Pozycje AppMenu w kolejności: indeks 0 „Uruchom ponownie”, 1 „Zamknij”. */
@@ -70,6 +78,9 @@ export const initialFocusState: FocusState = {
   memory: {},
   appliedSeq: null,
   menu: null,
+  moonlight: null,
+  computer: null,
+  lastGames: {},
 };
 
 /** Cel `focusRequest.target` oznaczający fokus startowy (FocusRequest.DefaultTarget w Core). */
@@ -90,20 +101,59 @@ function focusTile(state: FocusState, tile: AppTile): FocusState {
  * Stosuje `focusRequest` ze snapshotu raz na `seq`: `default` → pierwszy kafelek Video, a bez kafelków Video pierwszy
  * kafelek pierwszej niepustej zakładki (inaczej ekran nie ma fokusu i OK nic nie uruchamia), `<appId>` → ten kafelek
  * i jego zakładka. Nieznany `appId` zostawia fokus bez zmian (a `seq` i tak jest zużyty). With no tile at all, `default`
- * goes to the settings button. A new `seq` closes the menu and the settings.
+ * goes to the settings button. A new `seq` closes the menu, the settings and the screen of a computer; the end of the Moonlight window that this
+ * screen opened keeps it (AD-26).
  */
 export function applyFocusRequest(state: FocusState, snapshot: ShellSnapshot): FocusState {
   const request = snapshot.focusRequest;
   if (request === null || request.seq === state.appliedSeq) return state;
+  if (keepsComputer(state, request.target)) return { ...state, menu: null, appliedSeq: request.seq };
 
   const target =
     request.target === DEFAULT_TARGET
       ? CATEGORIES.flatMap((category) => tilesOf(snapshot.apps, category))[0]
       : snapshot.apps.find((app) => app.appId === request.target);
 
-  const closed: FocusState = { ...state, menu: null, settings: closeSettings(state.settings) };
+  const closed: FocusState = { ...state, menu: null, computer: null, settings: closeSettings(state.settings) };
   const noTiles: FocusState = request.target === DEFAULT_TARGET ? { ...closed, zone: 'settings', focusedAppId: null } : closed;
   return { ...(target ? focusTile(closed, target) : noTiles), appliedSeq: request.seq };
+}
+
+/** The Home or the focus request that comes from the Moonlight window of this screen: `appId` is its entry. */
+function keepsComputer(state: FocusState, appId: string | null | undefined): boolean {
+  return state.computer !== null && state.computer.openedMoonlight && appId != null && appId === state.moonlight?.moonlightAppId;
+}
+
+/** The computer of the open screen in the last `moonlight` message. */
+export function shownComputer(state: FocusState): ShellMoonlight['computers'][number] | undefined {
+  return state.moonlight?.computers.find((computer) => computer.hostId === state.computer?.hostId);
+}
+
+/** A `moonlight` message: the open screen follows its computer. A computer that is gone leaves the Game tab (AD-29). */
+export function applyMoonlight(state: FocusState, moonlight: ShellMoonlight, apps: readonly AppTile[], now: number): FocusState {
+  const next: FocusState = { ...state, moonlight };
+  if (next.computer === null) return next;
+  const computer = shownComputer(next);
+  if (computer === undefined) return reconcileTiles({ ...next, computer: null, activeTab: 'game' }, apps);
+  return { ...next, computer: updateComputer(next.computer, computer, now) };
+}
+
+/** An Action on the screen of a computer: Back and Home leave it, except the Home from the Moonlight window that this screen opened. */
+function applyScreenAction(state: FocusState, nav: ComputerNav, apps: readonly AppTile[], action: Action, now: number): ActionResult {
+  if (action.kind === 'back' || action.kind === 'home') {
+    if (action.phase !== 'press' || (action.kind === 'home' && keepsComputer(state, action.fromAppId))) return { state };
+    return { state: reconcileTiles({ ...state, computer: null }, apps) };
+  }
+  const computer = shownComputer(state);
+  if (computer === undefined) return { state };
+  const step = computerAction(nav, computer, action, now);
+  return { state: atComputer(state, step.nav), intent: step.intent };
+}
+
+/** The new state of the screen; a cover that the user moved to is the last chosen game of the computer. */
+function atComputer(state: FocusState, nav: ComputerNav): FocusState {
+  const moved = nav.gameId !== null && nav.gameId !== state.computer?.gameId;
+  return { ...state, computer: nav, lastGames: moved ? { ...state.lastGames, [nav.hostId]: nav.gameId! } : state.lastGames };
 }
 
 /** The focused tile left the snapshot (it is hidden): the first tile of the tab, or the tab row when the tab is empty. */
@@ -143,13 +193,14 @@ export function reconcileUpdate(state: FocusState, update: UpdateSnapshot): Focu
   return state.zone === 'update' && !update.available ? { ...state, zone: 'settings' } : state;
 }
 
-/** What the Shell draws now, for `viewChanged` (AD-26): the settings, or the home screen with its tab. */
+/** What the Shell draws now, for `viewChanged` (AD-26): the screen of a computer, the settings, or the home screen with its tab. */
 export function viewOf(state: FocusState): ViewChanged {
+  if (state.computer !== null) return { view: 'computer', hostId: state.computer.hostId };
   return state.settings.open ? { view: 'settings' } : { view: 'home', tab: state.activeTab };
 }
 
 /** Intent do wysłania przez most. */
-export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | SettingIntent;
+export type FocusIntent = { type: 'launchApp' | 'restartApp' | 'closeApp'; appId: string } | { type: 'installUpdate' } | ComputerIntent | SettingIntent;
 
 export interface ActionResult {
   state: FocusState;
@@ -165,6 +216,8 @@ export interface ActionResult {
  * Header: Up in `tabs` goes to the settings button. On it, OK (`press`) opens the settings, Down goes to `tabs` and Left goes to the
  * update button when there is an offer. On the update button (ticket 11.14), Right goes to the settings button, Down goes to `tabs` and
  * OK (`press`) in `idle` and `failed` gives the Intent `installUpdate`. While the settings are open, `settingsNav` takes every Action.
+ * OK (`press`) on the tile of a computer opens its screen, when `moonlight` has it; while it is open, `computerNav` takes every Action but Back
+ * and Home. `now` is the clock of the 500 ms rule of that screen.
  */
 export function applyAction(
   state: FocusState,
@@ -172,7 +225,9 @@ export function applyAction(
   action: Action,
   update: UpdateSnapshot = NO_UPDATE,
   values: ShellSettings | null = null,
+  now = 0,
 ): ActionResult {
+  if (state.computer !== null) return applyScreenAction(state, state.computer, apps, action, now);
   if (state.settings.open) {
     const step = applySettingsAction(state.settings, action, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };
@@ -206,8 +261,13 @@ export function applyAction(
     case 'ok': {
       if (state.zone !== 'tiles') return { state };
       const focused = tiles.find((app) => app.appId === state.focusedAppId);
-      // A computer of Moonlight has no action yet (its screen is ticket 3.4): OK and long OK do nothing.
-      if (!focused || focused.computer !== null) return { state };
+      if (!focused) return { state };
+      // The tile of a computer opens its screen; long OK has no menu (AD-29).
+      if (focused.computer !== null) {
+        const computer = state.moonlight?.computers.find((entry) => entry.hostId === focused.appId);
+        if (action.phase !== 'press' || computer === undefined) return { state };
+        return { state: { ...state, computer: openComputer(computer, state.lastGames[computer.hostId]) } };
+      }
       const openMenu = { state: { ...state, menu: { appId: focused.appId, item: 0 } } };
       if (action.phase === 'long') {
         return focused.state === 'background' || focused.state === 'failed' ? openMenu : { state };
@@ -246,6 +306,7 @@ export type ClickTarget =
   | { kind: 'tile'; appId: string }
   | { kind: 'menuItem'; item: number }
   | { kind: 'menuBackdrop' }
+  | ComputerTarget
   | SettingsTarget;
 
 const PRESS: Action = { kind: 'ok', phase: 'press', source: 'keyboard', tsMono: 0 };
@@ -290,8 +351,17 @@ export function applyClick(
   update: UpdateSnapshot = NO_UPDATE,
   values: ShellSettings | null = null,
   shellOsk = false,
+  now = 0,
 ): ActionResult {
   if (shellOsk) return { state };
+  if (target.kind === 'game' || target.kind === 'computerButton') {
+    // Without the screen these targets are late and do nothing.
+    const computer = shownComputer(state);
+    if (state.computer === null || computer === undefined) return { state };
+    const step = computerClick(state.computer, computer, target, now);
+    return { state: atComputer(state, step.nav), intent: step.intent };
+  }
+  if (state.computer !== null) return { state };
   if (isSettingsTarget(target)) {
     const step = applySettingsClick(state.settings, target, values, [...apps]);
     return { state: { ...state, settings: step.nav }, intent: step.intent };

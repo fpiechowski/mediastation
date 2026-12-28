@@ -47,7 +47,7 @@ describe('bridge', () => {
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null },
     });
 
     emit(snapshot([app], 1));
@@ -75,7 +75,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const payload = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false };
+    const payload = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null };
 
     emit({ v: 1, type: 'snapshot', payload: { ...payload, shellOsk: true } });
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 2, shellOsk: false } });
@@ -92,7 +92,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const payload = { screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, computersUnreadable: false };
+    const payload = { screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, computersUnreadable: false, configRecovery: null };
 
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 1 } });
     emit({ v: 1, type: 'snapshot', payload: { ...payload, rev: 2, userName: null } });
@@ -106,7 +106,7 @@ describe('bridge', () => {
     const onSnapshot = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     connectBridge(onSnapshot, () => {});
-    const { update: _update, ...withoutUpdate } = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false };
+    const { update: _update, ...withoutUpdate } = { rev: 1, screen: 'placeholder', configErrors: [], apps: [], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null };
     const send = (rev: number, update: unknown) => emit({ v: 1, type: 'snapshot', payload: { ...withoutUpdate, rev, update } });
 
     send(1, { available: false, version: null, phase: 'idle' });
@@ -133,7 +133,7 @@ describe('bridge', () => {
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null },
     });
 
     emit(snapshot([app], 1));
@@ -155,7 +155,7 @@ describe('bridge', () => {
     const snapshot = (apps: unknown[], rev: number) => ({
       v: 1,
       type: 'snapshot',
-      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false },
+      payload: { rev, screen: 'placeholder', configErrors: [], apps, focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null },
     });
 
     emit(snapshot([app], 1));
@@ -181,7 +181,7 @@ describe('bridge', () => {
       appId: 'host-1', category: 'game', state: 'notRunning', title: 'TEST-PC-1', icon: null, type: 'moonlight', contentTitle: null, unavailableReason: null,
       computer: { state: 'sleeping', game: { title: 'TEST-GAME-1' } },
     };
-    emit({ v: 1, type: 'snapshot', payload: { rev: 1, screen: 'placeholder', configErrors: [], apps: [app], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false } });
+    emit({ v: 1, type: 'snapshot', payload: { rev: 1, screen: 'placeholder', configErrors: [], apps: [app], focusRequest: null, shellOsk: false, update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', computersUnreadable: false, configRecovery: null } });
 
     expect(onSnapshot).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledTimes(1);
@@ -473,17 +473,53 @@ describe('the program list (AD-26)', () => {
   });
 });
 
+describe('the recovery part of a snapshot (AD-24)', () => {
+  const recovery = { language: 'en', folder: 'C:\\data\\config', firstAction: 'restore', restarting: false };
+  const snapshot = (rev: number, root: object) => ({
+    v: 1,
+    type: 'snapshot',
+    payload: {
+      rev, screen: 'configError', configErrors: [], apps: [], focusRequest: null, shellOsk: false,
+      update: { available: false, version: null, phase: 'idle' }, userName: '', computersUnreadable: false, ...root,
+    },
+  });
+
+  it('takes a part or null, and drops a broken one or a snapshot without the member', () => {
+    const { emit } = stubWebview();
+    const onSnapshot = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(onSnapshot, () => {});
+
+    const good = [null, recovery, { ...recovery, language: 'pl', firstAction: 'startOver', restarting: true }];
+    good.forEach((configRecovery, index) => emit(snapshot(index + 1, { configRecovery })));
+    expect(onSnapshot).toHaveBeenCalledTimes(good.length);
+
+    const bad = [undefined, {}, 'on', { ...recovery, language: 'de' }, { ...recovery, folder: 5 }, { ...recovery, firstAction: 'reset' }, { ...recovery, restarting: 'no' }];
+    bad.forEach((configRecovery, index) => emit(snapshot(index + 10, { configRecovery })));
+    emit(snapshot(30, {}));
+    expect(onSnapshot).toHaveBeenCalledTimes(good.length);
+  });
+
+  it('sends configRecovery with the action', () => {
+    const { postMessage } = stubWebview();
+
+    sendIntent('configRecovery', { action: 'startOver' });
+
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({ v: 1, type: 'configRecovery', payload: { action: 'startOver' } });
+  });
+});
+
 describe('the computers of Moonlight in a snapshot (AD-29)', () => {
   const tile = {
     appId: 'host-00000000-0000-4000-8000-000000000001', category: 'game', state: 'notRunning', title: 'TEST-PC-1',
     icon: null, type: 'moonlight', contentTitle: null, unavailableReason: null,
   };
-  const snapshot = (computer: unknown, rev: number, root: object = { computersUnreadable: false }) => ({
+  const snapshot = (computer: unknown, rev: number, root: object = { computersUnreadable: false, configRecovery: null }) => ({
     v: 1,
     type: 'snapshot',
     payload: {
       rev, screen: 'placeholder', configErrors: [], apps: [{ ...tile, computer }], focusRequest: null, shellOsk: false,
-      update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', ...root,
+      update: { available: false, version: null, phase: 'idle' }, userName: 'Ola', configRecovery: null, ...root,
     },
   });
 
@@ -514,5 +550,76 @@ describe('the computers of Moonlight in a snapshot (AD-29)', () => {
       ['viewChanged', { view: 'home', tab: 'game' }],
       ['viewChanged', { view: 'settings' }],
     ]);
+  });
+});
+
+describe('the computers of Moonlight and their games (AD-29)', () => {
+  const game = { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' } };
+  const computer = { hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [game, { ...game, gameId: 2, cover: null }] };
+  const moonlight = (rev: number, part: object = {}, payload: object = {}) => ({
+    v: 1,
+    type: 'moonlight',
+    payload: { rev, moonlightAppId: 'moonlight', computers: [{ ...computer, ...part }], ...payload },
+  });
+
+  const connect = () => {
+    const { emit, postMessage } = stubWebview();
+    const onMoonlight = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, undefined, undefined, undefined, undefined, onMoonlight);
+    return { emit, postMessage, onMoonlight, warn };
+  };
+
+  it('takes the message and drops an older rev', () => {
+    const { emit, onMoonlight } = connect();
+
+    emit(moonlight(2));
+    emit(moonlight(1));
+    emit(moonlight(3, {}, { moonlightAppId: null }));
+
+    expect(onMoonlight.mock.calls.map(([message]) => message.rev)).toEqual([2, 3]);
+  });
+
+  it.each([
+    ['an image without a host', { games: [{ ...game, cover: { file: 'a.png' } }] }],
+    ['an image of an unknown host', { games: [{ ...game, cover: { host: 'covers', file: 'a.png' } }] }],
+    ['a game without its cover member', { games: [{ gameId: 1, title: 'TEST-GAME-1' }] }],
+    ['an unknown state', { state: 'asleep' }],
+    ['an unknown list state', { listState: 'old' }],
+    ['a computer without games', { games: undefined }],
+    ['a computer without a name', { name: undefined }],
+  ])('drops a message with %s and logs no name', (_, part) => {
+    const { emit, onMoonlight, warn } = connect();
+
+    emit(moonlight(1, part));
+
+    expect(onMoonlight).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
+
+  it('sends refreshHosts and openMoonlight', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'refreshHosts', hostId: 'host-1' });
+    sendFocusIntent({ type: 'openMoonlight' });
+
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['refreshHosts', { hostId: 'host-1' }],
+      ['openMoonlight', {}],
+    ]);
+  });
+
+  it('takes an action with the app that Home left, and drops one with a wrong value', () => {
+    const { emit } = stubWebview();
+    const onAction = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, onAction);
+    const home = { kind: 'home', phase: 'press', source: 'keyboard', tsMono: 1 };
+
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: 'moonlight' } });
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: null } });
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: 5 } });
+
+    expect(onAction).toHaveBeenCalledTimes(2);
   });
 });

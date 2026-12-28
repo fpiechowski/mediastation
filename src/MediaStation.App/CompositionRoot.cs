@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Windows;
@@ -311,12 +312,17 @@ public static class CompositionRoot
         var moonlightMemory = result.Config is null ? CatalogMemory.Empty : MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log);
         if (result.Config is { } withoutComputers)
         {
-            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer())] } };
+            result = result with { Config = withoutComputers with { Computers = [.. moonlightMemory.Computers.Select(static computer => computer.ToComputer(Paths.Images))] } };
             Config = result.Config;
         }
 
+        // AD-24: only a start with config errors reads the copies in last-good\ and the probation file, for the buttons of the error screen.
+        var recovery = result.Config is null
+            ? ConfigRecoverySource.Read(ConfigDir, load, _install?.CurrentVersion, new ProbationFileStore(Paths.Probation).Read, CultureInfo.CurrentUICulture.Name)
+            : null;
+
         // Bootstrap ma rev 0 i nie jest logowany: pierwszy snapshot z Orchestratora ma rev 1.
-        var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0);
+        var snapshot = ShellSnapshotFactory.FromConfig(result, rev: 0, recovery?.Context.Snapshot(restarting: false));
 
         // Most powstaje przed pętlą, więc tylko ten delegat czyta ją leniwie. Zegar mostu ma skalę Action.TsMono (ms od startu systemu, jak `time` hooka LL), żeby próg świeżości był spójny.
         OrchestratorLoop? postsTo = null;
@@ -400,7 +406,8 @@ public static class CompositionRoot
                 updateEndpoint is not null,
                 result.Errors,
                 WindowsClockFormat.Current(),
-                HostSelection.ReadServiceManifests(config.Apps, Path.Combine(AppContext.BaseDirectory, "page"), BrowserPlatform.ReadFile, log)),
+                HostSelection.ReadServiceManifests(config.Apps, Path.Combine(AppContext.BaseDirectory, "page"), BrowserPlatform.ReadFile, log),
+                recovery?.Context),
             commands => router!.Dispatch(commands),
             bridge.Publish,
             bridge.PublishAction,
@@ -408,7 +415,8 @@ public static class CompositionRoot
             bridge.PublishSettings,
             bridge.PublishSettingResult,
             bridge.PublishText,
-            bridge.PublishPrograms);
+            bridge.PublishPrograms,
+            bridge.PublishMoonlight);
         postsTo = loop;
 
         var hosts = HostSelection.BuildHosts<IAppHostPort>(
@@ -550,7 +558,7 @@ public static class CompositionRoot
         // and before the first connection.
         var moonlightKey = new MoonlightClientKey(MoonlightClientKey.ContainerName, log);
         moonlightKey.SweepAtStart();
-        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time);
+        var moonlightCatalog = new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images);
 
         // E01-REQ-13: a change of the hour format in Windows reaches the clock of the Shell without a restart.
         var regionSource = new SystemEventsRegionSource(log, clock => loop.Post(new ClockFormatChanged(clock)));
@@ -578,7 +586,16 @@ public static class CompositionRoot
             loop.Post,
             availability,
             programList,
-            moonlightCatalog);
+            moonlightCatalog,
+            recovery is null
+                ? null
+                : new ConfigRecoveryExecutor(
+                    new ConfigRepair(ConfigDir, time),
+                    recovery.Plan,
+                    recovery.Copies,
+                    loop.Post,
+                    code => app.Dispatcher.BeginInvoke(() => app.Shutdown(code)),
+                    log));
 
         loop.Start();
         readinessGate.Attach(preferences.OpenWrites, loop.Post);

@@ -220,3 +220,12 @@ public sealed record DownloadUpdate(long CmdId, string Version) : UpdateCommand(
 /// <see cref="ErrorCode.PreferencesWriteFailed"/>. <see cref="Initial"/> holds the start values that are not on disk yet (DW-590): the same write adds them before the change.
 /// </summary>
 public sealed record ApplyPreferenceChange(long CmdId, PreferenceChange Change, Preferences? Initial = null) : Command(CmdId);
+
+/// <summary>
+/// The repair of <c>config\</c> after <c>restore</c> or <c>startOver</c> on the config error screen (AD-24), with the steps of the plan that gave
+/// the button. It answers <see cref="CommandCompleted"/> or <see cref="CommandFailed"/> with <see cref="ErrorCode.ConfigRepairFailed"/>.
+/// </summary>
+public sealed record RepairConfig(long CmdId, ConfigRecoveryAction Action) : Command(CmdId);
+
+/// <summary>End the process with <c>ExitCode.RestartRequested</c>, so the supervisor starts it again at once (AD-24). Fire-and-forget.</summary>
+public sealed record RequestRestart(long CmdId) : Command(CmdId);

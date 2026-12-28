@@ -10,10 +10,12 @@ public class ShellSettingsBridgeTests
     private static readonly string ShellUri = ShellOrigin.Uri.ToString();
     private const string ReadyJson = """{"v":1,"type":"ready","payload":null}""";
 
-    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false);
+    private static ShellSnapshot Snap(long rev) => new(rev, ShellScreen.Placeholder, [], [], null, false, UpdateSnapshot.None, "", false, null);
 
     private static ShellSettings Values(long rev) =>
         new(rev, SettingsLanguage.Pl, UiLanguage.Pl, SettingsLanguage.Pl, ClockFormat.H24, new AutostartSettings(true, null), [], "");
+
+    private static ShellMoonlight Computers(long rev) => new(rev, null, []);
 
     private static SettingResult Answer(string changeId) => new(changeId, true, null, null);
 
@@ -139,6 +141,29 @@ public class ShellSettingsBridgeTests
         Assert.Empty(outbox.Drain());
     }
 
+    // Ticket 3.4 (AD-29): the message of the screen of a computer comes after the settings, and only the newest one is kept, also before ready.
+    [Fact]
+    public void The_drain_gives_the_latest_moonlight_between_the_settings_and_the_program_list()
+    {
+        var outbox = new ShellOutbox(Snap(0), () => 100);
+        outbox.PublishMoonlight(Computers(1));
+        Assert.Empty(outbox.Drain());
+        Assert.Equal(1, outbox.LatestMoonlight!.Rev);
+        outbox.MarkReady();
+
+        Assert.True(outbox.PublishPrograms(new ShellPrograms([])));
+        Assert.False(outbox.PublishMoonlight(Computers(2)));
+        Assert.False(outbox.PublishMoonlight(Computers(3)));
+        Assert.False(outbox.PublishSettings(Values(1)));
+
+        Assert.Collection(
+            outbox.Drain(),
+            delivery => Assert.IsType<ShellDelivery.SettingsDelivery>(delivery),
+            delivery => Assert.Equal(3, Assert.IsType<ShellDelivery.MoonlightDelivery>(delivery).Moonlight.Rev),
+            delivery => Assert.IsType<ShellDelivery.ProgramsDelivery>(delivery));
+        Assert.Empty(outbox.Drain());
+    }
+
     // Ticket 2.6 (AD-26): the program list comes after the settings and before the results, and is not kept before ready.
     [Fact]
     public void The_drain_gives_the_program_list_between_the_settings_and_the_results()
@@ -227,6 +252,33 @@ public class ShellSettingsBridgeTests
 
         Assert.Equal(["snapshot", "settings", "snapshot", "settings"], Types(view));
         Assert.Contains("\"rev\":7", view.Sent[3], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Each_ready_gets_the_computers_after_the_snapshot_and_the_settings()
+    {
+        var (bridge, view, _) = Bridge();
+        bridge.Publish(Snap(1));
+        bridge.PublishMoonlight(Computers(4));
+        bridge.PublishSettings(Values(7));
+
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+
+        Assert.Equal(["snapshot", "settings", "moonlight"], Types(view));
+        Assert.Contains("\"rev\":4", view.Sent[2], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_computers_that_change_after_ready_are_sent()
+    {
+        var (bridge, view, _) = Bridge();
+        bridge.Publish(Snap(1));
+        bridge.OnWebMessage(() => ReadyJson, ShellUri);
+
+        bridge.PublishMoonlight(Computers(5));
+
+        Assert.Equal("moonlight", Types(view)[^1]);
+        Assert.Contains("\"rev\":5", view.Sent[^1], StringComparison.Ordinal);
     }
 
     [Fact]

@@ -15,7 +15,7 @@ namespace MediaStation.App.Orchestrator;
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
 /// <see cref="SendOskAction"/>, <see cref="FocusOskDone"/> i <see cref="SetLanguage"/> do <see cref="IOskPort"/>, <see cref="ReadAutostart"/> i <see cref="SetAutostart"/>
 /// do <see cref="IAutostartPort"/>, <see cref="ReadPrograms"/> do <see cref="IProgramListPort"/>, <see cref="CheckAvailability"/> to <see cref="IAvailabilityPort"/> (which also takes each <see cref="SetAppRegistry"/>), a <see cref="SetInputRouting"/>
-/// do <see cref="IInputRoutingPort"/>, <see cref="ReadMoonlightStore"/> and <see cref="AskMoonlightComputers"/> to <see cref="IMoonlightCatalog"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
+/// do <see cref="IInputRoutingPort"/>, <see cref="ReadMoonlightStore"/>, <see cref="AskMoonlightComputers"/> and <see cref="ReadMoonlightGames"/> to <see cref="IMoonlightCatalog"/>, <see cref="RepairConfig"/> and <see cref="RequestRestart"/> to <see cref="IConfigRecoveryPort"/>. Komenda bez portu i komenda dla nieznanej aplikacji kończą się wpisem
 /// <c>warn</c>, nigdy wyjątkiem.
 /// <see cref="SetAppRegistry"/> goes once to each distinct host. An app command with an unknown <c>appId</c> is also answered with
 /// <see cref="CommandFailed"/> <see cref="ErrorCode.AppNotRegistered"/>.
@@ -40,6 +40,7 @@ public sealed class CommandRouter
     private readonly IAvailabilityPort? _availability;
     private readonly IProgramListPort? _programs;
     private readonly IMoonlightCatalog? _moonlight;
+    private readonly IConfigRecoveryPort? _configRecovery;
     private readonly Action<IOrchestratorMessage>? _post;
     private readonly ILog _log;
 
@@ -59,7 +60,8 @@ public sealed class CommandRouter
         Action<IOrchestratorMessage>? post = null,
         IAvailabilityPort? availability = null,
         IProgramListPort? programs = null,
-        IMoonlightCatalog? moonlight = null)
+        IMoonlightCatalog? moonlight = null,
+        IConfigRecoveryPort? configRecovery = null)
     {
         ArgumentNullException.ThrowIfNull(hosts);
         ArgumentNullException.ThrowIfNull(windowManager);
@@ -84,6 +86,7 @@ public sealed class CommandRouter
         _availability = availability;
         _programs = programs;
         _moonlight = moonlight;
+        _configRecovery = configRecovery;
         _post = post;
         _log = log;
     }
@@ -224,6 +227,9 @@ public sealed class CommandRouter
                 case AskMoonlightComputers ask when _moonlight is not null:
                     _moonlight.Ask(ask);
                     break;
+                case ReadMoonlightGames games when _moonlight is not null:
+                    _moonlight.ReadGames(games);
+                    break;
                 case ApplyUpdate apply when _update is not null:
                     _update.Apply(apply);
                     break;
@@ -235,6 +241,12 @@ public sealed class CommandRouter
                     break;
                 case ApplyPreferenceChange preference when _preferences is not null:
                     _preferences.Apply(preference);
+                    break;
+                case RepairConfig repair when _configRecovery is not null:
+                    _configRecovery.Repair(repair);
+                    break;
+                case RequestRestart restart when _configRecovery is not null:
+                    _configRecovery.Restart(restart);
                     break;
                 default:
                     _log.Warn(Src, "commandWithoutPort", new Dictionary<string, object?>

@@ -122,7 +122,25 @@ class LeadStateTest(unittest.TestCase):
         self.write("process-state.md", "status: running\n")
         self.assertEqual(ls.main(["--folder", "%LEAD_STATE_TEST_DIR%" if os.name == "nt" else "$LEAD_STATE_TEST_DIR",
                                   "--now", "2026-12-04 13:00"]), 0)
-        self.assertEqual(ls.main(["--folder", str(self.dir / "missing")]), 1)
+        missing = str(self.dir / "missing")
+        self.assertEqual(ls.main(["--folder", missing, "--state-folder", missing]), 1)
+        self.assertEqual(ls.main(["--folder", missing, "--state-folder", str(self.dir)]), 0)
+
+    def test_both_folders_are_read_and_the_state_folder_wins(self):
+        state = self.dir / "state"
+        state.mkdir()
+        self.write("program-state.md", "status: running\n")  # moved: the old copy does not count
+        self.write("backlog-state.md", "status: running\n")  # not moved yet
+        (state / "program-state.md").write_text("status: done\n", encoding="utf-8")
+        (state / "process-state.md").write_text("status: running\n", encoding="utf-8")
+        out = ls.scan(self.dir, [], NOW, True, state)
+        self.assertEqual([(Path(e["file"]).parent.name == "state", e["kind"], e["verdict"]) for e in out["leads"]],
+                         [(False, "backlog", "running"), (True, "process", "running"), (True, "program", "stopped")])
+        self.assertEqual(len(ls.scan(None, [], NOW, True, state)["leads"]), 2)
+
+    def test_relative_state_folder_starts_at_the_main_checkout(self):
+        self.assertEqual(ls.state_folder(".leads"), ls.main_checkout() / ".leads")
+        self.assertEqual(ls.state_folder(str(self.dir)), self.dir)
 
     def test_undecodable_bytes_do_not_crash(self):
         self.write("program-state.md", "")

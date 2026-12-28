@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-211"
 remote: "nimbalyst://MED-211"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Sekcja Moonlight pokazuje program, komputery i drogę do dodania komputera
@@ -55,6 +55,12 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 - **E03-REQ-10 — Świeżość:** Core shall liczyć to pole przy każdej odpowiedzi, a nieudane `setMoonlightProgram` shall go nie zmieniać.
 - **E03-REQ-10 — Null:** WHEN pole jest `null`, lista shall nie mieć podpisu, a fokus startowy shall stać na pierwszym wierszu.
 - **E03-REQ-10 — Program bez ikony (UX-40):** IF program na liście w sekcji Moonlight nie ma ikony, THEN Shell shall pokazać w jego wierszu symbol `web_asset`.
+- **E03-REQ-09 — Nieudany start okna (UX-49):** IF „Otwórz Moonlight” na ekranie komputera nie otworzy okna, THEN linia pod nazwą komputera shall mówić „Nie udało się otworzyć Moonlight. Spróbuj jeszcze raz.” z klucza `computer.openMoonlightFailed`.
+- **E03-REQ-09 — Nieudany start bez Moonlight (UX-49):** IF powodem jest `moonlightMissing`, THEN linia shall mówić „Nie ma tu Moonlight. Zainstaluj go, a MediaStation znajdzie go sama.” z jednego klucza wspólnego z sekcją Moonlight.
+- **E03-REQ-09 — Ekran po nieudanym starcie (UX-49):** WHEN linia pokazuje ten tekst, Shell shall zostawić ekran, komunikat, przyciski i fokus, a następne OK na „Otwórz Moonlight” shall próbować znowu.
+- **E03-REQ-09 — Koniec linii (UX-49):** WHEN użytkownik naciśnie następny raz OK na przycisku albo wyjdzie z ekranu, linia shall wrócić do stanu komputera.
+- **E03-REQ-09 — Dodaj komputer (UX-49):** IF „Otwórz Moonlight” na podstronie „Dodaj komputer” nie otworzy okna, THEN nagłówek shall pokazać te same teksty z tych samych kluczy w miejscu „Zapisano”.
+- **E03-REQ-09 — Wpis o nieudanym starcie:** IF wpis całej aplikacji jest `Unavailable` i start z tych przycisków nie rusza, THEN MediaStation shall zapisać to w logu bez nazwy i adresu komputera.
 
 ## Invariants & Boundaries
 
@@ -71,6 +77,7 @@ Sekcja Moonlight to panel, którego użyje też kreator (INV-2).
 | E03-REQ-11 | „Otwórz Moonlight” i Home; link | powrót na podstronę; wpis `link` | Orchestrator, L3 |
 | E03-REQ-10 | znaleziony i wskazany; inna wielkość liter; dwie pozycje z tym `exe`; brak na liście; brak Moonlight | właściwy klucz albo `null` | Orchestrator, `CoreMessageContractTests`, `bridge.test.ts`, `settingsNav.test.ts` |
 | E03-REQ-10 | program na liście bez ikony | wiersz z symbolem `web_asset` | L3 |
+| E03-REQ-09 (UX-49) | start `Failed` i wpis `Unavailable` z `moonlightMissing`, z ekranu komputera i z „Dodaj komputer”, `pl` i `en`; potem OK i wyjście | właściwy tekst w linii albo nagłówku; fokus bez ruchu; linia wraca do stanu; wpis w logu | Orchestrator, L3, `CoreMessageContractTests` |
 | E03-REQ-10 | wskazany Moonlight inny niż w `settings.json`; kafelek programu z tym plikiem | brak adopcji przez host `native` | `NativeAppHostTests` |
 | E03-REQ-10 | wskazany Moonlight inny niż w `settings.json`; kafelek programu z tym plikiem i gra | kafelek jest klientem: `StartApp` gry dopiero po `ProcessExited` kafelka | Orchestrator |
 | Stan w sekcji (E03-REQ-11) | sztuczny czas; fokus na liście sekcji i w panelu; podstrony; aplikacja na wierzchu; wygaszenie | rundy w 0, 20 i 40 s; `moonlightSection` tylko przy widocznej liście; po wyjściu zero zapytań przez 60 s | Orchestrator, host na loopbacku, `settingsNav.test.ts` |
@@ -90,7 +97,7 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 
 ## Notes
 
-- Assumption: program to Moonlight, gdy zasób wersji pliku ma jego nazwę produktu (AD-29). Wartość potwierdza bilet 3.10 z raportu sondy.
+- Fakt (2026-12-27 (auto), Sofia, ran on ALDER): raport sondy z UM760 (`_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json`) podaje `ProductName` = `Moonlight` i wersję `6.2.0.0`. Program jest Moonlight po `ProductName` (AD-29); `FileDescription` to „Moonlight Game Streaming Client”.
 - Gdy bilet 3.2 lub 3.4 pokazuje brak Moonlight jeszcze po staremu, ten bilet to zmienia.
 - Pole `moonlightProgramKey` opisuje AD-26 „Obecny program Moonlight”. Bilet 2.6 go nie buduje.
 - Zbudowane w 2.11: `CompositionRoot` podaje hostowi `native` klienta Moonlight raz, przy starcie, z `settings.json` albo z folderu domyślnego (`ForeignProcesses.MoonlightClient`). Ten bilet zmienia to na skuteczny program.
@@ -98,3 +105,5 @@ Verify: Testy .NET bez `Desktop`, `npm test` i `npm run test:edge` przechodzą. 
 - Odczyt listy programów nie ma limitu czasu (DW-605, backlog); ta sekcja go nie zmienia.
 - Listę bez zdania o administratorze (UX-38) opisuje AD-26 „Program administratora”. Ikonę i symbol bez ikony (UX-40) opisuje AD-26 „Host obrazka”.
 - AD, które bilet buduje: dopisz `[zbudowane, ticket <ref>, <data> (auto)]` przy zbudowanym punkcie reguły.
+- DW-636 (`deferred-work.md`): ten bilet go zamyka. „Otwórz Moonlight” z paska po nieudanym starcie (bilet 3.6) podlega tym samym kryteriom; ten z biletów 3.6 i 3.8, który powstaje później, sprawdza to testem.
+- Decision (2026-12-27 (auto), Sofia, ran on ALDER): dodane kryteria `E03-REQ-09` z UX-49. Wpis w logu przy `Unavailable` pochodzi z DW-636.

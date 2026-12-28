@@ -19,6 +19,7 @@ public static class MessageTypes
         typeof(CloseApp),
         typeof(RestartApp),
         typeof(InstallUpdate),
+        typeof(ConfigRecovery),
         typeof(ChangeSetting),
         typeof(OpenTextField),
         typeof(CommitText),
@@ -26,6 +27,8 @@ public static class MessageTypes
         typeof(TextTyped),
         typeof(RequestPrograms),
         typeof(ViewChanged),
+        typeof(RefreshHosts),
+        typeof(OpenMoonlight),
         typeof(ReadPrograms),
         typeof(ProgramsRead),
         typeof(SetInputRouting),
@@ -53,6 +56,7 @@ public static class MessageTypes
         typeof(CheckAvailability),
         typeof(ReadMoonlightStore),
         typeof(AskMoonlightComputers),
+        typeof(ReadMoonlightGames),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),
@@ -65,6 +69,8 @@ public static class MessageTypes
         typeof(CheckForUpdate),
         typeof(DownloadUpdate),
         typeof(ApplyPreferenceChange),
+        typeof(RepairConfig),
+        typeof(RequestRestart),
         typeof(ScheduleTimer),
         typeof(CancelTimer),
         typeof(CommandCompleted),
@@ -81,6 +87,7 @@ public static class MessageTypes
         typeof(AvailabilityRead),
         typeof(MoonlightStoreRead),
         typeof(MoonlightComputerRead),
+        typeof(MoonlightGamesRead),
         typeof(DisplayStateChanged),
         typeof(AppWindowAttached),
         typeof(ProcessExited),
@@ -127,7 +134,7 @@ public static class MessageTypes
         foreach (var type in types)
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(type.Name);
-            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType or Envelope.ProgramsType || textFieldNames.Contains(name))
+            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType or Envelope.ProgramsType or Envelope.MoonlightType || textFieldNames.Contains(name))
             {
                 throw new InvalidOperationException(
                     $"Nazwa '{name}' jest zarezerwowana dla koperty mostu i nie może być w {nameof(MessageTypes)}.");

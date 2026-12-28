@@ -29,6 +29,7 @@ public sealed class OrchestratorLoop : IDisposable
     private readonly Action<SettingResult>? _publishSettingResult;
     private readonly Action<TextFieldMessage>? _publishText;
     private readonly Action<ShellPrograms>? _publishPrograms;
+    private readonly Action<ShellMoonlight>? _publishMoonlight;
     private readonly ILog _log;
     private readonly BlockingCollection<IOrchestratorMessage> _queue = new();
 
@@ -47,7 +48,8 @@ public sealed class OrchestratorLoop : IDisposable
         Action<ShellSettings>? publishSettings = null,
         Action<SettingResult>? publishSettingResult = null,
         Action<TextFieldMessage>? publishText = null,
-        Action<ShellPrograms>? publishPrograms = null)
+        Action<ShellPrograms>? publishPrograms = null,
+        Action<ShellMoonlight>? publishMoonlight = null)
     {
         ArgumentNullException.ThrowIfNull(orchestrator);
         ArgumentNullException.ThrowIfNull(dispatch);
@@ -61,6 +63,7 @@ public sealed class OrchestratorLoop : IDisposable
         _publishAction = publishAction;
         _publishSettings = publishSettings;
         _publishPrograms = publishPrograms;
+        _publishMoonlight = publishMoonlight;
         _publishSettingResult = publishSettingResult;
         _publishText = publishText;
         _log = log;
@@ -542,6 +545,11 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.Settings is { } settings)
                 {
                     _publishSettings?.Invoke(settings);
+                }
+
+                if (result.Moonlight is { } moonlight)
+                {
+                    _publishMoonlight?.Invoke(moonlight);
                 }
 
                 if (result.Programs is { } programs)

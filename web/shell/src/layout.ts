@@ -42,6 +42,21 @@ export function rowOffset(index: number, count: number): number {
   return Math.min(Math.max(0, min), max) || 0;
 }
 
+/** The grid of covers (DESIGN.md → cover-grid, cover-tile): from `appsTop`, six columns of 240×320. */
+export const APPS_TOP = 292;
+export const COVER_HEIGHT = 320;
+/** From the top of a cover to the bottom of its name under the focused cover: the cover, the gap, the line and the shift of the name. */
+export const COVER_ROW_EXTENT = COVER_HEIGHT + 14 + 34 + 12;
+export const COVER_ROW_STEP = COVER_HEIGHT + 14 + 34 + 40;
+/** title-safe-y: 5% of the height. */
+export const TITLE_SAFE_Y = 54;
+export const SCREEN_HEIGHT = 1080;
+
+/** The vertical shift (px, zero or negative) of the grid that keeps the row `row` of covers with its name in title-safe. */
+export function gridOffset(row: number): number {
+  return Math.min(0, SCREEN_HEIGHT - TITLE_SAFE_Y - (APPS_TOP + row * COVER_ROW_STEP + COVER_ROW_EXTENT));
+}
+
 /** The vertical shift (px, zero or negative) that keeps the row of an open text field above the on-screen keyboard. */
 export function fieldShift(rowTop: number): number {
   return Math.min(0, KEYBOARD_TOP - FIELD_GAP - (rowTop + ROW_HEIGHT));
