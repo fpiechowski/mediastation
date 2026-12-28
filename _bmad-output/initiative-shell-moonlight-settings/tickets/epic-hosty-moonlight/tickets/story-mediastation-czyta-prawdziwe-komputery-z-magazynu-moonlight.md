@@ -14,7 +14,7 @@ context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 tracker_id: "MED-214"
 remote: "nimbalyst://MED-214"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # MediaStation czyta prawdziwe komputery z magazynu Moonlight
