@@ -52,7 +52,7 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 - **E05-REQ-06 — Dokumentacja:** WHEN wychodzi wydanie stabilne wyższe niż każde widoczne wydanie stabilne w publicznym repo, workflow wydania shall skopiować `docs/user/**` do tego repo; każde inne wydanie shall jej nie zmieniać.
 - **E05-REQ-07 — Wyzwalacze CI:** MediaStation shall uruchamiać `ci.yml` tylko dla pushu na `master` i `release/**` oraz dla pull requesta, i pomijać zmiany, których nie czyta żaden test.
 - **E05-REQ-08 — Bez drugiej bramki:** WHEN ten sam commit ma zielony bieg `ci.yml` z pełną bramką, workflow wydania shall nie powtarzać bramki; IF takiego biegu nie ma albo nie da się go sprawdzić, THEN shall uruchomić bramkę.
-- **E05-REQ-09 — Czas na 2 rdzeniach:** MediaStation shall mieć zapisany pomiar czasu bramki na 2 rdzeniach, a limit czasu joba i kroków shall z niego wynikać.
+- **E05-REQ-09 — Czas na 2 rdzeniach:** MediaStation shall mieć limit czasu joba i kroków bramki z zapisanego obliczenia dla 2 rdzeni z zapasem, oznaczonego jako szacunek.
 - **E05-REQ-10 — Zapas bez minut:** MediaStation shall pozwalać zbudować paczkę lokalnie i opublikować ją tym samym skryptem, którego używa workflow.
 - **E05-REQ-11 (OKR-5) — Nowy adres:** WHEN `settings.json` nie ma `update.repo` albo ma starą wartość `fpiechowski/mediastation`, MediaStation shall pytać repo z wydaniami, a przy starej jawnej wartości zapisać `info updateRepoMigrated`.
 - **E05-REQ-12 — Inny adres:** IF `update.repo` ma inną jawną wartość, THEN MediaStation shall używać jej bez zmian.
@@ -80,7 +80,7 @@ Instalacje dostają aktualizacje po zmianie widoczności repo z kodem.
 | po bilecie 5.2 | 8 | Wypycha `master` i sprawdza, że jeden bieg `ci.yml` jest zielony. Czerwony bieg zgłasza. |
 | przed krokiem 9 | decyzja | Wybiera, co dzieje się ponad pulę minut. Domyślnie plan Free bez płatności (0 USD): biegi czekają do następnego miesiąca. |
 | po krokach 7 i 8 | 9 | Sprawdza, że każda znana instalacja ma co najmniej N, i zmienia repo z kodem na prywatne. Strona repo bez logowania daje wtedy błąd 404. |
-| po kroku 9 | 10 | Daje tag wersji testowej z prywatnego repo, aktualizuje instalację testową i sprawdza zużycie minut. |
+| po kroku 9 | 10 | Daje tag wersji testowej z prywatnego repo, aktualizuje instalację testową i sprawdza zużycie minut. Z pierwszego biegu `ci.yml` w prywatnym repo bierze czas bramki; gdy limit czasu nie pasuje, zgłasza to do poprawki (E05-REQ-09). |
 
 Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
 
@@ -89,7 +89,7 @@ Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
 1. Aplikacja w domu autora zaktualizowała się do N+1 z nowego publicznego repo, a kafelki i logowanie zostały bez zmian (OKR-5, INV-5, INV-6).
 2. Publiczne repo ma wydania, zgłoszenia i README, bez kodu i historii.
 3. Dopiero potem użytkownik zmienił repo z kodem na prywatne (INV-9), a prerelease z prywatnego repo dotarł do instalacji testowej.
-4. `ci.yml` w regułach dla prywatnego repo ma zielony bieg, a czas bramki na 2 rdzeniach jest zmierzony.
+4. `ci.yml` w regułach dla prywatnego repo ma zielony bieg, a limity czasu wynikają z zapisanego obliczenia (szacunek). Otwarte do kroku 10: czas bramki z pierwszego biegu CI w prywatnym repo i poprawka limitu, gdy trzeba.
 5. Najwyższe wydanie stabilne kopiuje `docs/user/**` do publicznego repo, a test paczki pilnuje zamkniętej listy publikowanych plików (AD-33).
 
 ## Boundaries
@@ -125,6 +125,7 @@ Do końca kroku 7 repo z kodem zostaje publiczne (INV-9).
   - Ocena: 5.1 i 5.2 można budować obok każdej epiki 2, 3 i 4. 5.3 można budować obok 4.1; z 4.3 nie scalaj jednocześnie, a drugi z nich bierze `master` i bramkę od nowa.
 - Decision (2026-12-27 (auto), Sofia, ran on ALDER): 4 bilety. Nowy bilet 5.4 (AD-33, „Dwa joby”; DW-626, DW-629) stoi po 5.2, bo oba zmieniają `release.yml` i `ReleaseWorkflowTests`. Bilet 5.3 czeka na niego, bo token wolno wpisać dopiero po 5.4.
 - DW-417 (dwie bramki na jeden commit w pull requeście) należy do biletu 5.2.
+- Decision (2026-12-28 (auto), Initiative Lead; zapis: Sofia, ran on ALDER): bilet 5.2 nie mierzy bramki na 2 rdzeniach. Powód: reguła użytkownika z 2026-12-28 (`83e6fce9`, `fp-lead-core`, `references/ticket-builds.md`): „Run no other full gate, also not to measure its time”. Limit `timeout-minutes` wynika z obliczenia (czasy kroków z ostatnich logów bramki scalenia na ALDER i z biegów CI, przeliczone na 2 rdzenie, z zapasem) i jest szacunkiem. Pomiar daje pierwszy bieg CI w prywatnym repo; wtedy limit się poprawia, gdy trzeba. Ten bieg to otwarta pozycja akceptacji, nie spełniona.
 - Bez dowodu z żywego biegu: `live_run` jest `false`. Prawdziwe wydania, aktualizację i prywatne repo sprawdza użytkownik w akceptacji epiki.
 - Decision (2026-12-26 (auto), Epic Lead, ran on ALDER): bilet 5.1 nie dodaje nowego kroku do `tools/run-gates.ps1`. Jego testy wchodzą do istniejących kroków (testy .NET, self-test `tools/check-release-package.ps1`). Nowy krok albo czysty check to osobna decyzja Epic Leada (czas bramki, AD-20).
 - Czas bramki (2026-12-27 (auto), Epic Lead, ran on ALDER, `__COMPAT_LAYER` pusty, `DOTNET-SDK version=10.0.402`): bramka scalenia 5.1 (drzewo jak `master` po merge `592c406e`) trwała 2612 s sumy kroków (selftests 1251 s), przy obciążonej maszynie (równoległe testy innych sesji). Nie zmierzono biegu odniesienia przed pierwszym merge: porównanie z 2100 s z `AGENTS.md` pochodzi z innego środowiska. Wzrost zostaje; po ostatnim merge epiki zmierzyć bramkę jeszcze raz i porównać.

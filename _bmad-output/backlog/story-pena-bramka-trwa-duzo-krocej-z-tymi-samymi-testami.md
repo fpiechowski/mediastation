@@ -9,7 +9,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-240"
 remote: "nimbalyst://MED-240"
-tracker_status: backlog
+tracker_status: in-progress
 ---
 
 # Pełna bramka trwa dużo krócej, z tymi samymi testami
@@ -56,19 +56,20 @@ Kierunek (metodę wybiera plan):
 
 ## Verification
 
-Na bieżącej maszynie (zapisz jej nazwę w planie). Żaden inny bieg bramki nie działa w czasie pomiaru czasu.
+Na bieżącej maszynie (zapisz jej nazwę w planie). Build **nie** uruchamia pełnej bramki `tools/run-gates.ps1` (decyzja użytkownika 2026-12-28: pełna bramka biegnie tylko przy scaleniu ticketu i w CI). Build dowodzi zmiany biegami zmienionych kroków, pod mutexem bramki: `tools/run-all-check-selftests.ps1`, kroki czystych checków, `npm run test:edge` (tylko te, które ticket zmienia) i `tools/run-gates.ps1 -SelfTest` w obu edycjach.
 
 | Case / ID | Input / Condition | Expected Observable Output | Check Method |
 | --- | --- | --- | --- |
-| REQ-01, REQ-09 | pełna bramka na bazie i po zmianie | przed ok. 42 min, po najwyżej 20 min; czas każdego kroku w planie | logi bramki |
-| REQ-02 | inwentarz przed i po | zbiór nazw „przed” zawiera się w zbiorze „po” w każdym runnerze i każdej edycji; nazwy ze zmienną częścią plan wymienia | porównanie plików `<LogDir>\inventory` |
-| REQ-03, REQ-02 | mapa pokrycia | `coverage-map` zielony | bramka |
-| REQ-04 | mały limit równoległości, jak na runnerze CI | `GATE PASS` | 1 pełna bramka |
-| REQ-05, brak losowej czerwieni | ten sam commit | 3 pełne zielone bramki z rzędu | logi bramki |
+| REQ-09 | zmienione kroki | oczekiwany czas całej bramki i zmierzony czas każdego zmienionego kroku w planie | logi biegów kroków |
+| REQ-02 (build) | nazwy przypadków zmienionych kroków przed i po | zbiór „przed” zawiera się w zbiorze „po” w każdej edycji; nazwy ze zmienną częścią plan wymienia | porównanie wyników zmienionych kroków |
+| REQ-04 | zmienione kroki z małym limitem równoległości, jak na runnerze CI | zielone | biegi kroków |
+| REQ-05, brak losowej czerwieni | ten sam commit | każdy zmieniony krok przechodzi co najmniej 3 razy z rzędu | logi biegów kroków |
 | REQ-06, REQ-07 | czerwony krok zastępczy w biegu równoległym | `FAIL` z nazwą checku i edycji, `GATE FAIL`, wyjścia nie są zmieszane | przypadek self-testu |
 | REQ-08 | self-test bramki | zielony w 5.1 i 7 | `tools/run-gates.ps1 -SelfTest` |
+| REQ-01 | bramka scalenia (Backlog Lead), bez innej bramki | `GATE PASS` najwyżej po 20 min; porównanie z logiem backlog-66 (ok. 42 min) | log bramki scalenia |
+| REQ-02, REQ-03 | inwentarz całej bramki scalenia i backlog-66 | zbiór nazw „przed” zawiera się w „po” w każdym runnerze i edycji; `coverage-map` zielony | porównanie plików `<LogDir>\inventory` |
 
-Verify: Build tego ticketu sam uruchamia pełną bramkę, pod mutexem (wyjątek od reguły „pełną bramkę uruchamia tylko Lead”, bo ticket zmienia bramkę). Czas na runnerze CI znamy dopiero po pushu użytkownika: punkt po scaleniu, nie blokada. Żywe punkty: `not-applicable`, `live checks off`.
+Verify: Build dowodzi zmienionych kroków; czas ściany całej bramki, `GATE PASS`, próg z „Done when” i porównanie całego inwentarza kończy bramka scalenia, którą uruchamia Backlog Lead. Czas na runnerze CI znamy dopiero po pushu użytkownika: punkt po scaleniu, nie blokada. Żywe punkty: `not-applicable`, `live checks off`.
 
 ## References
 
@@ -83,7 +84,7 @@ Verify: Build tego ticketu sam uruchamia pełną bramkę, pod mutexem (wyjątek 
 ## Notes
 
 - Decision (użytkownik, przez Program Leada, 2026-12-28): ticket jest następnym buildem backlogu; dużo krótsza bramka, bez utraty checków i asercji i bez nowej losowej czerwieni.
-- Decision (2026-12-28 (auto), Backlog Lead): build uruchamia pełną bramkę sam (3 zielone z rzędu), pod mutexem bramki.
+- Decision (użytkownik, 2026-12-28, `83e6fce9`): pełna bramka biegnie tylko przy scaleniu ticketu i w CI, także nie dla pomiaru czasu. Backlog Lead wycofał swój wyjątek z 3 pełnymi bramkami (2026-12-28 (auto)).
 - Decision (2026-12-28 (auto), Sofia): próg 20 min. Same równoległe `selftests`, czyste checki (dziś 1877 s, najdłuższy bieg 192 s) i pliki L3 dają szacunek ok. 15 min, więc próg zostawia zapas na obciążenie. `risk: medium`, bo błąd daje losową czerwień albo cichą utratę testu.
 - Decision (2026-12-28 (auto), Sofia): sposób wymuszenia małego limitu równoległości (REQ-04) wybiera build; wywołanie bramki w `merge_checks` i CI się nie zmienia.
 - Po scaleniu (praca Winstona): AD-20 opisuje kroki jeden po drugim i `run-all-check-selftests` „po kolei”; po tickecie trzeba to zaktualizować.
