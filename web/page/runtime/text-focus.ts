@@ -3,6 +3,8 @@
 // Usługa z driverem wstrzymuje fakt do pierwszego `screen`: pierwszy `onScreen` może zdjąć autofokus usługi, a `true` przed tym `blur` otworzyłoby klawiaturę na ułamek sekundy.
 // Przy otwartej OSK pole ma styl `input-active` z DESIGN.md, też inline i bez zmiany układu, a fokus DOM zostaje w polu. Runtime nie zna selektorów, więc pole to każdy `activeElement` z tej listy.
 // A field in an open shadow root counts too (ticket 2.13): the field is the element inside the root, not the element with the root. A closed root and an `iframe` stay out.
+// Only the listeners on `window` go before the ones of the page. A shadow root gets its listeners when a focus first passes through it, so the page can stop an event
+// inside that root, and a root attached to an element that already has the focus is not heard until the next `focusin` that `window` sees (DW-NEW-2.13-2).
 import { restoreInline, saveInline, type InlineValue } from './focus';
 
 /** `{colors.text}` z `input-active`; zgodność z DESIGN.md pilnuje text-focus.test.ts. */
@@ -89,7 +91,7 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
   let fieldInEpisode = false;
   // The target of the latest `focusin`, for `eachField`.
   let last: unknown = null;
-  // A `focusout` could not tell where the focus goes, so the next `focusin` decides.
+  // A `focusout` could not tell where the focus goes, so the next `focusin` decides, or a timer when no `focusin` comes.
   let undecided = false;
 
   const flush = (): void => {
@@ -144,6 +146,10 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     return false;
   };
 
+  // A listener of the page in a shadow root goes before ours when it was there first, and it can move the focus. The events of that move are then already
+  // handled, and this one is old. On `window` no listener of the page goes first, so a plain element does not need the check.
+  const isInShadowRoot = (target: unknown): boolean => (target as Partial<Node> | null)?.getRootNode?.().nodeType === 11;
+
   const onFocusIn = (event: object): void => {
     if (isHandled(event)) return;
     const target = targetOf(event as FocusEvent);
@@ -151,12 +157,15 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     for (const node of ((event as FocusEvent).composedPath?.() ?? []) as Array<Partial<ShadowRoot>>) if (node.nodeType === 11) listen(node);
     // An element with a shadow root can get the focus itself. Its root is not in the path, and `window` hears no move from the element into it.
     listen((target as Partial<Element> | null)?.shadowRoot);
+    if (isInShadowRoot(target) && activeElementOf(win.document) !== target) return;
+    // The focus goes from an editable element into its own root: that `focusout` reaches no listener.
+    const fromHost = isInShadowTreeOf(target, last);
     if (eachField && target !== last && isTextInput(activeElementOf(win.document))) sent = false;
     last = target;
     const decide = undecided;
     undecided = false;
     if (!isTextInput(target)) {
-      if (decide) reconcile();
+      if (decide || fromHost) reconcile();
       return;
     }
     focused = true;
@@ -168,17 +177,29 @@ export function watchTextFocus(win: TextFocusWindow, send: (active: boolean) => 
     if (isHandled(event)) return;
     const target = targetOf(event as FocusEvent);
     const { relatedTarget } = event as FocusEvent;
+    if (!isTextInput(target)) return;
+    // The focus goes to an element with an open shadow root, so perhaps to an element inside it: `relatedTarget` names only the element with the root.
+    // When the field is inside that root, the focus goes to the element itself, and no `focusin` follows.
+    const intoRoot = Boolean((relatedTarget as Partial<Element> | null | undefined)?.shadowRoot) && !isInShadowTreeOf(target, relatedTarget);
     // Pole na pole to jeden fokus: `focusin` nowego pola zaraz przyjdzie, a `false` otwierałoby i zamykało klawiaturę.
-    if (!isTextInput(target) || isTextInput(relatedTarget)) return;
+    // An editable element with a root is a field too, but the focus can go to a button inside it.
+    if (!intoRoot && isTextInput(relatedTarget)) return;
     // Losing the window activation (Home, Alt+Tab) fires `focusout` too, but the field stays `document.activeElement`: that is not a lost field
     // (AD-7, "Utrata aktywacji okna nie jest faktem"). `blur()` clears `activeElement`, so it goes on while the window is active; without activation
     // Chromium fires nothing, which `reconcile` covers.
-    if (activeElementOf(win.document) === target) return;
-    // The focus goes to an element with an open shadow root, so perhaps to a field inside it: `relatedTarget` names only that element. The next
-    // `focusin` knows the real target. Do not use a microtask here: on a click of the user it runs before that `focusin` and sends a wrong `false`.
-    // When the field is inside that root, the focus goes to the element itself, and no `focusin` follows.
-    if ((relatedTarget as Partial<Element> | null | undefined)?.shadowRoot && !isInShadowTreeOf(target, relatedTarget)) {
+    const active = activeElementOf(win.document);
+    if (active === target) return;
+    // The page already moved the focus from a field of a shadow root to another field. A plain field keeps its `false` here (DW-NEW-2.13-3).
+    if (isInShadowRoot(target) && isTextInput(active)) return;
+    // The next `focusin` knows the real target. None comes when the page hides or removes that target in its own `blur`, so a timer ends the wait.
+    // Do not use a microtask here: on a click of the user it runs before that `focusin` and sends a wrong `false`.
+    if (intoRoot) {
       undecided = true;
+      setTimeout(() => {
+        if (!undecided) return;
+        undecided = false;
+        reconcile();
+      }, 0);
       return;
     }
     lose();

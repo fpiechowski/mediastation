@@ -137,6 +137,23 @@ describe('script of a website tile (esbuild IIFE, AD-31)', () => {
     expect(sent).toEqual(facts.map(textFocus));
   });
 
+  it('a field in a shadow root that gets the focus back with the window sends nothing', () => {
+    const { win, sent } = loadPage();
+    run(win);
+    const { a, b } = shadowFields(win.document);
+    a.focus();
+    // Only the listener in the root hears this move.
+    b.focus();
+    sent.splice(0);
+
+    const { FocusEvent } = win as unknown as { FocusEvent: typeof globalThis.FocusEvent };
+    b.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true }));
+    win.dispatchEvent(new FocusEvent('focus'));
+    b.dispatchEvent(new FocusEvent('focusin', { bubbles: true, composed: true }));
+
+    expect(sent).toEqual([]);
+  });
+
   it('a field that became read-only does not silence the fields after it', () => {
     const { win, sent } = loadPage();
     run(win);

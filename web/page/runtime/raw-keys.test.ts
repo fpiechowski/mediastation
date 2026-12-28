@@ -82,6 +82,24 @@ describe('ignoreRawKeys', () => {
     expect(seen).toEqual(['keydown']);
   });
 
+  it('in an open shadow root, a key over a button is swallowed, and over a field of a nested root it passes', () => {
+    install();
+    const attach = (parent: ParentNode, html: string): ShadowRoot => {
+      const host = document.createElement('div');
+      parent.append(host);
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = html;
+      return root;
+    };
+    const outer = attach(document.body, '<button>b</button>');
+    const nested = attach(outer, '<input type="text">');
+
+    expect(press(outer.querySelector('button')!, 'keydown', 'ArrowDown', { composed: true }).defaultPrevented).toBe(true);
+    expect(seen).toEqual([]);
+    expect(press(nested.querySelector('input')!, 'keydown', 'ArrowDown', { composed: true }).defaultPrevented).toBe(false);
+    expect(seen).toEqual(['keydown']);
+  });
+
   it('listener na elemencie też nic nie widzi', () => {
     install();
     const button = document.createElement('button');

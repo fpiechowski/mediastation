@@ -630,6 +630,111 @@ describe('watchTextFocus: open shadow DOM', () => {
     expect(send.mock.calls).toEqual([[false]]);
   });
 
+  it('a page that moves the focus during a focusout leaves no stale fact', () => {
+    const { send, watcher } = watch();
+    const { outer, plain, outside } = shadowTree();
+    outer.first.focus();
+    document.addEventListener('focusout', () => plain.focus(), { capture: true, once: true });
+
+    outside.focus();
+
+    expect(document.activeElement).toBe(plain);
+    expect(watcher.isFieldActive()).toBe(true);
+    expect(send.mock.calls).toEqual([[true], [false], [true]]);
+  });
+
+  // The component adds its listener to its root before the first focus, so it goes before the one of the watcher.
+  it.each<['focusin' | 'focusout', 'button' | 'second', boolean[]]>([
+    ['focusin', 'button', [true, false]],
+    ['focusout', 'second', [true]],
+  ])('a component that moves the focus in its own root during a %s, to the %s, leaves no stale fact', (type, goal, facts) => {
+    const { outer } = shadowTree();
+    const root = outer.first.getRootNode() as ShadowRoot;
+    let armed = false;
+    root.addEventListener(
+      type,
+      () => {
+        if (!armed) return;
+        armed = false;
+        outer[goal].focus();
+      },
+      true,
+    );
+    const { send, watcher } = watch();
+    outer.first.focus();
+    armed = true;
+
+    (type === 'focusin' ? outer.second : outer.button).focus();
+
+    expect(root.activeElement).toBe(outer[goal]);
+    expect(send.mock.calls).toEqual(facts.map((fact) => [fact]));
+    expect(watcher.isFieldActive()).toBe(facts.at(-1));
+  });
+
+  // On a click of the user, microtasks run between `focusout` and `focusin`, unlike in `focus()` of a script.
+  it('a microtask between the focusout and the focusin of a move into a root sends nothing', async () => {
+    const { send } = watch();
+    const { plain, outer } = shadowTree();
+    plain.focus();
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+    plain.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, relatedTarget: (outer.first.getRootNode() as ShadowRoot).host }));
+    await Promise.resolve();
+    active.mockRestore();
+    outer.first.focus();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(send.mock.calls).toEqual([[true]]);
+  });
+
+  it('a move into a root that the page breaks off, so no focusin follows, is still a loss', async () => {
+    const { send, watcher } = watch();
+    const { plain, outer } = shadowTree();
+    plain.focus();
+    watcher.osk(true);
+    const active = vi.spyOn(document, 'activeElement', 'get').mockReturnValue(document.body);
+    plain.dispatchEvent(new FocusEvent('focusout', { bubbles: true, composed: true, relatedTarget: (outer.first.getRootNode() as ShadowRoot).host }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    active.mockRestore();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+    expectPlain(plain);
+  });
+
+  // jsdom has no `isContentEditable`.
+  it('an editable element with a root: a button inside the root is no field', () => {
+    const { send } = watch();
+    const { plain, outer } = shadowTree();
+    const host = (outer.first.getRootNode() as ShadowRoot).host as HTMLElement;
+    host.tabIndex = 0;
+    Object.defineProperty(host, 'isContentEditable', { value: true });
+
+    plain.focus();
+    outer.button.focus();
+    expect(send.mock.calls).toEqual([[true], [false]]);
+
+    plain.focus();
+    host.focus();
+    expect(send.mock.calls).toEqual([[true], [false], [true]]);
+    outer.button.focus();
+    expect(send.mock.calls).toEqual([[true], [false], [true], [false]]);
+  });
+
+  // `<form name="host">` shadows `document.host`; a walk past the document would not end. The error replaces the endless loop.
+  it('a page element with the name `host` does not extend the walk through the roots', () => {
+    const { send } = watch();
+    const { plain, outer } = shadowTree();
+    const named = add('<form name="host"></form>');
+    named.getRootNode = () => {
+      throw new Error('walked past the document');
+    };
+    expect((document as unknown as { host: unknown }).host).toBe(named);
+
+    plain.focus();
+    outer.button.focus();
+
+    expect(send.mock.calls).toEqual([[true], [false]]);
+  });
+
   it('between the outer and the inner root: one fact for fields, false for a button', () => {
     const { send } = watch();
     const { outer, nested } = shadowTree();
