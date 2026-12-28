@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -273,8 +273,35 @@ settings.remote   [ { function, learned } ]   zawsze 8 pozycji
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu, 2026-12-27, maszyna ALDER (`B760 Pro RS/D4`), baza `dc0e7b91ca98666ac81911b8f063f7d715121057`. Plan spełnia standard gotowości. Kod nie jest zmieniony, a testy nie biegły.
+Etap dev, 2026-12-27 i 2026-12-28, maszyna ALDER (`B760 Pro RS/D4`), baza `dc0e7b91ca98666ac81911b8f063f7d715121057`. Kod: commit `d6da7dde`.
 
 `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+**Summary.** MediaStation uczy jeden przycisk pilota: sekcja Pilot, krok 10 s, próba 20 s, „Zostaw” albo powrót poprzednich przycisków, „Przywróć standardowe przyciski”. Mapa ma trzecią warstwę `remote.learned`, a zapis idzie do `preferences.json` dopiero po „Zostaw”.
+
+**Zmienione pliki.**
+- `src/MediaStation.Core/Input/`: `InputMap.cs`, `InputMapState.cs`, `LearnedButton.cs`, `SystemButtons.cs`, `InputPolicy.Learning.cs` (nowe) i polityka, pad, trzymania, kolejka Actions: mapa trzech warstw i tryb `learning`.
+- `src/MediaStation.Core/Learning/RemoteLearning.cs` (nowy): maszyna kroku i próby.
+- `src/MediaStation.Core/Orchestrator/`: `Orchestrator.Learning.cs` (nowy) i małe zmiany w `Orchestrator.cs` i jego częściach: Intents, timer -6, przejęcie przycisków w próbie, siatka wyjść.
+- `src/MediaStation.Core/Contracts/`, `Config/`, `Ports/`, `Strings/`: kontrakt `learning`, `SetInputMap`, `RawButtonObserved`, `remote.learned`, teksty `pl` i `en`.
+- `src/MediaStation.App/`: okablowanie wejścia, pętli, mostu i `CompositionRoot.cs`.
+- `web/shell/src/`: `RemotePane.tsx`, `LearningScreen.tsx`, `learningNav.ts` (nowe) i sekcja Pilot w ustawieniach.
+- `tests/`, `web/shell/src/*.test.*`, `web/page/edge/`: testy macierzy i L3 `shell-remote.edge.test.ts`.
+
+**Przegląd** (blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 37 uwag, 0 high, 14 medium, 15 low, 8 false. Naprawione: 10 grup medium i 7 grup low. Odłożone: nic. Odrzucone uwagi z powodem są w Review Triage Log.
+
+**Follow-up review:** zalecany (`true`). Poprawki po przeglądzie są liczne, a odpowiedź HID i utratę pierwszego planu sprawdzają tylko atrapy. Kolejność raportu HID i klawisza na prawdziwym sprzęcie nie ma dowodu.
+
+**Weryfikacja** (ALDER):
+- `dotnet test --filter "Category!=Desktop"`: przebieg 1 (`%TEMP%\mediastation-briefs\4.1-dev-test-1.log`) 12 czerwonych z 8227: `OrchestratorSettingsTests.No_setting_change_ends_a_process_or_changes_a_window`, `LearningStartTests.A_kept_button_writes_one_entry_and_works_at_once_and_after_a_restart`, `LearningStartTests.A_kept_button_works_on_the_config_error_screen_from_the_first_press`, `LearningInputPolicyTests.Keys_over_a_foreign_window_go_to_it_but_the_home_of_the_remote_still_leads_home`, `CoreMessageContractTests` (`Set_input_routing_with_clip_hwnd_round_trips`, `Registry_names_are_unique_camel_case_and_do_not_collide_with_bridge_types`, `Set_input_routing_schema_has_title_required_and_enum_values`, `Set_input_routing_as_command_serializes_with_cmd_id_first_and_explicit_null`, `Set_input_routing_with_app_type_round_trips`), `RemoteLearningTests.A_button_that_has_the_function_ends_without_a_trial(code: 13)`, `BrowserHostTests.Without_own_websites_the_netflix_session_is_the_one_from_before_ticket_2_1` (dwa przypadki). Jedna przyczyna była w kodzie („Ten już działa”), reszta w testach.
+- Przebieg 4 (`4.1-dev-test-4.log`): 10 czerwonych w `OrchestratorLearningTests` (`Every_way_out_of_the_trial_without_keep_gives_the_saved_buttons_back` trzy przypadki, `A_failed_write_gives_the_saved_buttons_back`, `Keep_writes_the_button_and_the_saved_answer_ends_the_trial`, `In_the_trial_back_home_and_keyboard_are_only_confirmed_and_the_arrows_and_ok_reach_the_shell`, `An_application_in_front_ends_the_trial`, `A_new_button_starts_the_trial_with_the_candidate_in_the_map_before_the_routing`, `The_trial_keeps_the_saved_buttons_of_the_start_in_the_map`, `During_the_write_the_result_of_the_write_decides_and_not_the_foreground`). Przyczyna: testy brały za nowy przycisk klawisz `0xAC`, który w mapie bazowej jest Home.
+- Przebieg 5 (`4.1-dev-test-5.log`), testy nauki: 132 z 132 zielone.
+- Przebieg 6 (`4.1-dev-test-6.log`), pełny, na kodzie `d6da7dde`: 8227 z 8227 zielone.
+- `npm ci`, `npm run contracts`, `npm run typecheck`: kod 0. `npm test`: 2812 z 2812 (`4.1-dev-test-2.log`).
+- `npm run build:shell`, `npm run test:edge`: kod 0 (`4.1-dev-test-3.log`). Zrzuty w `artifacts/l3-remote/` obejrzane w `pl` i `en`, w trzech skalach; zgodne z makietą i EXPERIENCE.
+- GATE_RESULT
+- Punkty live: `not-applicable`, `live checks off`.
+
+**Ryzyka.** Fizyczny pilot, kolejność raportu HID i klawisza, utrata pierwszego planu w prawdziwym Windows: sprawdza je akceptacja epiki na UM760. Klawisz Windows naciśnięty w kroku otwiera menu Start i kończy krok bez zmian.
