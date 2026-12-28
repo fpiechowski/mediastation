@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-wizard.html
 warnings: []
-deferred: ['DW-NEW-3.8-1']
+deferred: ['DW-NEW-3.8-1', 'DW-NEW-3.8-2']
 ---
 
 <intent-contract>
