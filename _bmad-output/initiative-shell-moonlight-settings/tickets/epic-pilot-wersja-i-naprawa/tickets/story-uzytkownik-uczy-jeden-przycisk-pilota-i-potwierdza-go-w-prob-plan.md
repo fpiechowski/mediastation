@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-settings-remote.html
 warnings: []
-deferred: ['DW-NEW-4.1-1', 'DW-NEW-4.1-2']
+deferred: ['DW-658', 'DW-659']
 ---
 
 <intent-contract>
@@ -321,7 +321,7 @@ Scalenie `ab3a9750` powstało już po starcie przeglądu. Wnosi tylko 5 plików 
 
 **Patch, brakujące testy** (verification-gap 1–9): odpowiedź HID i termin 600 ms przez prawdziwy `InputHub` (`OnTimer` jest teraz `internal`); raport HID po klawiszu; autorepeat i zwolnienie Wstecz oraz B po końcu kroku; `ResetHookState` w kroku; klawisz ze zgubionym zwolnieniem; kombinacja Home pada trzymana przez koniec kroku; wartości startowe w zapisie „Zostaw”; kod w postaci `0xF7` w teście prywatności, z prawdziwą polityką i śladem `MS_INPUT_TRACE`; zła lista `remote` w `bridge.ts`.
 
-**Defer:** `DW-NEW-4.1-1` (medium, unverified): czytnik bierze surowe bajty raportu jako usage. Mapa bitów i dwubajtowy raport z report ID dają złą naukę albo brak odpowiedzi (edge 4 i 5).
+**Defer:** `DW-658` (medium, unverified): czytnik bierze surowe bajty raportu jako usage. Mapa bitów i dwubajtowy raport z report ID dają złą naukę albo brak odpowiedzi (edge 4 i 5).
 
 **Reject, z powodem:**
 
@@ -356,7 +356,7 @@ Scalenie `ab3a9750` powstało już po starcie przeglądu. Wnosi tylko 5 plików 
 - Jeden wcześniejszy bieg (07:17) zatrzymał Epic Lead w kolejce, przed pierwszym testem. To nie jest czerwony bieg.
 
 **Biegi Dev na `ab3a9750`** (07:10–07:13), z niezacommitowanymi testami przeglądu w drzewie, więc nie są dowodem dla biletu:
-- `4.1-dev-test-7.log`: npm 2898 z 2899. Czerwony: `page/drivers/netflix/page-error.test.ts`, „30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza”, limit 5000 ms. Gałąź nie zmienia tego pliku ani jego kodu, a bieg na `132f27b2` jest zielony. Wpis: `DW-NEW-4.1-2`.
+- `4.1-dev-test-7.log`: npm 2898 z 2899. Czerwony: `page/drivers/netflix/page-error.test.ts`, „30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza”, limit 5000 ms. Gałąź nie zmienia tego pliku ani jego kodu, a bieg na `132f27b2` jest zielony. Wpis: `DW-659`.
 - `4.1-dev-test-8.log`: .NET 2518 z 2523. Czerwone to 5 nowych przypadków przeglądu przed poprawką kodu: `During_the_write_home_works_over_an_application_in_front`, `A_report_after_its_key_is_no_second_answer_while_the_key_is_held_and_after_its_release`, `A_learned_hid_home_over_a_foreign_window_leads_home_from_the_step_too` i `A_key_that_comes_while_its_report_waits_is_the_answer` (995 i 1080). Pokazują, że te testy łapią błędy, które naprawia `132f27b2`.
 
 **Dalej bez dowodu:** prawdziwy pilot, kolejność raportu HID i klawisza na sprzęcie, utrata pierwszego planu w prawdziwym Windows. Sprawdza je akceptacja epiki na UM760.

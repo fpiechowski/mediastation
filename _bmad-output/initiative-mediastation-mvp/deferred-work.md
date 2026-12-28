@@ -7029,7 +7029,7 @@ reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-re
 owner: backlog
 status: open
 
-### DW-NEW-4.1-1: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
+### DW-658: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
 origin: niezależny przegląd 4.1 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Platform/Input/RawInputBody.cs` (`TryReadHidUsage`), `src/MediaStation.Core/Input/InputPolicy.cs` (`OnHidConsumer`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
@@ -7039,7 +7039,7 @@ breaks: E04-REQ-01, E04-REQ-02 (epic-pilot-wersja-i-naprawa)
 owner: backlog
 status: open
 
-### DW-NEW-4.1-2: test `page-error.test.ts` „30 s liczy się od pierwszego wideo” pada na limicie 5 s przy obciążonej maszynie
+### DW-659: test `page-error.test.ts` „30 s liczy się od pierwszego wideo” pada na limicie 5 s przy obciążonej maszynie
 origin: bieg Dev i niezależny przegląd 4.1, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/page/drivers/netflix/page-error.test.ts:243`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
