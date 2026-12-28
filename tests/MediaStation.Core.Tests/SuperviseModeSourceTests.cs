@@ -122,6 +122,16 @@ public class SuperviseModeSourceTests
         Assert.True(first.StartsWith("new ProcessChildLauncher(supervisorPid),", StringComparison.Ordinal), "the first supervisor port must be new ProcessChildLauncher(supervisorPid)");
     }
 
+    // AD-32: with another event name `--shutdown` would set an event that nobody waits for; the unit tests give their own events.
+    [Fact]
+    public void The_supervisor_waits_for_the_shutdown_event_of_the_product_as_the_port_before_the_session_end()
+    {
+        var source = File.ReadAllText(Path.Combine(RepoRoot(), "src", "MediaStation.App", "Supervise", "SuperviseMode.cs"));
+
+        Assert.Contains("using var shutdown = new NamedReadinessEvent(InstallDefaults.ShutdownEventName);", source, StringComparison.Ordinal);
+        Assert.Matches(@"new ConfigFolderStamp\(configDir\),\s+shutdown,\s+sessionEnd\);", source);
+    }
+
     private static string RepoRoot()
     {
         for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)

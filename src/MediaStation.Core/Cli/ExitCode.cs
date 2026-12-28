@@ -120,4 +120,19 @@ public enum ExitCode
     /// it again at once and counts no failed start. Without a supervisor the code only ends the process.
     /// </summary>
     RestartRequested = 19,
+
+    /// <summary>
+    /// <c>--register --check</c> only (AD-32): the scheduled task runs a newer version than this exe. Nothing changed. The installer stops.
+    /// </summary>
+    NewerInstalled = 20,
+
+    /// <summary>
+    /// <c>--shutdown</c> only (AD-32): a MediaStation process of the install folder still runs after the kill; the log entry names it.
+    /// </summary>
+    ShutdownFailed = 21,
+
+    /// <summary>
+    /// <c>--register</c> only (AD-32): a step failed. The scheduled task is as it was before, because the task is the last step.
+    /// </summary>
+    RegisterFailed = 22,
 }

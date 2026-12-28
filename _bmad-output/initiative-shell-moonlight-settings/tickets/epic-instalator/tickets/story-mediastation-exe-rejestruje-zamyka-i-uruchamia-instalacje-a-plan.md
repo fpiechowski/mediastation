@@ -3,8 +3,8 @@ title: 'MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna i
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '2241659a7fbd6efad7aa775e9ae59c472de22b20'
 route: full
 route_source: pinned
 risk: high
@@ -161,6 +161,23 @@ Skrypty i testy:
 - note 6.4: AppId Inno musi być `MediaStation`, bo `--register` pisze klucz `Uninstall\MediaStation_is1`. Inny AppId da dwa wpisy.
 - note 6.4: `--register` nie pisze `UninstallString`. Windows może więc nie pokazać wpisu po samym `install.ps1`; wartość daje Inno.
 - note 6.4: przy naprawie instalacji z własnym katalogiem danych podaj `--data-root` z obecnego `install.json`.
+
+Dev, 2026-12-27 (auto), ran on ALDER:
+
+- Nowy kod trybów jest w `src/MediaStation.App/Setup/` i w `ScheduledTaskRegistration.cs`. Reguły bez I/O są w `src/MediaStation.Core/Install/`.
+- Testy parsera i decyzji startu są w nowym `SetupCliTests.cs`. Testy poprawki po gotowości są w `InstallEntryTests.cs`, nie w osobnym `InstallEntryRefreshTests.cs`. Słuchacz ma `ShutdownListenerTests.cs`. Prywatny plik rejestru i foldery testu daje `SetupSandbox.cs`.
+- Nazwa eventu zamknięcia jest jedna dla sesji (AD-32). `--shutdown` instalacji, która ma własne procesy, ustawia event także dla aplikacji z innego katalogu w tej sesji. Kod robi to, co mówi AD-32; lukę zgłaszam w handoffie.
+
+Czerwony bieg DW-597 (2026-12-28, ALDER, jeden raz, test tymczasowy, nie w repozytorium): po pierwszej instalacji nowym skryptem wyzwalacz został wyłączony, potem biegł `install.ps1` z commita `29029158` z zaślepkami, które zapisują włączony wyzwalacz. Test nie przeszedł: „DW-597: the old script turned the start with Windows on again”. W tym samym biegu `A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off` przeszedł w obu edycjach PowerShell. Log: `%TEMP%\mediastation-briefs\6.2-dev-targeted-2.log` (commit bazowy `2241659a` z niezacommitowaną zmianą; 127 z 128 testów App zielonych, 483 z 483 testów Core).
+
+Przegląd ścieżek zabicia (`git grep -n "Kill(" -- src/MediaStation.App/Setup`):
+
+| Miejsce | Warunek, który je chroni | Test |
+|---------|--------------------------|------|
+| `InstallProcesses.Kill`: `process.Kill(entireProcessTree: false)`, jedyne wywołanie systemu | Najpierw otwarty uchwyt, potem `TryGet(pid)`: ten sam czas startu i `OwnProcesses.IsOwn(<katalog instalacji>, ścieżka)`. Inaczej wyjście bez zabicia. | `ShutdownModeTests.A_pid_that_no_longer_names_the_same_process_of_the_folder_is_not_killed`, `Only_the_processes_of_the_install_folder_die` |
+| `ShutdownMode.RunAsync`: dwa wywołania prywatnego `Kill` (supervisorzy, potem reszta) | Cele pochodzą tylko z `Scan(<katalog instalacji>)`: bez własnego procesu, tylko `IsOwn`. Potem każdy cel przechodzi przez strażnika wyżej. | `ShutdownModeTests.After_15_seconds_the_supervisors_are_killed_first_and_then_the_rest`, `A_child_that_starts_while_the_supervisor_is_killed_is_killed_too`; `InstallRulesTests.Only_the_program_of_a_version_folder_of_the_root_is_its_own_process` |
+
+Lista kandydatów produktu to procesy o nazwie `MediaStation`. Sama nazwa nie wystarcza do zabicia. Test, który zabija, dostaje tylko PID procesów, które sam uruchomił (kopie `PING.EXE` w folderze tymczasowym).
 
 ## Plan Change Log
 

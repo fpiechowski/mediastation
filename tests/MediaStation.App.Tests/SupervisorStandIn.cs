@@ -16,8 +16,8 @@ namespace MediaStation.App.Tests;
 /// starts its child with <see cref="SuperviseMode.ProcessChildLauncher"/>, the launcher of the product itself (ticket 5.9: no copy of its body).
 /// The child role (the variable of the supervisor is set) signals readiness like the real child and sleeps. With <see cref="RestartOnceVariable"/> the first
 /// child instead signals a config error and ends with <see cref="ExitCode.RestartRequested"/>, as after a choice on the config error screen (AD-24). Two differences from <see cref="SuperviseMode.Start"/>:
-/// the end of the session is a <see cref="SessionEndLatch"/> that nothing sets (the real source makes a hidden window of <c>SystemEvents</c>), and there is
-/// no WPF application. Both roles log to JSON Lines files in the folder of the test.
+/// the end of the session is a <see cref="SessionEndLatch"/> that nothing sets (the real source makes a hidden window of <c>SystemEvents</c>), the shutdown
+/// event has a name of the stand-in, and there is no WPF application. Both roles log to JSON Lines files in the folder of the test.
 /// </summary>
 internal static class SupervisorStandIn
 {
@@ -61,6 +61,8 @@ internal static class SupervisorStandIn
         {
             using var readiness = new NamedReadinessEvent(supervisorPid);
             using var configBlocked = new NamedReadinessEvent(SupervisedChild.ConfigBlockedEventName(supervisorPid));
+            // A shutdown event of the test's own: the event of the product would end this stand-in at a real `--shutdown`, and the reverse.
+            using var shutdown = new NamedReadinessEvent($@"Local\MediaStation.Test.Shutdown.{supervisorPid}");
             var ports = new SupervisorPorts(
                 new SuperviseMode.ProcessChildLauncher(supervisorPid),
                 readiness,
@@ -70,6 +72,7 @@ internal static class SupervisorStandIn
                 new ProbationFileStore(Path.Combine(folder, "probation.json")),
                 configBlocked,
                 new ConfigFolderStamp(Path.Combine(folder, "config")),
+                shutdown,
                 new SessionEndLatch());
             var context = new SupervisorContext(exePath, workingDirectory, supervisorPid, null, null);
             return SupervisorRun.RunAsync(ports, log, TimeProvider.System, context, guard.Token).GetAwaiter().GetResult();
