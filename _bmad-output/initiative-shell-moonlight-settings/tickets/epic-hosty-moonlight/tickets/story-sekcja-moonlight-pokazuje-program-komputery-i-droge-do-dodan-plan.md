@@ -3,7 +3,7 @@ title: 'Sekcja Moonlight pokazuje program, komputery i drogę do dodania kompute
 type: feature
 ticket: '8'
 created: '2026-12-27'
-status: in-review
+status: built
 baseline_revision: '68b7797a12bc94e10624f22c6f326e5272f17bd6'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/EXPERIENCE.md
@@ -103,26 +103,26 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightProgram.cs` -- dodaj stałe i czyste reguły rozpoznania -- jedno źródło dla App, Core i instalatora (AD-32)
-- [ ] `src/MediaStation.Core/Ports/` -- dodaj `IMoonlightProgramPort`, trzy komendy i dwa zdarzenia z Design Notes; ścieżki z `[JsonIgnore]` i bez `ToString()` -- port odpowiada zawsze raz
-- [ ] `src/MediaStation.Core/Contracts/`, `ContractJson.cs` -- dodaj pola i wartości z Design Notes -- kontrakt Shell
-- [ ] `src/MediaStation.Core/Config/` -- dodaj `MoonlightProgramPreference`, odczyt i zapis `moonlight.program`, wpis `link` i pola `LoadedConfig`; daj te same reguły `ShellSnapshotFactory` -- pierwszy snapshot jest zgodny z następnymi
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs`, `Orchestrator.cs` -- dodaj stan programu, rozpoznanie, `openFailure`, `OnOpenLink` i `OnSetMoonlightProgram`; w `Orchestrator.cs` dopisz tylko `switch` i konstruktor
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` -- dodaj widok `moonlightSection`, odświeżenie bez `hostId`, odczyt magazynu po powrocie, stany braku i starej wersji
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Programs.cs`, `Orchestrator.Settings.cs` -- dodaj nieudany start, `moonlightProgramKey` i zmianę programu
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj klucze z Design Notes
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightProgramPort.cs` -- dodaj port z interfejsem źródła (rejestr, pliki) -- testy biegną na zapisanych danych
-- [ ] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs` -- zmień `MoonlightClient` na delegat -- host `native` widzi zmianę wyboru
-- [ ] `src/MediaStation.App/Shell/ShellMessageGate.cs`, `Orchestrator/CommandRouter.cs`, `Orchestrator/OrchestratorLoop.cs`, `Config/ConfigLoader.cs`, `CompositionRoot.cs` -- podłącz port, komunikaty, log i pierwszy odczyt
-- [ ] `web/shell/src/bridge.ts`, `tileView.ts` -- dodaj strażników pól i stan `moonlightMissing`
-- [ ] `web/shell/src/settingsNav.ts`, `focus.ts`, `computerNav.ts` -- dodaj sekcję, podstronę, listę wyboru, `viewOf`, powrót z okna i regułę linii błędu
-- [ ] `web/shell/src/MoonlightSection.tsx` (nowy), `SettingsScreen.tsx`, `SettingRow.tsx`, `ComputerScreen.tsx`, `App.tsx`, `tokens.css` -- pokaż widoki
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorMoonlightProgramTests.cs`, `MoonlightProgramTests.cs` (nowe) i istniejące klasy Core -- pokryj matrycę: czas sztuczny, kontrakt, bramka, router, prywatność, brak adopcji; zmień test 3.4 „brak `moonlight` bez komputerów”
-- [ ] `tests/MediaStation.App.Tests/MoonlightProgramPortTests.cs` (nowy), oba `.csproj` -- pokryj brak, 6.1.0, 6.2.0, obcy program, kolejność i jedną odpowiedź po wyjątku
-- [ ] `web/shell/src/*.test.ts`, `*.test.tsx` -- pokryj `bridge`, `settingsNav`, `focus`, `computerNav`, `tileView`, `SettingsScreen`, `ComputerScreen`
-- [ ] `web/page/edge/shell-moonlight-section.edge.test.ts` (nowy), `shell-computer-screen.edge.test.ts` -- L3 w `pl` i `en`, skale 1, 1,5 i 3, zrzuty w `artifacts/l3-moonlight-section/`
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.8, <data> (auto)]` przy zbudowanych punktach AD-24, AD-25, AD-26, AD-29 i AD-31
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-636 -- robi to ten bilet
+- [x] `src/MediaStation.Core/Moonlight/MoonlightProgram.cs` -- dodaj stałe i czyste reguły rozpoznania -- jedno źródło dla App, Core i instalatora (AD-32)
+- [x] `src/MediaStation.Core/Ports/` -- dodaj `IMoonlightProgramPort`, trzy komendy i dwa zdarzenia z Design Notes; ścieżki z `[JsonIgnore]` i bez `ToString()` -- port odpowiada zawsze raz
+- [x] `src/MediaStation.Core/Contracts/`, `ContractJson.cs` -- dodaj pola i wartości z Design Notes -- kontrakt Shell
+- [x] `src/MediaStation.Core/Config/` -- dodaj `MoonlightProgramPreference`, odczyt i zapis `moonlight.program`, wpis `link` i pola `LoadedConfig`; daj te same reguły `ShellSnapshotFactory` -- pierwszy snapshot jest zgodny z następnymi
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs`, `Orchestrator.cs` -- dodaj stan programu, rozpoznanie, `openFailure`, `OnOpenLink` i `OnSetMoonlightProgram`; w `Orchestrator.cs` dopisz tylko `switch` i konstruktor
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` -- dodaj widok `moonlightSection`, odświeżenie bez `hostId`, odczyt magazynu po powrocie, stany braku i starej wersji
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Programs.cs`, `Orchestrator.Settings.cs` -- dodaj nieudany start, `moonlightProgramKey` i zmianę programu
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj klucze z Design Notes
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightProgramPort.cs` -- dodaj port z interfejsem źródła (rejestr, pliki) -- testy biegną na zapisanych danych
+- [x] `src/MediaStation.App/Hosts/Native/NativeAdoption.cs` -- zmień `MoonlightClient` na delegat -- host `native` widzi zmianę wyboru
+- [x] `src/MediaStation.App/Shell/ShellMessageGate.cs`, `Orchestrator/CommandRouter.cs`, `Orchestrator/OrchestratorLoop.cs`, `Config/ConfigLoader.cs`, `CompositionRoot.cs` -- podłącz port, komunikaty, log i pierwszy odczyt
+- [x] `web/shell/src/bridge.ts`, `tileView.ts` -- dodaj strażników pól i stan `moonlightMissing`
+- [x] `web/shell/src/settingsNav.ts`, `focus.ts`, `computerNav.ts` -- dodaj sekcję, podstronę, listę wyboru, `viewOf`, powrót z okna i regułę linii błędu
+- [x] `web/shell/src/MoonlightSection.tsx` (nowy), `SettingsScreen.tsx`, `SettingRow.tsx`, `ComputerScreen.tsx`, `App.tsx`, `tokens.css` -- pokaż widoki
+- [x] `tests/MediaStation.Core.Tests/OrchestratorMoonlightProgramTests.cs`, `MoonlightProgramTests.cs` (nowe) i istniejące klasy Core -- pokryj matrycę: czas sztuczny, kontrakt, bramka, router, prywatność, brak adopcji; zmień test 3.4 „brak `moonlight` bez komputerów”
+- [x] `tests/MediaStation.App.Tests/MoonlightProgramPortTests.cs` (nowy), oba `.csproj` -- pokryj brak, 6.1.0, 6.2.0, obcy program, kolejność i jedną odpowiedź po wyjątku
+- [x] `web/shell/src/*.test.ts`, `*.test.tsx` -- pokryj `bridge`, `settingsNav`, `focus`, `computerNav`, `tileView`, `SettingsScreen`, `ComputerScreen`
+- [x] `web/page/edge/shell-moonlight-section.edge.test.ts` (nowy), `shell-computer-screen.edge.test.ts` -- L3 w `pl` i `en`, skale 1, 1,5 i 3, zrzuty w `artifacts/l3-moonlight-section/`
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.8, <data> (auto)]` przy zbudowanych punktach AD-24, AD-25, AD-26, AD-29 i AD-31
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-636 -- robi to ten bilet
 
 **Acceptance Criteria:**
 - E03-REQ-10: WHEN użytkownik zmieni program Moonlight, the system shall użyć nowego pliku przy następnym starcie okna Moonlight.
@@ -172,6 +172,8 @@ Budowa 2026-12-27 `(auto)`, na ALDER (`B760 Pro RS/D4`):
 - Orchestrator dodaje wpis `link` tylko z flagą `moonlightProgram`. Bez tego wpis przesuwa `cmdId` w zapisanych wzorcach `WebsiteRegression`.
 - Testy, które istniały wcześniej, zmieniły się tylko tam, gdzie przypinały stare okablowanie: nowe pola i komunikaty w kontrakcie, `refreshHosts {}` w bramce, kolejność w `CompositionRoot`, lista `SettingChange`, lista `warn` w `HostSessionRaceTests` i pozycja „Ogólne” na liście sekcji.
 - `SettingRow.tsx` i `tokens.css` nie wymagały zmiany.
+- Test 3.4 „bez komputerów nie ma komunikatu” (`OrchestratorComputerScreenTests.Without_a_computer_there_is_no_message`) zostaje bez zmian, bo stan programu istnieje tylko z flagą. Nowy przypadek pokrywa `OrchestratorMoonlightProgramTests`.
+- `tests/MediaStation.Core.Tests/*.csproj` nie wymagał zmiany.
 
 ## Plan Change Log
 
@@ -339,7 +341,7 @@ Etap planu nie uruchomił żadnego testu ani budowania. Etap dev zapisuje cały 
 - `dotnet test --filter "Category!=Desktop"` -- expected: kod 0.
 - W `web/`, w tej kolejności: `npm ci` (gdy brak `node_modules`), `npm run contracts`, `npm run typecheck`, `npm run build:shell`, `npm test`, `npm run test:edge` -- expected: kod 0; zrzuty sekcji, „Dodaj komputer” i listy wyboru w `artifacts/l3-moonlight-section/` dla obu języków i trzech skal.
 - `git diff --stat 5fb45cbb633a6f4bb86b6de31019684549e1e04d -- src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs src/MediaStation.Core/Orchestrator/Orchestrator.Availability.cs src/MediaStation.Core/Orchestrator/Orchestrator.Failures.cs src/MediaStation.Core/Orchestrator/Orchestrator.Timers.cs src/MediaStation.App/Hosts/HostSession.cs tools/samples/config` -- expected: pusty wynik, dopóki do gałęzi nie wejdzie `master`.
-- `tools/run-gates.ps1 -Ref 3.8` w tle, limit co najmniej 90 min, bez `NO_COLOR` -- expected: ostatnia linia `GATE PASS`.
+- Pełna bramka (`tools/run-gates.ps1`): etap dev jej nie uruchamia. Dowodzi jej bramka scalenia, którą stawia Epic Lead (decyzja użytkownika 2026-12-28, commit `83e6fce9`).
 
 **Live (not-applicable: live checks off):**
 - `not-applicable`, powód `live checks off`: na UM760 sprawdź, że sekcja pokazuje „Znaleziony” i wersję zainstalowanego Moonlight.
@@ -380,8 +382,48 @@ Przebieg 3 po poprawkach z review, 2026-12-28 02:21, commit `06b053bd`:
 
 Zrzuty w `artifacts/l3-moonlight-section/` sprawdzone wzrokowo w `pl` i `en`: bez uciętego tekstu. `npm ci` nie biegł, bo `node_modules` już były.
 
+Kontrole zmienionych ścieżek (`_bmad/custom/bmad-build-auto.toml`, stan z `83e6fce9`), 2026-12-28. Przebieg 3 obejmuje całą listę na commicie `06b053bd`:
+
+- `src/` i `tests/`: `dotnet test --filter "Category!=Desktop"`, kod 0.
+- `web/`: `contracts`, `typecheck`, `build:shell`, `npm test` i `test:edge`, kod 0.
+- `tools/`: bez zmian, więc bez przebiegu.
+- `_bmad-output/` (architektura, `deferred-work.md`, plan): bez przebiegu.
+
+Po `06b053bd` zmienił się tylko plik planu. Pełną bramkę dowodzi bramka scalenia.
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu skończony na ALDER (`B760 Pro RS/D4`), baza `5fb45cbb`. Plan spełnia standard READY FOR DEVELOPMENT. Kod nie jest zmieniony. Nie biegł żaden test, budowanie, sonda ani aplikacja.
+Etap dev skończony na ALDER (`B760 Pro RS/D4`). Baza planu to `68b7797a`, kod stoi w commicie `06b053bd`.
+
+**Co zrobiono.** Ustawienia mają sekcję Moonlight. Sekcja pokazuje program i jego wersję, komputery, „Dodaj komputer” i „Odśwież listę”. Bez Moonlight pokazuje drogę do strony programu i wybór pliku. MediaStation sama szuka programu i pamięta wybór użytkownika. Kafelek i ekran komputera mówią, że Moonlight brakuje albo jest za stary. Nieudany start okna Moonlight daje tekst na ekranie (UX-49, DW-636 zamknięte).
+
+**Zmienione pliki:**
+
+- `Core/Moonlight/MoonlightProgram.cs` (nowy): stałe i reguły rozpoznania programu.
+- `Core/Contracts/MoonlightProgramMessages.cs` (nowy) i pozostałe `Core/Contracts/`: komendy, zdarzenia i pola kontraktu.
+- `Core/Orchestrator/Orchestrator.MoonlightProgram.cs` (nowy) i pozostałe części Orchestratora: stan programu, odświeżenie, nieudany start, strona pobrania i wybór programu.
+- `Core/Config/`: preferencja `moonlight.program`, wewnętrzny wpis `link` i te same reguły w pierwszym snapshotcie.
+- `Core/Ports/Ports.cs`, `Core/Strings/strings.pl.json`, `strings.en.json`: port programu i teksty.
+- `App/Hosts/Moonlight/MoonlightProgramPort.cs`, `WindowsMoonlightFiles.cs` (nowe): wyszukiwanie w „Aplikacjach” i w folderze domyślnym.
+- `App/` (`CompositionRoot.cs`, `ConfigLoader.cs`, `HostSelection.cs`, `MoonlightCli.cs`, `NativeAdoption.cs`, `CommandRouter.cs`, `OrchestratorLoop.cs`, `ShellMessageGate.cs`): podłączenie portu i skutecznej ścieżki.
+- `web/shell/src/MoonlightSection.tsx`, `moonlightRows.ts` (nowe) i pozostałe pliki Shell: sekcja, „Dodaj komputer”, lista wyboru, fokus i stany.
+- `tests/` i `web/`: nowe testy Orchestratora, reguł, portu, Shell i L3; dopasowane testy, które przypinały stare okablowanie.
+- `architecture-mediastation.md` i `deferred-work.md`: dopiski „zbudowane” i zamknięcie DW-636.
+
+**Review.** Cztery soczewki, 50 znalezisk: high 0, medium 11, low 35, false 4.
+
+- Poprawione: 32 (medium 11, low 21). Odłożone: 0.
+- Odrzucone: 18 (low 14, false 4). Powód każdego stoi w `## Review Triage Log`.
+
+**Rekomendacja niezależnego review: tak** (`followup_review_recommended: true`). Poprawek o wadze medium jest 11. Testy dodane po review (okablowanie produkcyjne w `HostSelection`, `CommandRouter` i wpis `link` w `SetAppRegistry`) i poprawiony kod nie przeszły przez żadną soczewkę. Żaden test nie uruchamia też odczytu prawdziwego rejestru i `ProductName` w `WindowsMoonlightFiles.cs`.
+
+**Weryfikacja.** `npm test` (2901), `test:edge` (180), `dotnet build` i `dotnet test --filter "Category!=Desktop"` (8252) skończyły się kodem 0 na `06b053bd`. `typecheck`, `contracts` i `build:shell` też. Pełna bramka nie biegła: dowodzi jej bramka scalenia. Punkty live: `not-applicable`, powód `live checks off`.
+
+**Ryzyka, które zostają:**
+
+- Kształt wpisu Moonlight w „Aplikacjach” nie jest potwierdzony na UM760. Folder domyślny i ręczny wybór dają drogę zapasową.
+- `MoonlightHost` może zapisać w logu ścieżkę wybraną przez użytkownika, gdy plik zniknie między wyszukiwaniem a startem (IA5). Bilet nie zmienia `MoonlightHost.cs`.
+- Po Home okno Edge z wpisu `link` działa w tle i nie ma kafelka.
+- Produkcja nie ma jeszcze czytnika magazynu (3.10), więc komputery w sekcji działają tylko na sztucznym katalogu.
