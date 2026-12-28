@@ -1795,16 +1795,16 @@ flowchart LR
     | Kierunek | `type` | Treść | Dostarczanie |
     | --- | --- | --- | --- |
     | Core → Shell | `settings` | skuteczne ustawienia, kafelki razem z ukrytymi (od epic-wlasne-kafelki kafelek `native` ma też `elevated: bool`, a każdy kafelek ma `url`, `own` i `programName`: „Pola strony własnego kafelka” niżej), funkcje pilota, start z Windows, wersja i stan sprawdzenia, krok kreatora | cały stan z własnym `rev`, wygrywa najnowszy |
-    | Core → Shell | `moonlight` | komputery, gry, stan (AD-29) [zbudowane, ticket 3.4, 2026-12-27 (auto); treść ekranu komputera; działająca gra (3.6) i sekcja Moonlight (3.8) zostają] [zbudowane, ticket 3.8, 2026-12-27 (auto); `linkAppId`, `refreshing`, `program` i `openFailure` sekcji Moonlight; działająca gra (3.6) zostaje] [zbudowane, ticket 3.6, 2026-12-28 (auto); `session`, `startingGame`, `lastOutcome`, `running` i `focusRequest` z `gameId`] | cały stan z własnym `rev` |
+    | Core → Shell | `moonlight` | komputery, gry, stan (AD-29) [zbudowane, ticket 3.4, 2026-12-27 (auto); treść ekranu komputera; działająca gra (3.6) i sekcja Moonlight (3.8) zostają] [zbudowane, ticket 3.8, 2026-12-27 (auto); `linkAppId`, `refreshing`, `program` i `openFailure` sekcji Moonlight; działająca gra (3.6) zostaje] [zbudowane, ticket 3.6, 2026-12-28 (auto); `session`, `startingGame`, `lastOutcome`, `running` i `focusRequest` z `gameId`] [zbudowane, ticket 3.7, 2026-12-28 (auto); `endingGame`] | cały stan z własnym `rev` |
     | Core → Shell | `programs` | `{ programs }`: lista programów (AD-31; pola: „Komunikat `programs`” niżej); od epic-hosty-moonlight także `moonlightProgramKey` („Obecny program Moonlight” niżej) [zbudowane, ticket 3.8, 2026-12-27 (auto)] | odpowiedź na `requestPrograms` |
     | Core → Shell | `learning` | krok, wynik i czas nauki (AD-28) | cały stan z własnym `rev` |
     | Core → Shell | `settingResult` | `{ changeId, ok, errorCode?, args? }`: wynik `changeSetting` (po `addWebsite` i `addProgram` z `args.appId`: „Nowy kafelek” niżej [`addWebsite`: zbudowane, ticket 2.2, 2026-12-25 (auto); `addProgram`: zbudowane, ticket 2.6, 2026-12-26 (auto)]), a po zamknięciu klawiatury także wynik zapisu z `commitText` (AD-27, krok 6) | najwyżej raz na `changeId` („Wynik zmiany” niżej) |
     | Core → Shell | `textResult` | `{ showId, ok, errorCode?, url?, suggestedTitle?, knownService? }` (trzy ostatnie pola tylko dla `siteAddress` [zbudowane, ticket 2.2, 2026-12-25 (auto)]): wynik `commitText`, a gdy pole zapisuje wartość, wynik jej zapisu (AD-27, krok 5), dopóki klawiatura z tym `showId` jest otwarta; `settingResult` wtedy nie ma | najwyżej raz na `commitText` |
-    | Core → Shell | `gameResult` | `{ requestId, action: launch\|end\|disconnect, ok, errorCode?, conflict?: { gameId, title } }` | raz [zbudowane, ticket 3.6, 2026-12-28 (auto); `launch`; `end` i `disconnect` buduje bilet 3.7] |
+    | Core → Shell | `gameResult` | `{ requestId, action: launch\|end\|disconnect, ok, errorCode?, conflict?: { gameId, title } }` | raz [zbudowane, ticket 3.6, 2026-12-28 (auto); `launch`; `end` i `disconnect`: ticket 3.7, 2026-12-28 (auto)] |
     | Core → Shell | `textOpen`, `textInsert`, `textDelete`, `textFinish`, `textClose` | AD-27 | po kolei, raz |
     | Shell → Core | `changeSetting` | `{ changeId, change }` | Intent |
     | Shell → Core | `openTextField`, `commitText`, `cancelText`, `textTyped` | `{ showId?, field, appId? }`, a `commitText` także `changeId` i `value` (AD-27); `openTextField` z formularza nowego kafelka także `length` [zbudowane, ticket 2.2, 2026-12-25 (auto)] | Intent |
-    | Shell → Core | `launchGame`, `endGame`, `disconnectGame` | `{ requestId, hostId, gameId?, replaceRunning? }` (AD-30); [zbudowane, ticket 3.6, 2026-12-28 (auto); `launchGame` bez `replaceRunning`; reszta: bilet 3.7] | Intent |
+    | Shell → Core | `launchGame`, `endGame`, `disconnectGame` | `{ requestId, hostId, gameId?, replaceRunning? }` (AD-30); [zbudowane, ticket 3.6, 2026-12-28 (auto); `launchGame` bez `replaceRunning`; reszta: ticket 3.7, 2026-12-28 (auto)] | Intent |
     | Shell → Core | `viewChanged` | `{ view, tab?, hostId? }` | Intent; Core używa go tylko do odświeżania list; kiedy Shell go wysyła i wartość `moonlightSection`: AD-29, „Stan, gdy widać komputery” [zbudowane, ticket 3.2, 2026-12-26 (auto)]; widok `computer` z `hostId` [zbudowane, ticket 3.4, 2026-12-27 (auto)]; `moonlightSection` buduje bilet 3.8 |
     | Shell → Core | `openMoonlight`, `openLink`, `requestPrograms`, `checkForUpdate`, `configRecovery`, `startLearning`, `decideLearning`, `refreshHosts` | opis w AD, które ich używa; `refreshHosts` z `hostId` i `openMoonlight` [zbudowane, ticket 3.4, 2026-12-27 (auto)]; `refreshHosts` bez `hostId` i `openLink` [zbudowane, ticket 3.8, 2026-12-27 (auto)] | Intent |
 
@@ -2128,7 +2128,7 @@ flowchart LR
         | przed startem (AD-30) | `unknown`: `stream` | MediaStation nie wie o cudzej grze, a host domyślnie sam pyta o zamianę |
         | koniec sesji (AD-30) | `none`: `ended` | przy `unknown` wynik jest ten sam |
         | znacznik `gameEnded` (AD-30) | `none`: `true` | teksty mówią wtedy tylko o obrazie, więc są prawdą także przy cudzej grze |
-        | „Zakończ grę” oraz „Zakończ i uruchom nową” (AD-30) | `unknown`: sukces tylko przy kodzie wyjścia 0 | host może odmówić, a cudza gra działa wtedy dalej |
+        | „Zakończ grę” oraz „Zakończ i uruchom nową” (AD-30) | `unknown`: sukces tylko przy kodzie wyjścia 0 | host może odmówić, a cudza gra działa wtedy dalej [zbudowane, ticket 3.7, 2026-12-28 (auto)] |
         | `moonlightGameSource` | bez zmian, `source: https` | wpis mówi o drodze odczytu, a nie o wartości |
 
         Wartość zostaje w Core. Kontrakt snapshotu się nie zmienia, bo zna tylko działającą grę.
@@ -2238,8 +2238,8 @@ flowchart LR
       - **Dowód:** testy Orchestratora z fałszywymi portami dla każdego wiersza tabeli: `StartApp` wychodzi dopiero po `ProcessExited` poprzedniego wpisu, a `quit` nie ma. Przy `conflict` nie ma `StopApp`, a po terminie `Stopping` nie ma `StartApp`. Ścieżka z inną wielkością liter i wpis z argumentami to klient, a inny plik nim nie jest. Brak adopcji przez host `native` sprawdza już `NativeAppHostTests`.
       - **Odrzucone:** `Moonlight.exe` ukryty na liście programów (nie obejmuje wpisu z `apps.json`); start kafelka programu jako wpisu całej aplikacji (dwa kafelki z jednym stanem, a argumenty wpisu przepadają); zamykanie w hoście przez szukanie procesów (host zamykałby proces innego hosta, a Orchestrator o tym nie wie).
       - **Ryzyko przyjęte:** wpisu z innym plikiem Moonlight niż ten program albo z samą nazwą pliku w `apps.json` reguła nie rozpoznaje, więc taki klient działa obok. Klienta, którego użytkownik uruchomił poza MediaStation, zamyka dopiero start przez MoonlightHost, a nie start kafelka programu.
-  - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` i `noneOwn` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10.
-  - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s: [zbudowane, ticket 3.6, 2026-12-28 (auto); `replaceRunning`: bilet 3.7]
+  - **Dwie różne akcje:** „Rozłącz” zamyka klienta. „Zakończ grę” wysyła `quit <host>` z terminem 30 s, a potem sprawdza stan komputera. Sukcesem jest stan `none`, a przy `unknown` i `noneOwn` kod wyjścia 0 komendy `quit`. Wynik niesie `gameResult`. Dawny wpis `apps.json` z `host` i `app` dalej kończy grę przy zamknięciu, jak w AD-10. [zbudowane, ticket 3.7, 2026-12-28 (auto)]
+  - **Przed startem** Orchestrator czeka na świeży stan komputera, najwyżej 2 s: [zbudowane, ticket 3.6, 2026-12-28 (auto); `replaceRunning`: ticket 3.7, 2026-12-28 (auto)]
 
     | Stan | Działanie |
     | --- | --- |
@@ -2271,7 +2271,7 @@ flowchart LR
         - Na początku sesji ma wartość `false`. Zmienia go tylko pewny odczyt: `none`, `noneOwn` albo `game` innej gry daje `true`, a gra tej sesji daje `false`. `unknown` i brak odpowiedzi zostawiają poprzednią wartość.
         - Liczy się tylko odczyt, który zaczął się po pokazaniu okna streamu. Ostatni stan sprzed startu to zwykle `none`, więc bez tej reguły gra miałaby po szybkim Home fałszywy znacznik.
         - Core liczy znacznik raz i podaje go w `moonlight` przy sesji oraz w snapshocie na kafelkach `host-…` i `game-…` celu. Shell nie wyprowadza go ze stanu komputera.
-      - **Co widać, gdy żywa sesja jest w tle:** [zbudowane, ticket 3.6, 2026-12-28 (auto); kafelek komputera i pasek bez „Rozłącz” i „Zakończ grę” (3.7); przypięta gra: bilet 3.9]
+      - **Co widać, gdy żywa sesja jest w tle:** [zbudowane, ticket 3.6, 2026-12-28 (auto); kafelek komputera i pasek bez „Rozłącz” i „Zakończ grę”; te dwa przyciski paska: ticket 3.7, 2026-12-28 (auto); przypięta gra: bilet 3.9]
 
         | Miejsce | `gameEnded: false` | `gameEnded: true` |
         | --- | --- | --- |
@@ -2281,7 +2281,7 @@ flowchart LR
         | OK na tej grze (okładka albo przypięta gra) | powrót do okna od razu, bez odczytu stanu i bez nowego klienta | nowy start według tabeli „Przed startem”; przy `none` i `noneOwn` stary klient kończy się bez `quit`, potem rusza `stream` |
 
         Gdy świeży stan przed nowym startem to znowu gra tej sesji, Core wraca do okna i nie uruchamia drugiego `stream`. Linia „W tle · wyciszony” mówi o obrazie w MediaStation, a nie o grze, więc jest prawdą w obu kolumnach.
-      - **„Zakończ grę”, gdy gry już nie ma:** przy `gameEnded` nie ma tego przycisku. Użytkownik może go nacisnąć przed następną rundą albo przy `unknown`. Droga jest wtedy ta sama: `quit`, a potem odczyt stanu.
+      - **„Zakończ grę”, gdy gry już nie ma:** przy `gameEnded` nie ma tego przycisku. Użytkownik może go nacisnąć przed następną rundą albo przy `unknown`. Droga jest wtedy ta sama: `quit`, a potem odczyt stanu. [zbudowane, ticket 3.7, 2026-12-28 (auto)]
         - Stan `none` to sukces przy każdym kodzie wyjścia `quit`. Host zamyka klienta, wynik sesji jest oczekiwany, a `gameResult` ma `ok: true`. „Nie udało się zakończyć gry” się nie pokazuje. Przy `noneOwn` sukcesem jest tylko kod 0, bo host może odmówić, a gra innego urządzenia działa wtedy dalej [2026-12-27 (auto), Winston].
         - Core nie pomija `quit` z powodu `none`. Bez gry `quit` nie ma czego zakończyć, a przy fałszywym `none` sama utrata klienta zostawiłaby grę na komputerze.
         - [ZAŁOŻENIE: `quit` na komputerze bez gry kończy się kodem 0. Ma to znaczenie tylko przy `unknown` i `noneOwn`. Vibepollo odpowiada wtedy sukcesem (źródła), a kod klienta sprawdza odbiór na UM760.]

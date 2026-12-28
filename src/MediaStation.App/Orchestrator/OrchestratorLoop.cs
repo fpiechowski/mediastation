@@ -609,6 +609,7 @@ public sealed class OrchestratorLoop : IDisposable
                     _log.Info(Src, "gameResult", new Dictionary<string, object?>
                     {
                         ["requestId"] = answer.RequestId,
+                        ["action"] = Name(answer.Action),
                         ["ok"] = answer.Ok,
                         ["errorCode"] = answer.ErrorCode is { } gameError ? Name(gameError) : null,
                         ["conflictGameId"] = answer.Conflict?.GameId,
@@ -619,6 +620,19 @@ public sealed class OrchestratorLoop : IDisposable
                 if (result.GameSession is { } session)
                 {
                     LogGameSession(session);
+                }
+
+                // AD-30: the end of a game. Ids, the exit code of `quit`, the state of the computer and the result; never a title or a name.
+                if (result.GameEnd is { } end)
+                {
+                    _log.Info(Src, "moonlightGameEnd", new Dictionary<string, object?>
+                    {
+                        ["hostId"] = end.HostId,
+                        ["gameId"] = end.GameId,
+                        ["exitCode"] = end.ExitCode,
+                        ["state"] = end.State is { } state ? Name(state) : "noAnswer",
+                        ["ok"] = end.Ok,
+                    });
                 }
 
                 if (result.Programs is { } programs)

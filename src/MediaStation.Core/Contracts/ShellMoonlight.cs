@@ -70,7 +70,8 @@ public sealed record ShellOpenFailure(long Seq, OpenFailureReason Reason);
 /// <see cref="Rev"/>, so the newest wins. <see cref="MoonlightAppId"/> is the entry of the registry that opens the whole Moonlight application, and
 /// <see cref="LinkAppId"/> the entry that opens the website of Moonlight, or <c>null</c> when there is none. <see cref="Refreshing"/> says that "Refresh the
 /// list" runs. <see cref="Program"/> is <c>null</c> while the search for Moonlight has no answer. <see cref="StartingGame"/> is the game that is about to start,
-/// <see cref="Session"/> the live session of a game and <see cref="LastOutcome"/> how the last one ended (AD-30).
+/// <see cref="Session"/> the live session of a game, <see cref="LastOutcome"/> how the last one ended and <see cref="EndingGame"/> the end of a game that
+/// runs (AD-30).
 /// </summary>
 public sealed record ShellMoonlight(
     long Rev,
@@ -82,7 +83,8 @@ public sealed record ShellMoonlight(
     ShellOpenFailure? OpenFailure,
     StartingGame? StartingGame = null,
     GameSessionInfo? Session = null,
-    LastGameOutcome? LastOutcome = null)
+    LastGameOutcome? LastOutcome = null,
+    EndingGame? EndingGame = null)
 {
     public override string ToString() =>
         $"ShellMoonlight {{ Rev = {Rev}, MoonlightAppId = {MoonlightAppId}, Computers = {Computers.Count}, Refreshing = {Refreshing}, Program = {Program}, OpenFailure = {OpenFailure} }}";

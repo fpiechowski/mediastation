@@ -13,7 +13,7 @@ namespace MediaStation.Core.Tests;
 /// The game session in the Orchestrator (AD-30): the start of a game, the return to it, the start of another game, the end of a session, the marker
 /// <c>gameEnded</c>, the own game and the hide of a computer with a session. All names and ids are made up.
 /// </summary>
-public class OrchestratorGameSessionTests
+public partial class OrchestratorGameSessionTests
 {
     private const string A = "host-00000000-0000-4000-8000-000000000001";
     private const string B = "host-00000000-0000-4000-8000-000000000002";
@@ -30,6 +30,9 @@ public class OrchestratorGameSessionTests
     private int _requests;
     private ShellSnapshot _snapshot = null!;
     private ShellMoonlight? _moonlight;
+
+    // Every command of every step, so a test can say that `quit` never went out.
+    private readonly List<Command> _sent = [];
 
     // ----- The start -----
 
@@ -1160,6 +1163,7 @@ public class OrchestratorGameSessionTests
     private OrchestratorResult Step(IOrchestratorMessage message)
     {
         var result = _orchestrator.Handle(message);
+        _sent.AddRange(result.Commands);
         if (result.Snapshot is { } snapshot)
         {
             _snapshot = snapshot;

@@ -59,6 +59,12 @@ namespace MediaStation.App.Hosts.Moonlight;
 /// The observer reports another stream window of the tree as a change of window, and <see cref="StreamWindowLost"/> once when there is none for
 /// <see cref="StreamWindowLostAfter"/> while the process lives. No log entry carries the title of the game or a line of the client's log.
 /// </para>
+/// <para>
+/// "End the game" (ticket 3.7, AD-30): <see cref="QuitGame"/> runs <c>Moonlight.exe quit &lt;host&gt;</c> apart from any session and answers exactly one
+/// <see cref="GameQuitEnded"/> with the exit code, or <c>null</c> when <c>quit</c> did not start, failed or was killed after <see cref="QuitTimeout"/>.
+/// It reads no log of the client. A visible Qt window of each <c>quit</c>, also of the one in a stop, goes out once as <see cref="QuitWindowShown"/>
+/// (DW-307); the host moves no window.
+/// </para>
 /// </summary>
 internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
 {
@@ -355,6 +361,112 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         }
     }
 
+    public override void QuitGame(QuitGame command)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+
+        try
+        {
+            _ = Task.Run(() => QuitGameAsync(command));
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            LogQuitFailed(command.AppId, command.CmdId, "error", ex.GetType().Name);
+            _post(new GameQuitEnded(command.CmdId, null));
+        }
+    }
+
+    // `quit` of "End the game": it ends by itself or at the deadline, because the Orchestrator needs its real code. No log entry has its arguments.
+    private async Task QuitGameAsync(QuitGame command)
+    {
+        IHostProcess? quit = null;
+        int? exitCode = null;
+        try
+        {
+            if (MoonlightCli.ResolveExecutable(_configuredExe(), _programFiles, _fileExists) is not { } exe)
+            {
+                LogQuitFailed(command.AppId, command.CmdId, "clientNotFound");
+                return;
+            }
+
+            var clock = _time.GetTimestamp();
+            quit = _startProcess(QuitStartInfo(MoonlightCli.BuildQuitLaunch(exe, command.Host, _environmentNames())));
+            if (quit is null)
+            {
+                LogQuitFailed(command.AppId, command.CmdId, "startFailed");
+                return;
+            }
+
+            _log.Info(Src, "moonlightQuit", new Dictionary<string, object?> { ["appId"] = command.AppId, ["cmdId"] = command.CmdId, ["pid"] = quit.Id });
+            var windows = new HashSet<long>();
+            while (!await WaitForRootExitAsync(quit, HostTimes.Poll).ConfigureAwait(false))
+            {
+                ReportQuitWindow(quit, windows);
+                if (_time.GetElapsedTime(clock) >= QuitTimeout)
+                {
+                    _log.Info(Src, "moonlightQuitTimedOut", new Dictionary<string, object?>
+                    {
+                        ["appId"] = command.AppId,
+                        ["cmdId"] = command.CmdId,
+                        ["timeoutSeconds"] = QuitTimeout.TotalSeconds,
+                    });
+                    return;
+                }
+            }
+
+            exitCode = quit.ExitCode;
+            _log.Info(Src, "moonlightQuitEnded", new Dictionary<string, object?>
+            {
+                ["appId"] = command.AppId,
+                ["cmdId"] = command.CmdId,
+                ["pid"] = quit.Id,
+                ["exitCode"] = exitCode,
+                ["durationMs"] = (long)_time.GetElapsedTime(clock).TotalMilliseconds,
+            });
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The message of a failed start can hold the command line, so only the type goes to the log.
+            LogQuitFailed(command.AppId, command.CmdId, "error", ex.GetType().Name);
+        }
+        finally
+        {
+            // The one answer, also after an exception. A `quit` that still runs would end the game of the next start.
+            KillQuit(quit);
+            quit?.Dispose();
+            _post(new GameQuitEnded(command.CmdId, exitCode));
+        }
+    }
+
+    private void LogQuitFailed(string appId, long cmdId, string reason, string? error = null)
+    {
+        var data = new Dictionary<string, object?> { ["appId"] = appId, ["cmdId"] = cmdId, ["reason"] = reason };
+        if (error is not null)
+        {
+            data["error"] = error;
+        }
+
+        _log.Warn(Src, "moonlightQuitFailed", data);
+    }
+
+    // DW-307: the Qt window of `quit` covers MediaStation. Each visible one is reported once; the Orchestrator decides what happens to it.
+    private void ReportQuitWindow(IHostProcess quit, HashSet<long> reported)
+    {
+        try
+        {
+            var tree = WindowTreePicker.Descendants(quit.Id, _processParents());
+            if (MoonlightCli.FindQtMainWindow(_windows.EnumerateTopLevel(), tree) is { Visible: true } window && reported.Add(window.Hwnd))
+            {
+                _log.Info(Src, "moonlightQuitWindow", new Dictionary<string, object?> { ["hwnd"] = window.Hwnd, ["pid"] = quit.Id });
+                _post(new QuitWindowShown(window.Hwnd));
+            }
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // The windows cannot be read now: the next poll tries again.
+        }
+    }
+
     protected override async Task<IReadOnlyDictionary<string, object?>> StopSessionAsync(Session session, StopApp command, Func<TimeSpan> left)
     {
         if (session.AppMode || session.IsSession)
@@ -643,6 +755,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         var quitStartedAt = _time.GetUtcNow();
         var clock = _time.GetTimestamp();
         var quit = StartQuit(session, command);
+        var quitWindows = new HashSet<long>();
         var quitReported = false;
         var exited = false;
         var timedOut = false;
@@ -660,6 +773,11 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
                 {
                     exited = true;
                     break;
+                }
+
+                if (quit is not null && IsAlive(quit))
+                {
+                    ReportQuitWindow(quit, quitWindows);
                 }
 
                 var elapsed = _time.GetElapsedTime(clock);
@@ -810,13 +928,7 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         try
         {
             var launch = MoonlightCli.BuildQuitLaunch(session.Exe!, session.Host!, _environmentNames());
-            var info = new ProcessStartInfo(launch.Exe) { UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden };
-            foreach (var arg in launch.Args)
-            {
-                info.ArgumentList.Add(arg);
-            }
-
-            MoonlightCli.Apply(info, launch);
+            var info = QuitStartInfo(launch);
             var started = _startProcess(info);
             if (started is null)
             {
@@ -839,6 +951,18 @@ internal sealed class MoonlightHost : ProcessAppHost<MoonlightHost.Session>
         {
             return null;
         }
+    }
+
+    private static ProcessStartInfo QuitStartInfo(MoonlightCli.MoonlightLaunch launch)
+    {
+        var info = new ProcessStartInfo(launch.Exe) { UseShellExecute = false, WindowStyle = ProcessWindowStyle.Hidden };
+        foreach (var arg in launch.Args)
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        MoonlightCli.Apply(info, launch);
+        return info;
     }
 
     /// <summary>One warning without text when <c>quit</c> did not start or ended with a non-zero code; a <c>quit</c> that is still alive is not a failure.</summary>

@@ -437,7 +437,7 @@ public sealed partial class Orchestrator
         var program = _program is { } found ? new ShellMoonlightProgram(found.State, found.Version) : null;
         var next = new ShellMoonlight(
             (_moonlight?.Rev ?? 0) + 1, appId, _link?.AppId, computers, _refreshing, program, _openFailure,
-            StartingGameMessage(), SessionMessage(), LastOutcomeMessage());
+            StartingGameMessage(), SessionMessage(), LastOutcomeMessage(), EndingGameMessage());
         if (_moonlight is { } last && last.Computers.SequenceEqual(computers) && next with { Rev = last.Rev, Computers = last.Computers } == last)
         {
             return null;

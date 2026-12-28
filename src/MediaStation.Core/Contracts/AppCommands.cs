@@ -55,6 +55,20 @@ public sealed record StartApp(long CmdId, string AppId) : Command(CmdId);
 public sealed record StopApp(long CmdId, string AppId) : Command(CmdId);
 
 /// <summary>
+/// End the game that runs on a computer (AD-30): the host of the session entry <see cref="AppId"/> runs <c>quit</c> with <see cref="Host"/>, the argument of
+/// <c>stream</c>. It answers exactly one <see cref="GameQuitEnded"/>, never <see cref="CommandCompleted"/>. No stop of a session sends it.
+/// </summary>
+public sealed record QuitGame(long CmdId, string AppId, string Host) : Command(CmdId);
+
+/// <summary>
+/// The <c>quit</c> of <see cref="QuitGame"/> ended. <see cref="ExitCode"/> is <c>null</c> when it did not start, failed or ran out of its deadline.
+/// </summary>
+public sealed record GameQuitEnded(long CmdId, int? ExitCode) : Event;
+
+/// <summary>A window of a <c>quit</c> process is visible (DW-307). The host reports it once for each window; only the Orchestrator moves windows.</summary>
+public sealed record QuitWindowShown(long Hwnd) : Event;
+
+/// <summary>
 /// Komenda sondowania hosta po restarcie (AD-4, AD-10): host podpina żywe okno aplikacji i raportuje
 /// <see cref="AppWindowAttached"/>, albo milczy. Cisza jest poprawną odpowiedzią — brak żywej aplikacji
 /// nie jest porażką komendy, więc sonda nie ma korelacji <see cref="CommandCompleted"/>/<see cref="CommandFailed"/>.

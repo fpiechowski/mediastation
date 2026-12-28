@@ -207,6 +207,28 @@ public class ShellMessageGateTests
         Assert.Equal("launchGame", Rejected(Message("launchGame", payload)).Type);
     }
 
+    [Fact]
+    public void The_end_and_the_disconnect_of_a_game_and_replaceRunning_are_accepted()
+    {
+        var end = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("endGame", "{\"requestId\":\"e1\",\"hostId\":\"host-a\",\"gameId\":2}"), Origin));
+        var disconnect = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("disconnectGame", "{\"requestId\":\"d1\",\"hostId\":\"host-a\"}"), Origin));
+        var replace = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("launchGame", "{\"requestId\":\"g1\",\"hostId\":\"host-a\",\"gameId\":2,\"replaceRunning\":true}"), Origin));
+
+        Assert.Equal(new EndGame("e1", "host-a", 2), end.Intent);
+        Assert.Equal(new DisconnectGame("d1", "host-a"), disconnect.Intent);
+        Assert.Equal(new LaunchGame("g1", "host-a", 2, ReplaceRunning: true), replace.Intent);
+    }
+
+    [Theory]
+    [InlineData("endGame", "{\"requestId\":\"\",\"hostId\":\"host-a\",\"gameId\":2}")]
+    [InlineData("endGame", "{\"requestId\":\"e1\",\"hostId\":\"\",\"gameId\":2}")]
+    [InlineData("disconnectGame", "{\"requestId\":\"\",\"hostId\":\"host-a\"}")]
+    [InlineData("disconnectGame", "{\"requestId\":\"d1\"}")]
+    public void An_end_or_a_disconnect_without_its_ids_is_rejected(string type, string payload)
+    {
+        Assert.Equal(type, Rejected(Message(type, payload)).Type);
+    }
+
     [Theory]
     [InlineData("openLink", "{\"link\":\"https://kino.example\"}")]
     [InlineData("refreshHosts", "{\"hostId\":\"\"}")]

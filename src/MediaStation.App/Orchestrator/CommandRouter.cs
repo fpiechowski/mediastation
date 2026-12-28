@@ -9,7 +9,7 @@ using MediaStation.Core.Ports;
 namespace MediaStation.App.Orchestrator;
 
 /// <summary>
-/// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>,
+/// Jedno wyjście Orchestratora do wykonawców (decyzja epiki): <see cref="StartApp"/>, <see cref="StopApp"/>, <see cref="QuitGame"/>,
 /// <see cref="ProbeExisting"/>, <see cref="RenewSession"/>, <see cref="SendPageAction"/>, <see cref="SendPageBack"/>, <see cref="NavigateBack"/>, <see cref="SendPagePause"/> i <see cref="SendPagePrepareClose"/> i <see cref="SendPageOsk"/> trafiają do hosta wybranego po <see cref="AppType"/>
 /// z mapy <c>appId → AppType</c> z ostatniego <see cref="SetAppRegistry"/> (AD-25), komendy okienkowe do <see cref="IWindowManagerPort"/>, komendy audio do <see cref="IAudioRouterPort"/>, komendy timerów
 /// do <see cref="ITimerPort"/>, <see cref="SendKey"/> do <see cref="IKeyInjectionPort"/>, <see cref="ShowOsk"/>, <see cref="HideOsk"/>,
@@ -117,6 +117,13 @@ public sealed class CommandRouter
                     if (TryGetHost(stop.CmdId, stop.AppId, out var stopHost))
                     {
                         stopHost.Stop(stop);
+                    }
+
+                    break;
+                case QuitGame quit:
+                    if (TryGetHost(quit.CmdId, quit.AppId, out var quitHost))
+                    {
+                        quitHost.QuitGame(quit);
                     }
 
                     break;

@@ -3,8 +3,8 @@ title: 'Użytkownik rozłącza albo kończy grę, a druga gra pyta o zgodę'
 type: feature
 ticket: '7'
 created: '2026-12-28'
-status: ready-for-dev
-baseline_revision: ''
+status: in-progress
+baseline_revision: '29c8eaed5575d8a107175c986c25f76582e5dc86'
 route: full
 route_source: pinned
 risk: high
@@ -117,23 +117,23 @@ deferred: []
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/` (`GameMessages.cs`, `AppCommands.cs`, `ShellMoonlight.cs`, `MessageTypes.cs`, `ContractJson.cs`) -- dodaj typy i pola z Design Notes, „Kontrakt” -- kontrakt ma jedno źródło.
-- [ ] `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs` -- dodaj czystą funkcję wyniku zakończenia i `replaceRunning` w `DecideStart` -- tabele AD-30 mają jedno miejsce.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightSessionRulesTests.cs` -- jeden przypadek na każdą parę stan i kod z macierzy, razem z brakiem kodu i brakiem odpowiedzi -- dowód tabeli.
-- [ ] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs` -- dodaj `QuitGame` do portu hosta i do routera -- komenda idzie do hosta wpisu sesji.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs`, `Orchestrator.cs`, `Orchestrator.Moonlight.cs` -- obsłuż `endGame`, `disconnectGame`, `replaceRunning`, koniec `quit`, odczyt po nim, oczekiwany koniec klienta, `endingGame` i `QuitWindowShown` według Design Notes -- decyzje ma Core.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- `quit` sesji: termin 30 s, dokładnie jedna odpowiedź, zgłoszenie okna; to samo zgłoszenie w `StopSessionWithQuitAsync` -- E03-REQ-16 i DW-307.
-- [ ] `src/MediaStation.App/` (`Shell/ShellMessageGate.cs`, `Orchestrator/OrchestratorLoop.cs`) -- przepuść `endGame` i `disconnectGame`; dodaj `action` do logu `gameResult` i wpis `moonlightGameEnd` z `hostId`, `gameId`, kodem, stanem i wynikiem -- diagnoza bez nazw.
-- [ ] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E03-REQ-23.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorGameSessionTests.cs` -- wszystkie wiersze macierzy dla Core. Osobny test: start z `conflict`, powrót, rozłączenie, ukrycie i każdy koniec sesji nie dają `QuitGame` -- ryzyko `high`.
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- `quit` sesji: argument uuid, kod 0 i 1, brak startu, wyjątek startu, termin 30 s z zabiciem, dokładnie jedna odpowiedź, brak zabicia przed terminem; widoczne zastępcze okno Qt daje jedno `QuitWindowShown` dla sesji i dla dawnego wpisu, a niewidoczne żadnego -- granica hosta.
-- [ ] `tests/MediaStation.Core.Tests/` (`CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `CoreMessageContractTests.cs`, `OrchestratorLoopTests.cs`, `MoonlightQuitLoopTests.cs`) -- trasa `QuitGame`, nowe Intents z pustym `requestId` i `hostId`, jawne `null`, log bez tytułu i bez nazwy komputera, a w pętli z zastępczym oknem: `QuitWindowShown` daje `MinimizeWindow` i `ShowShell` przed upływem 2 s -- granice i DW-307.
-- [ ] `web/shell/src/bridge.ts`, `sessionBarRules.ts`, `computerNav.ts`, `focus.ts`, `App.tsx` -- nowe pola i Intents, przyciski i stan „Zamykam…”, stan dialogu, linia błędu zakończenia -- zachowanie ekranu.
-- [ ] `web/shell/src/SessionBar.tsx`, `ComputerScreen.tsx`, `tokens.css` -- nowe przyciski, „Zamykam…”, dwa dialogi i komunikat; długi tytuł dialogu zawija się i nie wychodzi z ekranu -- UX.
-- [ ] `web/shell/src/*.test.ts(x)` -- przyciski w każdym stanie paska, przejście fokusu z „Zakończ grę” na „Rozłącz”, oba dialogi, Back, Home, kliknięcie obok, blokada 500 ms, zamknięcie dialogu po zmianie gry, linia błędu. Osobny test: przed potwierdzeniem żadna droga nie wysyła `endGame` ani `replaceRunning` -- szybki dowód reguł Shell.
-- [ ] `web/page/edge/shell-session-bar.edge.test.ts` -- L3 w `pl` i `en` przy trzech skalach: nowe przyciski, „Zamykam…”, oba dialogi z fokusem na bezpiecznej odpowiedzi, długi tytuł, komunikat z nazwą komputera, wiersz `startFailed` → `conflict` → „Anuluj” -- E03-REQ-23.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.7, <data> (auto)]` przy zbudowanych punktach AD-26 i AD-30 oraz przy wierszu o zakończeniu w AD-29; nie zmieniaj reguł -- polecenie z Notes biletu.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-307: `status: done <data>` i `resolution` z commitem i nazwami testów; zapisz, że próba z prawdziwym oknem Qt czeka na odbiór na UM760 -- E03-REQ-22.
+- [x] `src/MediaStation.Core/Contracts/` (`GameMessages.cs`, `AppCommands.cs`, `ShellMoonlight.cs`, `MessageTypes.cs`, `ContractJson.cs`) -- dodaj typy i pola z Design Notes, „Kontrakt” -- kontrakt ma jedno źródło.
+- [x] `src/MediaStation.Core/Moonlight/MoonlightSessionRules.cs` -- dodaj czystą funkcję wyniku zakończenia i `replaceRunning` w `DecideStart` -- tabele AD-30 mają jedno miejsce.
+- [x] `tests/MediaStation.Core.Tests/MoonlightSessionRulesTests.cs` -- jeden przypadek na każdą parę stan i kod z macierzy, razem z brakiem kodu i brakiem odpowiedzi -- dowód tabeli.
+- [x] `src/MediaStation.Core/Ports/Ports.cs`, `src/MediaStation.App/Hosts/ProcessAppHost.cs`, `src/MediaStation.App/Orchestrator/CommandRouter.cs` -- dodaj `QuitGame` do portu hosta i do routera -- komenda idzie do hosta wpisu sesji.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs`, `Orchestrator.cs`, `Orchestrator.Moonlight.cs` -- obsłuż `endGame`, `disconnectGame`, `replaceRunning`, koniec `quit`, odczyt po nim, oczekiwany koniec klienta, `endingGame` i `QuitWindowShown` według Design Notes -- decyzje ma Core.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs` -- `quit` sesji: termin 30 s, dokładnie jedna odpowiedź, zgłoszenie okna; to samo zgłoszenie w `StopSessionWithQuitAsync` -- E03-REQ-16 i DW-307.
+- [x] `src/MediaStation.App/` (`Shell/ShellMessageGate.cs`, `Orchestrator/OrchestratorLoop.cs`) -- przepuść `endGame` i `disconnectGame`; dodaj `action` do logu `gameResult` i wpis `moonlightGameEnd` z `hostId`, `gameId`, kodem, stanem i wynikiem -- diagnoza bez nazw.
+- [x] `src/MediaStation.Core/Strings/strings.pl.json`, `strings.en.json` -- dodaj teksty z Design Notes -- E03-REQ-23.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorGameSessionTests.cs` -- wszystkie wiersze macierzy dla Core. Osobny test: start z `conflict`, powrót, rozłączenie, ukrycie i każdy koniec sesji nie dają `QuitGame` -- ryzyko `high`.
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs` -- `quit` sesji: argument uuid, kod 0 i 1, brak startu, wyjątek startu, termin 30 s z zabiciem, dokładnie jedna odpowiedź, brak zabicia przed terminem; widoczne zastępcze okno Qt daje jedno `QuitWindowShown` dla sesji i dla dawnego wpisu, a niewidoczne żadnego -- granica hosta.
+- [x] `tests/MediaStation.Core.Tests/` (`CommandRouterTests.cs`, `ShellMessageGateTests.cs`, `CoreMessageContractTests.cs`, `OrchestratorLoopTests.cs`, `MoonlightQuitLoopTests.cs`) -- trasa `QuitGame`, nowe Intents z pustym `requestId` i `hostId`, jawne `null`, log bez tytułu i bez nazwy komputera, a w pętli z zastępczym oknem: `QuitWindowShown` daje `MinimizeWindow` i `ShowShell` przed upływem 2 s -- granice i DW-307.
+- [x] `web/shell/src/bridge.ts`, `sessionBarRules.ts`, `computerNav.ts`, `focus.ts`, `App.tsx` -- nowe pola i Intents, przyciski i stan „Zamykam…”, stan dialogu, linia błędu zakończenia -- zachowanie ekranu.
+- [x] `web/shell/src/SessionBar.tsx`, `ComputerScreen.tsx`, `tokens.css` -- nowe przyciski, „Zamykam…”, dwa dialogi i komunikat; długi tytuł dialogu zawija się i nie wychodzi z ekranu -- UX.
+- [x] `web/shell/src/*.test.ts(x)` -- przyciski w każdym stanie paska, przejście fokusu z „Zakończ grę” na „Rozłącz”, oba dialogi, Back, Home, kliknięcie obok, blokada 500 ms, zamknięcie dialogu po zmianie gry, linia błędu. Osobny test: przed potwierdzeniem żadna droga nie wysyła `endGame` ani `replaceRunning` -- szybki dowód reguł Shell.
+- [x] `web/page/edge/shell-session-bar.edge.test.ts` -- L3 w `pl` i `en` przy trzech skalach: nowe przyciski, „Zamykam…”, oba dialogi z fokusem na bezpiecznej odpowiedzi, długi tytuł, komunikat z nazwą komputera, wiersz `startFailed` → `conflict` → „Anuluj” -- E03-REQ-23.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.7, <data> (auto)]` przy zbudowanych punktach AD-26 i AD-30 oraz przy wierszu o zakończeniu w AD-29; nie zmieniaj reguł -- polecenie z Notes biletu.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-307: `status: done <data>` i `resolution` z commitem i nazwami testów; zapisz, że próba z prawdziwym oknem Qt czeka na odbiór na UM760 -- E03-REQ-22.
 
 **Acceptance Criteria:**
 
@@ -165,6 +165,21 @@ deferred: []
 - INV-8: Dawny wpis `apps.json` z `host` i `app` shall kończyć grę przy zamknięciu jak przed tym biletem.
 
 ## Implementation Notes
+
+Dev na **ALDER** (płyta `B760 Pro RS/D4`), 2026-12-28.
+
+- Zakończenie, rozłączenie i okno `quit` stoją w nowym pliku `Orchestrator.MoonlightEnd.cs`, żeby scalenie z 3.12 było małe. `quit` sesji wysyła tylko `StartEnding`.
+- `ContractJson.cs` nie wymagał zmiany: schematy biorą wszystkie typy z `MessageTypes.All`.
+- Koniec klienta w czasie zakończenia idzie przez `EndExpected` (`StreamWindowLost` i `ProcessExited`). Zapamiętuje grę jak 3.6, a udane zakończenie ją kasuje.
+- Shell: `ComputerNav` ma `dialog`, `requestedGame` i osobne `disconnecting`. `gameResult` rozłączenia nie zajmuje więc miejsca prośby, na którą ekran czeka, a `appCloseFailed` rozłączenia dalej daje linię.
+- Shell: `closeFailed` ma dwa rodzaje, `client` i `game`. Opcja dialogu ma własny cel kliknięcia `gameDialog`.
+- Pod otwartym dialogiem siatka i pasek nie rysują fokusu. Back zamyka dialog, a Home zamyka ekran komputera razem z dialogiem.
+- `dialog__title` ma `overflow-wrap: anywhere`, żeby długi tytuł gry nie wyszedł z dialogu. Ustawienia używają tego samego stylu.
+- Zrzuty L3 (`artifacts/l3-session-bar/`) sprawdzone wzrokiem: dialogi, linia błędu z nazwą komputera i długi tytuł w pasku z trzema przyciskami.
+
+note 9: endGame, disconnectGame, endingGame i errorCode endFailed są gotowe; przypięta gra używa ich w menu i w linii pod kafelkiem.
+
+note 12: proces „Moonlight.exe quit” z 3.7 nie jest klientem; szukanie obcego klienta ma go pomijać.
 
 ## Plan Change Log
 

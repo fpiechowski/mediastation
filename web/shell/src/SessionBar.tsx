@@ -1,13 +1,21 @@
 import type { BarButton, SessionBar as Bar } from './sessionBarRules';
 import { text, type Language } from './text';
 
-const ICONS: Record<Bar['kind'], string> = { startFailed: 'error', lost: 'error', picture: 'computer', running: 'sports_esports' };
+const ICONS: Record<Bar['kind'], string> = {
+  ending: 'sports_esports',
+  startFailed: 'error',
+  lost: 'error',
+  picture: 'computer',
+  running: 'sports_esports',
+};
 
 const BUTTON_LABELS = {
   tryAgain: 'computer.tryAgain',
   openMoonlight: 'computer.openMoonlight',
   backToGame: 'computer.bar.backToGame',
   backToPicture: 'computer.bar.backToPicture',
+  disconnect: 'computer.bar.disconnect',
+  endGame: 'computer.bar.endGame',
 } as const satisfies Record<BarButton, string>;
 
 /** A sentence with the name of a game in it: a long name ends with an ellipsis and the words around it stay whole. */
@@ -24,6 +32,8 @@ function Named({ className, language, sentence, game }: { className: string; lan
 
 function Message({ language, bar }: { language: Language; bar: Bar }) {
   switch (bar.kind) {
+    case 'ending':
+      return <span className="session-bar__line">{text(language, 'computer.bar.ending')}</span>;
     case 'running':
       return bar.title === null ? (
         <span className="session-bar__line">{text(language, 'tile.chip.gameRunning')}</span>
@@ -69,19 +79,21 @@ export function SessionBar({
           <div className="session-bar__text" role="status">
             <Message language={language} bar={bar} />
           </div>
-          <ul className="session-bar__buttons">
-            {bar.buttons.map((button, index) => (
-              <li
-                key={button}
-                className={
-                  'computer__button' + (button === focused ? ' computer__button--focused' : index > 0 ? ' computer__button--ghost' : '')
-                }
-                onClick={() => onClick(button)}
-              >
-                {text(language, BUTTON_LABELS[button])}
-              </li>
-            ))}
-          </ul>
+          {bar.buttons.length > 0 && (
+            <ul className="session-bar__buttons">
+              {bar.buttons.map((button, index) => (
+                <li
+                  key={button}
+                  className={
+                    'computer__button' + (button === focused ? ' computer__button--focused' : index > 0 ? ' computer__button--ghost' : '')
+                  }
+                  onClick={() => onClick(button)}
+                >
+                  {text(language, BUTTON_LABELS[button])}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
     </div>
