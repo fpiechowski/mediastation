@@ -1,6 +1,7 @@
 using System.IO;
 using MediaStation.App.Setup;
 using MediaStation.Core.Cli;
+using MediaStation.Core.Install;
 using MediaStation.Core.Supervise;
 
 namespace MediaStation.App.Tests;
