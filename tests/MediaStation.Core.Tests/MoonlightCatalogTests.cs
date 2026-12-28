@@ -16,7 +16,7 @@ public sealed class MoonlightCatalogTests : IDisposable
 {
     private const string Uuid1 = "00000000-0000-4000-8000-000000000001";
     private const string Uuid2 = "00000000-0000-4000-8000-000000000002";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan Patience = TestWait.HangGuard;
 
     private readonly string _data = Directory.CreateTempSubdirectory("ms-catalog-").FullName;
     private readonly BlockingCollection<IOrchestratorMessage> _posted = [];
@@ -409,7 +409,7 @@ public sealed class MoonlightCatalogTests : IDisposable
     [Fact]
     public void The_port_has_only_read_operations()
     {
-        Assert.Equal(["Ask", "ReadStore"], typeof(IMoonlightCatalog).GetMethods().Select(method => method.Name).Order());
+        Assert.Equal(["Ask", "ReadGames", "ReadStore"], typeof(IMoonlightCatalog).GetMethods().Select(method => method.Name).Order());
     }
 
     private FakeMoonlightHost Fake(string set, string reply)

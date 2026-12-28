@@ -33,7 +33,7 @@ public class CompositionRootStartupOrderTests
         Assert.Matches(@"UpdaterSetup\.Resolve\(\s+_install,\s+ShellOrigin\.IsDevServer,\s+config\.Settings\.Update\.Repo,\s+Environment\.GetEnvironmentVariable\(UpdateEndpoint\.OverrideVariable\),\s+log\)", source);
         Assert.Contains("if (updateEndpoint is not null && _install is not null)", source, StringComparison.Ordinal);
         Assert.Matches(@"new Updater\(\s+updateEndpoint,\s+_install\.CurrentVersion,\s+_install\.InstallRoot,\s+Paths\.Staging,\s+new RejectedVersionsFile\(Paths\.RejectedVersions\)\.Read,\s+transport,\s+loop\.Post,\s+log,\s+channel: config\.Settings\.Update\.Channel\)", source);
-        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability,\s+programList,\s+moonlightCatalog\);", source);
+        Assert.Matches(@"log\),\s+updater,\s+preferences,\s+autostart,\s+loop\.Post,\s+availability,\s+programList,\s+moonlightCatalog,\s+recovery is null", source);
         Assert.Contains("updater.Dispose();", source, StringComparison.Ordinal);
 
         var gate = source.IndexOf("UpdaterSetup.Resolve(", StringComparison.Ordinal);
@@ -53,7 +53,7 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms\);", source);
+        Assert.Matches(@"bridge\.PublishAction,\s+log,\s+bridge\.PublishSettings,\s+bridge\.PublishSettingResult,\s+bridge\.PublishText,\s+bridge\.PublishPrograms,\s+bridge\.PublishMoonlight\);", source);
         Assert.Matches(@"new WindowOskPort\([^;]*shellSink: bridge", source);
     }
 
@@ -197,8 +197,24 @@ public class CompositionRootStartupOrderTests
     }
 
     /// <summary>
+    /// AD-24: the buttons of the config error screen work only with these four links. Each parameter is optional or a delegate, so a compiler does
+    /// not see a lost or a wrong one.
+    /// </summary>
+    [Fact]
+    public void The_config_error_screen_gets_the_probation_the_context_and_the_end_of_the_process()
+    {
+        var source = ReadCompositionRoot();
+
+        Assert.Matches(@"ConfigRecoverySource\.Read\(ConfigDir, load, _install\?\.CurrentVersion, new ProbationFileStore\(Paths\.Probation\)\.Read, CultureInfo\.CurrentUICulture\.Name\)", source);
+        Assert.Matches(@"ShellSnapshotFactory\.FromConfig\(result, rev: 0, recovery\?\.Context\.Snapshot\(restarting: false\)\);", source);
+        Assert.Matches(@"HostSelection\.ReadServiceManifests\([^\r\n]*\),\s+recovery\?\.Context\),", source);
+        Assert.Matches(@"new ConfigRecoveryExecutor\(\s+new ConfigRepair\(ConfigDir, time\),\s+recovery\.Plan,\s+recovery\.Copies,\s+loop\.Post,\s+code => app\.Dispatcher\.BeginInvoke\(\(\) => app\.Shutdown\(code\)\),\s+log\)", source);
+    }
+
+    /// <summary>
     /// Ticket 2.11: the adoption of a native program needs the real process list, the split of a command line and what belongs to somebody else. A test
-    /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources.
+    /// cannot run the root, and a wrong value here compiles and passes every host test, so this pins the four sources. Ticket 2.7 adds the three sources
+    /// of a program of the Store.
     /// </summary>
     [Fact]
     public void The_native_host_gets_the_real_sources_of_its_adoption()
@@ -207,8 +223,12 @@ public class CompositionRootStartupOrderTests
 
         var host = source.IndexOf("new NativeAppHost(", StringComparison.Ordinal);
         Assert.True(host >= 0, "brak new NativeAppHost(");
-        var span = source[host..(source.IndexOf("ProcessElevation.Read);", host, StringComparison.Ordinal) + 1)];
+        const string last = "pid => new Win32ProcessIdentity().TryGet(pid)?.Exe);";
+        var end = source.IndexOf(last, host, StringComparison.Ordinal);
+        Assert.True(end >= 0, "brak " + last);
+        var span = source[host..(end + last.Length)];
 
+        Assert.Matches(@"ProcessElevation\.Read,\s+StoreApps\.Activate,\s+StoreApps\.IsMissing,", span);
         Assert.Matches(@"Win32ProcessSnapshot\.ParentMap,\s+ProcessCommandLines\.All,", span);
         Assert.Matches(@"WindowsCommandLine\.Arguments,", span);
         Assert.Matches(
@@ -225,12 +245,12 @@ public class CompositionRootStartupOrderTests
     {
         var source = ReadCompositionRoot();
 
-        Assert.Matches(@"new AvailabilityPort\(\(\) => BrowserPlatform\.ResolveBrowser\(BrowserKind\.Edge\), NativeExe\.Find, loop\.Post, log\);", source);
+        Assert.Matches(@"new AvailabilityPort\(\(\) => BrowserPlatform\.ResolveBrowser\(BrowserKind\.Edge\), NativeExe\.Find, loop\.Post, log, StoreApps\.IsMissing\);", source);
         var port = source.IndexOf("new AvailabilityPort(", StringComparison.Ordinal);
         var router = source.IndexOf("router = new CommandRouter(", StringComparison.Ordinal);
         Assert.True(port >= 0 && port < router, "the port is built before the router that takes it");
         Assert.Matches(@"CreateNativeHost\(log, config, time, loop\.Post\)", source);
-        Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read\);", source);
+        Assert.Matches(@"NativeExe\.Find,\s+ProcessElevation\.Read,\s+StoreApps\.Activate,", source);
     }
 
     /// <summary>
@@ -642,10 +662,11 @@ public class CompositionRootStartupOrderTests
 
         var load = source.IndexOf("MoonlightCatalogFile.Load(Paths.MoonlightCatalog, log)", StringComparison.Ordinal);
         var config = source.IndexOf("Computers = [.. moonlightMemory.Computers.Select(", StringComparison.Ordinal);
-        var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0)", StringComparison.Ordinal);
+        var snapshot = source.IndexOf("ShellSnapshotFactory.FromConfig(result, rev: 0, ", StringComparison.Ordinal);
         Assert.True(load >= 0 && config > load && snapshot > config, "the memory goes into the config before the first snapshot");
+        Assert.Contains("computer.ToComputer(Paths.Images)", source, StringComparison.Ordinal);
         Assert.Contains(
-            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time)",
+            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
             source,
             StringComparison.Ordinal);
     }

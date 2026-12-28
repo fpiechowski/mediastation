@@ -94,6 +94,11 @@ public sealed partial class Orchestrator
     /// </summary>
     private OrchestratorResult OnCommandCompleted(CommandCompleted completed)
     {
+        if (_repairCmdId != 0 && completed.CmdId == _repairCmdId)
+        {
+            return OnRepairEnded();
+        }
+
         if (_pendingStops.Remove(completed.CmdId, out var stopped))
         {
             return OnStopped(stopped);

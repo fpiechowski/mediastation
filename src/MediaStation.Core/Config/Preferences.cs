@@ -159,17 +159,21 @@ public sealed record WebsiteUrlPreference(string AppId, string Url) : Preference
 }
 
 /// <summary>
-/// Adds a program entry at the end of <c>ownApps</c> (AD-24, AD-31): <c>type: native</c> with <c>program: { exe, args }</c> and, with a picture, the
-/// file of <c>data\images\</c> in <c>icon</c>. The other entries and unknown fields stay.
+/// Adds a program entry at the end of <c>ownApps</c> (AD-24, AD-31): <c>type: native</c> with <c>program: { exe, args }</c>, or with
+/// <c>program: { aumid }</c> for a program of the Store, and, with a picture, the file of <c>data\images\</c> in <c>icon</c>. The other entries and
+/// unknown fields stay.
 /// </summary>
 public sealed record OwnProgramPreference(string AppId, AppCategory Category, string Title, string Exe, IReadOnlyList<string> Args, string? Icon) : PreferenceChange
 {
+    /// <summary>The package AUMID of a program of the Store, or <c>null</c>.</summary>
+    public string? Aumid { get; init; }
+
     public bool Equals(OwnProgramPreference? other) =>
-        other is not null && AppId == other.AppId && Category == other.Category && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon;
+        other is not null && AppId == other.AppId && Category == other.Category && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon && Aumid == other.Aumid;
 
-    public override int GetHashCode() => HashCode.Combine(AppId, Category, Title, Exe, Args.Count, Icon);
+    public override int GetHashCode() => HashCode.Combine(AppId, Category, Title, Exe, Args.Count, Icon, Aumid);
 
-    // A name, a path and arguments are in no log.
+    // A name, a path, arguments and an AUMID are in no log.
     public override string ToString() => $"OwnProgramPreference {{ AppId = {AppId}, Category = {Category}, Args = {Args.Count} }}";
 }
 
@@ -185,10 +189,13 @@ public sealed record TileElevatedPreference(string AppId, bool Elevated) : Prefe
 /// </summary>
 public sealed record ProgramPreference(string AppId, string Title, string Exe, IReadOnlyList<string> Args, string? Icon) : PreferenceChange
 {
-    public bool Equals(ProgramPreference? other) =>
-        other is not null && AppId == other.AppId && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon;
+    /// <summary>The package AUMID of a program of the Store, or <c>null</c>.</summary>
+    public string? Aumid { get; init; }
 
-    public override int GetHashCode() => HashCode.Combine(AppId, Title, Exe, Args.Count, Icon);
+    public bool Equals(ProgramPreference? other) =>
+        other is not null && AppId == other.AppId && Title == other.Title && Exe == other.Exe && Args.SequenceEqual(other.Args, StringComparer.Ordinal) && Icon == other.Icon && Aumid == other.Aumid;
+
+    public override int GetHashCode() => HashCode.Combine(AppId, Title, Exe, Args.Count, Icon, Aumid);
 
     public override string ToString() => $"ProgramPreference {{ AppId = {AppId}, Args = {Args.Count} }}";
 }

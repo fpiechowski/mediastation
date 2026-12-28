@@ -47,6 +47,7 @@ const snapshot = (apps: AppTile[], focusRequest: ShellSnapshot['focusRequest'], 
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
   computersUnreadable: false,
+  configRecovery: null,
 });
 
 const action = (kind: Action['kind'], phase: Action['phase'] = 'press'): Action => ({
@@ -635,6 +636,7 @@ describe('a tile of a computer of Moonlight (AD-29)', () => {
   const pc: AppTile = { ...tile('host-1', 'notRunning', 'game'), type: 'moonlight', computer: { state: 'on', game: null } };
   const onPc: FocusState = { ...initialFocusState, activeTab: 'game', zone: 'tiles', focusedAppId: 'host-1', memory: { game: 'host-1' } };
 
+  // The screen of the computer opens only with the `moonlight` message (computerNav.test.ts).
   it.each(['press', 'long'] as const)('OK (%s) sends no Intent and opens no menu', (phase) => {
     expect(applyAction(onPc, [pc], action('ok', phase))).toEqual({ state: onPc });
   });

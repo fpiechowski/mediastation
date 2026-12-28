@@ -30,11 +30,16 @@ public static class Envelope
     /// <summary>host → UI: the list of the installed programs, the answer to <c>requestPrograms</c> (AD-26).</summary>
     public const string ProgramsType = "programs";
 
+    /// <summary>host → UI: the computers of Moonlight and their games (AD-26, AD-29).</summary>
+    public const string MoonlightType = "moonlight";
+
     public static Envelope<ShellSnapshot> Snapshot(ShellSnapshot snapshot) => new(Version, SnapshotType, snapshot);
 
     public static Envelope<ShellPrograms> Programs(ShellPrograms programs) => new(Version, ProgramsType, programs);
 
     public static Envelope<ShellSettings> Settings(ShellSettings settings) => new(Version, SettingsType, settings);
+
+    public static Envelope<ShellMoonlight> Moonlight(ShellMoonlight moonlight) => new(Version, MoonlightType, moonlight);
 
     public static Envelope<SettingResult> SettingResult(SettingResult result) => new(Version, SettingResultType, result);
 

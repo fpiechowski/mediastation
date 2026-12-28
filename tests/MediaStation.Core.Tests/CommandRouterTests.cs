@@ -501,7 +501,7 @@ public class CommandRouterTests
         Assert.Equal(nameof(UnknownCommand), entry.Data["type"]);
     }
 
-    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null, IAutostartPort? autostart = null, IAvailabilityPort? availability = null, IProgramListPort? programs = null)
+    private static (CommandRouter Router, Dictionary<AppType, FakeHost> Hosts, FakeWindowManager Window, FakeInputRouting Input, FakeKeyInjection KeyInjection, FakeTimerPort Timers, RecordingLog Log, FakeAudioRouter Audio) CreateRouter(IOskPort? osk = null, FakeWindowManager? windowManager = null, IUpdatePort? update = null, IUpdaterPort? updater = null, IPreferencesPort? preferences = null, IAutostartPort? autostart = null, IAvailabilityPort? availability = null, IProgramListPort? programs = null, IConfigRecoveryPort? configRecovery = null)
     {
         var hosts = new Dictionary<AppType, FakeHost>
         {
@@ -530,7 +530,8 @@ public class CommandRouterTests
             preferences,
             autostart,
             availability: availability,
-            programs: programs);
+            programs: programs,
+            configRecovery: configRecovery);
         router.Dispatch([Registry(new Dictionary<string, AppType>
         {
             ["netflix"] = AppType.Web,
@@ -636,6 +637,22 @@ public class CommandRouterTests
     }
 
     [Fact]
+    public void The_config_recovery_commands_go_to_their_port_and_without_it_are_warnings()
+    {
+        var recovery = new FakeConfigRecoveryPort();
+        Command[] commands = [new RepairConfig(1, ConfigRecoveryAction.StartOver), new RequestRestart(2)];
+
+        var wired = CreateRouter(configRecovery: recovery);
+        wired.Router.Dispatch(commands);
+        var bare = CreateRouter();
+        bare.Router.Dispatch(commands);
+
+        Assert.Equal(commands, recovery.Executed);
+        Assert.Empty(wired.Log.Entries);
+        Assert.Equal(["commandWithoutPort", "commandWithoutPort"], bare.Log.Messages());
+    }
+
+    [Fact]
     public void The_autostart_commands_go_to_the_autostart_port_and_without_it_are_warnings()
     {
         var autostart = new FakeAutostartPort();
@@ -708,16 +725,18 @@ public class CommandRouterTests
             moonlight: moonlight);
         var read = new ReadMoonlightStore(3);
         var ask = new AskMoonlightComputers(4, ["host-00000000-0000-4000-8000-000000000001"]);
+        var games = new ReadMoonlightGames(5, "host-00000000-0000-4000-8000-000000000001");
 
-        Router(catalog).Dispatch([read, ask]);
+        Router(catalog).Dispatch([read, ask, games]);
 
+        Assert.Equal([games], catalog.GameReads);
         Assert.Equal([read], catalog.StoreReads);
         Assert.Same(ask, Assert.Single(catalog.Asked));
         Assert.Empty(log.Entries);
 
-        Router(null).Dispatch([read, ask]);
+        Router(null).Dispatch([read, ask, games]);
 
-        Assert.Equal(["ReadMoonlightStore", "AskMoonlightComputers"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
+        Assert.Equal(["ReadMoonlightStore", "AskMoonlightComputers", "ReadMoonlightGames"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
         Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
     }
 
@@ -730,6 +749,10 @@ public class CommandRouterTests
         public void ReadStore(ReadMoonlightStore command) => StoreReads.Add(command);
 
         public void Ask(AskMoonlightComputers command) => Asked.Add(command);
+
+        public List<ReadMoonlightGames> GameReads { get; } = [];
+
+        public void ReadGames(ReadMoonlightGames command) => GameReads.Add(command);
     }
 
     private sealed class FakeAvailabilityPort : IAvailabilityPort
@@ -741,6 +764,15 @@ public class CommandRouterTests
         public void SetRegistry(SetAppRegistry command) => Registries.Add(command);
 
         public void Check(CheckAvailability command) => Checks.Add(command);
+    }
+
+    private sealed class FakeConfigRecoveryPort : IConfigRecoveryPort
+    {
+        public List<Command> Executed { get; } = [];
+
+        public void Repair(RepairConfig command) => Executed.Add(command);
+
+        public void Restart(RequestRestart command) => Executed.Add(command);
     }
 
     private sealed class FakePreferencesPort : IPreferencesPort

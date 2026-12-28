@@ -19,7 +19,7 @@ namespace MediaStation.Core.Tests;
 /// </summary>
 public sealed class PreferencesStoreTests : IDisposable
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan Patience = TestWait.HangGuard;
     private static readonly string[] Technical = ["apps.json", "input.json", "settings.json"];
 
     private readonly string _root = Directory.CreateTempSubdirectory("ms-preferences-").FullName;
@@ -369,6 +369,7 @@ public sealed class PreferencesStoreTests : IDisposable
         node.Remove("userName");
         OrchestratorTestSupport.RemoveNullUnavailableReasons(node);
         OrchestratorTestSupport.RemoveEmptyComputerMembers(node);
+        OrchestratorTestSupport.RemoveNullConfigRecovery(node);
         var before = JsonNode.Parse(File.ReadAllText(Fixture("home-before-1.1", "snapshot.json")))!;
         OrchestratorTestSupport.IconsAsImageRefs(before);
         Assert.True(JsonNode.DeepEquals(before, node), node.ToJsonString());

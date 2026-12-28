@@ -91,6 +91,7 @@ public class SupervisorBackoffTests
     [InlineData(14, true)]
     [InlineData(15, true)]
     [InlineData(16, true)]
+    [InlineData(19, true)]
     [InlineData(-532462766, true)]
     public void Only_the_intended_exit_codes_end_the_run(int exitCode, bool restart)
     {
@@ -102,7 +103,9 @@ public class SupervisorBackoffTests
     public void Every_exit_code_has_a_restart_decision()
     {
         ExitCode[] intended = [ExitCode.Ok, ExitCode.InvalidArguments, ExitCode.AlreadyRunning, ExitCode.ConfigInvalid, ExitCode.InstallInvalid];
-        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed, ExitCode.CalibrationNoPress, ExitCode.CalibrationSaveFailed];
+        ExitCode[] failures = [ExitCode.ShellStartFailed, ExitCode.InputHubFailed, ExitCode.SmokeFailed, ExitCode.SuperviseChildStartFailed, ExitCode.ShellProcessFailed, ExitCode.CdpUnavailable, ExitCode.PortInUse, ExitCode.ProfileInUse, ExitCode.ApplyVersion, ExitCode.ApplyVersionFailed, ExitCode.CalibrationNoPress, ExitCode.CalibrationSaveFailed,
+            // The supervisor starts the child again at once, before this decision (AD-24); no end of the run either way.
+            ExitCode.RestartRequested];
 
         foreach (var code in Enum.GetValues<ExitCode>())
         {

@@ -144,32 +144,24 @@ public sealed class UpdaterTests : IDisposable
     private async Task<T> PostedAsync<T>()
         where T : IOrchestratorMessage
     {
-        for (var i = 0; i < 400; i++)
-        {
-            if (_posted.OfType<T>().FirstOrDefault() is { } found)
-            {
-                return found;
-            }
-
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-        }
-
-        throw new TimeoutException($"No {typeof(T).Name} was posted. Log: {string.Join(", ", _log.Messages())}");
+        T? found = default;
+        await TestWait.UntilAsync(
+            () => (found = _posted.OfType<T>().FirstOrDefault()) is not null,
+            () => $"No {typeof(T).Name} was posted. Log: {string.Join(", ", _log.Messages())}",
+            pollMs: 25,
+            ct: TestContext.Current.CancellationToken);
+        return found!;
     }
 
     private async Task<LogEntry> LoggedAsync(string msg)
     {
-        for (var i = 0; i < 400; i++)
-        {
-            if (_log.Entries.FirstOrDefault(entry => entry.Msg == msg) is { } found)
-            {
-                return found;
-            }
-
-            await Task.Delay(25, TestContext.Current.CancellationToken);
-        }
-
-        throw new TimeoutException($"No log entry {msg}. Log: {string.Join(", ", _log.Messages())}");
+        LogEntry? found = null;
+        await TestWait.UntilAsync(
+            () => (found = _log.Entries.FirstOrDefault(entry => entry.Msg == msg)) is not null,
+            () => $"No log entry {msg}. Log: {string.Join(", ", _log.Messages())}",
+            pollMs: 25,
+            ct: TestContext.Current.CancellationToken);
+        return found!;
     }
 
     /// <summary>The hidden folders in the install root and the files in staging: what a download must not leave behind.</summary>
@@ -545,7 +537,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldZip = new TaskCompletionSource();
         var updater = Create();
         updater.Download(new DownloadUpdate(5, Next));
-        await _transport.ZipRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.ZipRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Check(new CheckForUpdate(0));
 
@@ -561,7 +553,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldFirstText = new TaskCompletionSource();
         var updater = Create();
         updater.Check(new CheckForUpdate(0));
-        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.TextRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Download(new DownloadUpdate(7, Next));
 
@@ -581,9 +573,9 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldZip = new TaskCompletionSource();
         var updater = Create();
         updater.Check(new CheckForUpdate(0));
-        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.TextRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
         updater.Download(new DownloadUpdate(7, Next));
-        await _transport.ZipRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.ZipRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         _transport.HoldFirstText.SetResult();
 
@@ -602,7 +594,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldFirstText = new TaskCompletionSource();
         var updater = Create();
         updater.Check(new CheckForUpdate(0));
-        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.TextRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Check(new CheckForUpdate(0));
 
@@ -612,11 +604,20 @@ public sealed class UpdaterTests : IDisposable
         Assert.Equal(new UpdateAvailable(Next), await PostedAsync<UpdateAvailable>());
 
         // The first check clears its gate a moment after it posts its result, so an early second check is skipped as busy: try again.
-        for (var i = 0; i < 40 && _transport.Limits.Count(limit => limit.Name == "latest") < 2; i++)
-        {
-            updater.Check(new CheckForUpdate(0));
-            await Task.Delay(250, TestContext.Current.CancellationToken);
-        }
+        await TestWait.UntilAsync(
+            () =>
+            {
+                if (_transport.Limits.Count(limit => limit.Name == "latest") >= 2)
+                {
+                    return true;
+                }
+
+                updater.Check(new CheckForUpdate(0));
+                return false;
+            },
+            () => "The second check did not run.",
+            pollMs: 250,
+            ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(2, _transport.Limits.Count(limit => limit.Name == "latest"));
     }
@@ -709,7 +710,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.TextHangs = true;
         var updater = Create();
         updater.Download(new DownloadUpdate(7, Next));
-        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.TextRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Dispose();
 
@@ -725,7 +726,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.TextHangs = true;
         var updater = Create();
         updater.Check(new CheckForUpdate(0));
-        await _transport.TextRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.TextRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Dispose();
 
@@ -1017,7 +1018,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldZip = new TaskCompletionSource();
         var updater = Create();
         updater.Download(new DownloadUpdate(7, Next));
-        await _transport.ZipRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.ZipRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Dispose();
 
@@ -1032,7 +1033,7 @@ public sealed class UpdaterTests : IDisposable
         _transport.HoldZip = new TaskCompletionSource();
         var updater = Create();
         updater.Download(new DownloadUpdate(7, Next));
-        await _transport.ZipRequested.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await _transport.ZipRequested.Task.WaitAsync(TestWait.HangGuard, TestContext.Current.CancellationToken);
 
         updater.Download(new DownloadUpdate(8, Next));
 
@@ -1071,12 +1072,21 @@ public sealed class UpdaterTests : IDisposable
 
         // The operation clears its busy flag a moment after it posts its result, so an early retry is refused as busy: try again.
         UpdateStaged? staged = null;
-        for (var i = 0; i < 40 && staged is null; i++)
-        {
-            updater.Download(new DownloadUpdate(9 + i, Next));
-            await Task.Delay(250, TestContext.Current.CancellationToken);
-            staged = _posted.OfType<UpdateStaged>().FirstOrDefault();
-        }
+        var cmdId = 9;
+        await TestWait.UntilAsync(
+            () =>
+            {
+                staged = _posted.OfType<UpdateStaged>().FirstOrDefault();
+                if (staged is null)
+                {
+                    updater.Download(new DownloadUpdate(cmdId++, Next));
+                }
+
+                return staged is not null;
+            },
+            () => "The retry was not staged.",
+            pollMs: 250,
+            ct: TestContext.Current.CancellationToken);
 
         Assert.Equal(Next, staged?.Version);
         Assert.Empty(Directory.GetFiles(Staging));

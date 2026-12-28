@@ -61,6 +61,7 @@ const SNAPSHOT = {
   update: { available: false, version: null, phase: 'idle' },
   userName: 'Ola',
   computersUnreadable: false,
+  configRecovery: null,
 };
 
 const EXPECTED: Record<Language, { chip: string; lines: string[] }> = {

@@ -1,8 +1,8 @@
 // The WebView2 postMessage bridge with the envelope { v, type, payload } (AD-16).
 // UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
 // state (an older `rev` is dropped), `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
-// of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26) and the messages of a text field
-// (`textOpen` …, AD-27).
+// of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26), the computers of Moonlight with their games
+// (`moonlight`, an older `rev` is dropped, AD-29) and the messages of a text field (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
@@ -18,10 +18,22 @@ import type { TextTyped } from '../../contracts/generated/text-typed';
 import type { FocusIntent } from './focus';
 import type { LaunchApp } from '../../contracts/generated/launch-app';
 import type { RestartApp } from '../../contracts/generated/restart-app';
-import type { AppType, ComputerState, ImageHost, ShellSnapshot, UnavailableReason, UpdatePhase } from '../../contracts/generated/shell-snapshot';
+import type { ConfigRecovery } from '../../contracts/generated/config-recovery';
+import type {
+  AppType,
+  ComputerState,
+  ConfigRecoveryAction,
+  ImageHost,
+  ShellSnapshot,
+  UnavailableReason,
+  UpdatePhase,
+} from '../../contracts/generated/shell-snapshot';
 import type { ViewChanged } from '../../contracts/generated/view-changed';
 import type { ShellPrograms } from '../../contracts/generated/shell-programs';
 import type { RequestPrograms } from '../../contracts/generated/request-programs';
+import type { ComputerListState, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
+import type { RefreshHosts } from '../../contracts/generated/refresh-hosts';
+import type { OpenMoonlight } from '../../contracts/generated/open-moonlight';
 import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
@@ -113,6 +125,23 @@ function isUpdateSnapshot(value: unknown): boolean {
   );
 }
 
+const LANGUAGE_IDS: Record<SettingsLanguage, true> = { pl: true, en: true };
+const RECOVERY_ACTIONS: Record<ConfigRecoveryAction, true> = { restore: true, startOver: true, retry: true };
+
+function isConfigRecovery(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'object') return false;
+  const recovery = value as Record<string, unknown>;
+  return (
+    typeof recovery.language === 'string' &&
+    Object.hasOwn(LANGUAGE_IDS, recovery.language) &&
+    typeof recovery.folder === 'string' &&
+    typeof recovery.firstAction === 'string' &&
+    Object.hasOwn(RECOVERY_ACTIONS, recovery.firstAction) &&
+    typeof recovery.restarting === 'boolean'
+  );
+}
+
 function isSnapshot(value: unknown): value is ShellSnapshot {
   if (typeof value !== 'object' || value === null) return false;
   const s = value as Record<string, unknown>;
@@ -126,7 +155,8 @@ function isSnapshot(value: unknown): value is ShellSnapshot {
     typeof s.shellOsk === 'boolean' &&
     typeof s.userName === 'string' &&
     typeof s.computersUnreadable === 'boolean' &&
-    isUpdateSnapshot(s.update)
+    isUpdateSnapshot(s.update) &&
+    isConfigRecovery(s.configRecovery)
   );
 }
 
@@ -152,7 +182,8 @@ function isAction(value: unknown): value is Action {
     typeof a.phase === 'string' &&
     Object.hasOwn(ACTION_PHASES, a.phase) &&
     typeof a.source === 'string' &&
-    typeof a.tsMono === 'number'
+    typeof a.tsMono === 'number' &&
+    isOptionalString(a.fromAppId)
   );
 }
 
@@ -281,6 +312,40 @@ function isPrograms(value: unknown): value is ShellPrograms {
   return Array.isArray(programs) && programs.every(isProgram);
 }
 
+const LIST_STATES: Record<ComputerListState, true> = { none: true, reading: true, ready: true, failed: true, listDenied: true };
+
+function isGame(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const game = value as Record<string, unknown>;
+  return typeof game.gameId === 'number' && typeof game.title === 'string' && isImageRef(game.cover);
+}
+
+function isMoonlightComputer(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const computer = value as Record<string, unknown>;
+  return (
+    typeof computer.hostId === 'string' &&
+    typeof computer.name === 'string' &&
+    typeof computer.state === 'string' &&
+    Object.hasOwn(COMPUTER_STATES, computer.state) &&
+    typeof computer.listState === 'string' &&
+    Object.hasOwn(LIST_STATES, computer.listState) &&
+    Array.isArray(computer.games) &&
+    computer.games.every(isGame)
+  );
+}
+
+function isMoonlight(value: unknown): value is ShellMoonlight {
+  if (typeof value !== 'object' || value === null) return false;
+  const m = value as Record<string, unknown>;
+  return (
+    typeof m.rev === 'number' &&
+    (m.moonlightAppId === null || typeof m.moonlightAppId === 'string') &&
+    Array.isArray(m.computers) &&
+    m.computers.every(isMoonlightComputer)
+  );
+}
+
 type IntentPayloads = {
   requestPrograms: RequestPrograms;
   launchApp: LaunchApp;
@@ -293,6 +358,9 @@ type IntentPayloads = {
   cancelText: CancelText;
   textTyped: TextTyped;
   viewChanged: ViewChanged;
+  refreshHosts: RefreshHosts;
+  openMoonlight: OpenMoonlight;
+  configRecovery: ConfigRecovery;
 };
 
 /** Wysyła Intent do hosta (UI → host); poza WebView2 tylko ostrzega. */
@@ -311,7 +379,11 @@ export function sendFocusIntent(intent: FocusIntent): void {
   switch (intent.type) {
     case 'installUpdate':
     case 'requestPrograms':
+    case 'openMoonlight':
       sendIntent(intent.type, {});
+      break;
+    case 'refreshHosts':
+      sendIntent('refreshHosts', { hostId: intent.hostId });
       break;
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
@@ -339,8 +411,8 @@ export function sendFocusIntent(intent: FocusIntent): void {
 
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
- * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText` and the
- * program lists to `onPrograms`.
+ * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText`, the
+ * program lists to `onPrograms` and the computers of Moonlight to `onMoonlight`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -350,6 +422,7 @@ export function connectBridge(
   onSettingResult: (result: SettingResult) => void = () => {},
   onText: (message: TextMessage) => void = () => {},
   onPrograms: (programs: ShellPrograms) => void = () => {},
+  onMoonlight: (moonlight: ShellMoonlight) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
   if (!webview) {
@@ -359,6 +432,7 @@ export function connectBridge(
 
   let lastRev = Number.NEGATIVE_INFINITY;
   let lastSettingsRev = Number.NEGATIVE_INFINITY;
+  let lastMoonlightRev = Number.NEGATIVE_INFINITY;
 
   const listener: MessageListener = (event) => {
     const message = event.data;
@@ -397,6 +471,17 @@ export function connectBridge(
       // The names of the programs are in no log (AD-26).
       if (!isPrograms(message.payload)) console.warn('bridge: invalid programs');
       else onPrograms(message.payload);
+      return;
+    }
+    if (message.type === 'moonlight') {
+      if (!isMoonlight(message.payload)) {
+        // The names of the computers and the titles of the games are in no log (AD-29).
+        console.warn('bridge: invalid moonlight');
+        return;
+      }
+      if (message.payload.rev < lastMoonlightRev) return;
+      lastMoonlightRev = message.payload.rev;
+      onMoonlight(message.payload);
       return;
     }
     if (isTextType(message.type)) {

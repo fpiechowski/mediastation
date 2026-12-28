@@ -16,15 +16,7 @@ public class OrchestratorLoopAdoptionWindowTests
 {
     private static Action Act(ActionKind kind) => new(kind, ActionPhase.Press, ActionSource.Remote, 1);
 
-    private static void WaitFor(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, "The condition did not come true in 10 s.");
-            Thread.Sleep(5);
-        }
-    }
+    private static void WaitFor(Func<bool> condition) => TestWait.Until(condition, () => "The condition did not come true.", pollMs: 5);
 
     private static OrchestratorLoop Loop(out ConcurrentQueue<Command> dispatched, RecordingLog log)
     {

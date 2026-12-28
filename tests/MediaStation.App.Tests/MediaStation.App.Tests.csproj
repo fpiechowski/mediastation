@@ -39,6 +39,8 @@
     <Compile Include="..\MediaStation.Core.Tests\FakeMoonlightHost.cs" Link="FakeMoonlightHost.cs" />
     <!-- Ticket 3.3: the Moonlight catalog with its question over HTTPS and the key containers of Windows. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightGamesReader.cs" Link="App\IMoonlightGamesReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCovers.cs" Link="App\MoonlightCovers.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightHttps.cs" Link="App\IMoonlightHttps.cs" />
@@ -135,6 +137,9 @@
     <Compile Include="..\..\src\MediaStation.App\Platform\System\ProcessElevation.cs" Link="App\ProcessElevation.cs" />
     <!-- Ticket 2.11: the native host on a real process without a window, with the real process list, command line split and desktop. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAppHost.cs" Link="App\NativeAppHost.cs" />
+    <!-- Ticket 2.7: the activation of a program of the Store and the question whether Windows knows its AUMID. -->
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\StoreActivation.cs" Link="App\StoreActivation.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Native\StoreApps.cs" Link="App\StoreApps.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Native\NativeAdoption.cs" Link="App\NativeAdoption.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\ProcessAppHost.cs" Link="App\ProcessAppHost.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\SystemHostProcess.cs" Link="App\SystemHostProcess.cs" />

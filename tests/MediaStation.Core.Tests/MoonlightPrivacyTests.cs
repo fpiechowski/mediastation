@@ -35,7 +35,8 @@ public sealed class MoonlightPrivacyTests : IDisposable
         var stored = new StoredComputer(Uuid, Name, [new(Address, computer.Port)], true, [new MoonlightGame(7, Title)]);
         var memory = Path.Combine(_data, "catalog.json");
         var reader = new Reader(() => StoreRead.Ok([stored]));
-        using var catalog = new MoonlightCatalog(reader, memory, CatalogMemory.Empty, _posted.Add, _log, new FakeMoonlightHttps());
+        var games = new GamesReader();
+        using var catalog = new MoonlightCatalog(reader, memory, CatalogMemory.Empty, _posted.Add, _log, new FakeMoonlightHttps(), games: games, images: Path.Combine(_data, "images"));
         var orchestrator = new CoreOrchestrator(
             new LoadedConfig(new AppsConfig([]), new InputConfig([], []), new Settings()), new FakeTimeProvider(OrchestratorTestSupport.T0), moonlightCatalog: true);
 
@@ -46,7 +47,9 @@ public sealed class MoonlightPrivacyTests : IDisposable
             _texts.AddRange(result.Commands.Select(command => command.ToString()!));
             _texts.AddRange(result.ComputerStateChanges.Select(change => change.ToString()));
             _texts.Add(result.IgnoredIntent?.ToString() ?? "");
-            _texts.Add($"{result.Snapshot} {result.Settings}");
+            _texts.Add($"{result.Snapshot} {result.Settings} {result.Moonlight}");
+            _texts.AddRange((result.Moonlight?.Computers ?? []).Select(computer => computer.ToString()));
+            _texts.AddRange((result.Moonlight?.Computers ?? []).SelectMany(computer => computer.Games).Select(game => game.ToString()));
             _texts.AddRange((result.Snapshot?.Apps ?? []).Select(app => $"{app} {app.Computer}"));
             _texts.AddRange((result.Settings?.Tiles ?? []).Select(tile => tile.ToString()));
             foreach (var command in result.Commands)
@@ -61,12 +64,21 @@ public sealed class MoonlightPrivacyTests : IDisposable
                         catalog.Ask(ask);
                         Run(Next());
                         break;
+                    case ReadMoonlightGames gameRead:
+                        catalog.ReadGames(gameRead);
+                        Run(Next());
+                        break;
                 }
             }
         }
 
         Run(new OrchestratorStarted());
         Run(new ViewChanged(ShellView.Home, AppCategory.Game));
+        // The screen of the computer: a list with a cover, then a read that fails with the secrets in its text.
+        Run(new ViewChanged(ShellView.Computer, HostId: MoonlightComputer.HostIdOf(Uuid)));
+        games.Error = new IOException($"{Name} {Address} {Title}");
+        catalog.ReadGames(new ReadMoonlightGames(999, MoonlightComputer.HostIdOf(Uuid)));
+        Run(Next());
 
         // A refused connection, then an error of the store with the secrets in its text, then a write that fails.
         computer.Dispose();
@@ -85,6 +97,8 @@ public sealed class MoonlightPrivacyTests : IDisposable
         _texts.Add($"{stored} {stored.Addresses[0]}");
         _texts.Add(new RememberedComputer(Uuid, Name, true, false, false, stored.Addresses, stored.Games).ToString());
 
+        Assert.Contains("moonlightCoversSaved", _log.Messages());
+        Assert.Contains("moonlightGamesReadFailed", _log.Messages());
         Assert.Contains("moonlightStoreReadFailed", _log.Messages());
         Assert.Contains("moonlightCatalogWriteFailed", _log.Messages());
         _texts.AddRange(_log.Entries.Select(entry => entry.Msg + " " + JsonSerializer.Serialize(entry.Data)));
@@ -95,7 +109,17 @@ public sealed class MoonlightPrivacyTests : IDisposable
     }
 
     private IOrchestratorMessage Next() =>
-        _posted.TryTake(out var message, 20_000, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
+        _posted.TryTake(out var message, (int)TestWait.HangGuard.TotalMilliseconds, TestContext.Current.CancellationToken) ? message : throw new TimeoutException("The catalog posted nothing.");
+
+    private sealed class GamesReader : IMoonlightGamesReader
+    {
+        public Exception? Error { get; set; }
+
+        public Task<IReadOnlyList<ListedGame>> ReadAsync(string uuid, CancellationToken cancel) =>
+            Error is null
+                ? Task.FromResult<IReadOnlyList<ListedGame>>([new(7, Title, false, _ => Task.FromResult<byte[]?>([1, 2, 3]))])
+                : Task.FromException<IReadOnlyList<ListedGame>>(Error);
+    }
 
     private sealed class Reader(Func<StoreRead> result) : IMoonlightStoreReader
     {

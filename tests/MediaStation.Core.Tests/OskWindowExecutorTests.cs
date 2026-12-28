@@ -40,6 +40,10 @@ public class OskWindowExecutorTests
             return Calls.Contains("showOsk") && PollsUntilVisible >= 0 && _reads++ >= PollsUntilVisible;
         }
 
+        public string? AppUserModelId(long hwnd) => null;
+
+        public bool IsCloaked(long hwnd) => false;
+
         public bool IsChromiumKiosk(long hwnd) => false;
 
         public bool ShowAsync(long hwnd, WindowShow show)

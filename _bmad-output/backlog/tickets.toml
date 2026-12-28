@@ -482,3 +482,39 @@ hitl = false
 risk = "low"
 references = ["tests/MediaStation.Core.Tests/TestWait.cs", "tests/MediaStation.Core.Tests/adr-test-waits-hang-guard-or-fake-time.md", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-479"]
 refine = true
+
+[[entry]]
+id = 66
+type = "bug"
+title = "CI jest czerwone: test adopcji zakłada brak praw administratora, a harness L3 zgłasza żądanie zamkniętego okna"
+description = "Priorytet wysoki (P1), 2026-12-27 (auto). Zlecił Program Lead. Bieg CI 52159626217 (`master` `3a73d68e`) ma dwa czerwone testy, które na ALDER są zielone. Ticket zmienia tylko testy i ich harness. Buduje się przed bramą profili (65)."
+verify = "Na ALDER oba testy zielone; `dotnet test MediaStation.slnx --filter \"Category!=Desktop\"` i `npm run test:edge` raz, zielone; nowy test harnessu jest czerwony na starym harnessie (czerwona asercja). Pełną bramkę uruchamia Backlog Lead przed scaleniem. Po merge i pushu użytkownika: bieg CI zielony (punkt po merge, nie blokada). Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "low"
+references = ["tests/MediaStation.App.Tests/NativeAdoptionProcessTests.cs", "tests/MediaStation.App.Tests/ProcessElevationTests.cs", "web/page/edge/harness.ts", "web/page/edge/website.edge.test.ts"]
+refine = true
+
+[[entry]]
+id = 65
+type = "story"
+title = "Sonda dryfu i pomiar ekranów przechodzą bramę profili jednym kliknięciem"
+description = "Priorytet średni (P2), 2026-12-27 (auto). Zlecił Program Lead. Nocna sonda dryfu i pomiar ekranów zatrzymują się na bramie profili Netflix. Narzędzie robi najwyżej jedno kliknięcie w pierwszy profil i idzie dalej. Build czeka na zmianę AD-19 i AD-23 z 2026-12-27 na `master`."
+verify = "Na bieżącej maszynie nowe testy są czerwone na starej logice (czerwona asercja); `node --test` dla `tools/drift-probe-*.test.mjs` i `tools/cdp.test.mjs` zielony; `tools/live-run.ps1 -SelfTest` zielony. Pełną bramkę uruchamia Backlog Lead przed scaleniem. Żywe punkty (bieg sondy i pomiaru na koncie): `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["tools/drift-probe-capture.mjs", "tools/cdp.mjs", "tools/drift-probe.config.json", "web/page/drivers/netflix/fixtures/profiles.html", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-19, AD-23", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-544, DW-567"]
+refine = true
+
+[[entry]]
+id = 67
+type = "story"
+title = "Pełna bramka trwa dużo krócej, z tymi samymi testami"
+description = "Priorytet wysoki (P1), 2026-12-28. Decyzja użytkownika (przez Program Leada). Pełna bramka trwa ok. 42 min na ALDER i spowalnia każdy ticket. Po tickecie trwa najwyżej 20 min i uruchamia te same przypadki w tych samych edycjach, bez nowej losowej czerwieni. Następny build backlogu, przed DW-639."
+verify = "Build nie uruchamia pełnej bramki. Dowodzi zmienionych kroków pod mutexem bramki (`run-all-check-selftests.ps1`, czyste checki, `npm run test:edge`, `run-gates.ps1 -SelfTest` w 5.1 i 7): każdy zmieniony krok zielony co najmniej 3 razy z rzędu i z limitem równoległości jak na runnerze CI; nazwy przypadków zmienionych kroków przed i po (żadna nie ginie); czerwony krok zastępczy daje `FAIL` z nazwą checku i edycji; plan ma oczekiwany czas bramki i zmierzony czas kroków. Bramka scalenia (Backlog Lead): `GATE PASS`, najwyżej 20 min na ALDER bez innej bramki (backlog-66: ok. 42 min), cały inwentarz bez ubytku. Czas CI: po pushu użytkownika. Żywe punkty: `not-applicable`, `live checks off`."
+after = []
+hitl = false
+risk = "medium"
+references = ["tools/run-gates.ps1", "tools/run-all-check-selftests.ps1", "web/vitest.edge.config.ts", "_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md, AD-20", "_bmad-output/initiative-mediastation-mvp/deferred-work.md, DW-526, DW-552, DW-512, DW-639"]
+refine = true

@@ -201,10 +201,10 @@ function Invoke-Evaluate {
 # The synthetic title: 120 ASCII characters, so the script needs no encoding of its own. The bridge rejects a snapshot with a wrong field, and then no tile appears.
 $longTitle = ('Long synthetic title ' + ('x' * 120)).Substring(0, 120)
 $snapshotJson = @{
-    rev = 1; screen = 'placeholder'; configErrors = @(); focusRequest = @{ target = 'default'; seq = 1 }; shellOsk = $false; update = @{ available = $false; version = $null; phase = 'idle' }; userName = 'Ola'
+    rev = 1; screen = 'placeholder'; configErrors = @(); focusRequest = @{ target = 'default'; seq = 1 }; shellOsk = $false; update = @{ available = $false; version = $null; phase = 'idle' }; userName = 'Ola'; computersUnreadable = $false; configRecovery = $null
     apps = @(
-        @{ appId = 'titled'; category = 'video'; state = 'background'; title = 'Titled'; icon = $null; type = 'web'; contentTitle = $longTitle; unavailableReason = $null },
-        @{ appId = 'untitled'; category = 'video'; state = 'background'; title = 'Untitled'; icon = $null; type = 'web'; contentTitle = $null; unavailableReason = $null }
+        @{ appId = 'titled'; category = 'video'; state = 'background'; title = 'Titled'; icon = $null; type = 'web'; contentTitle = $longTitle; unavailableReason = $null; computer = $null },
+        @{ appId = 'untitled'; category = 'video'; state = 'background'; title = 'Untitled'; icon = $null; type = 'web'; contentTitle = $null; unavailableReason = $null; computer = $null }
     )
 } | ConvertTo-Json -Compress -Depth 6
 $fakeBridge = @"

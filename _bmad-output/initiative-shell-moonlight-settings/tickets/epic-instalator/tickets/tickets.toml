@@ -1,0 +1,72 @@
+# Wpisy epiki epic-instalator. Kolejność tabel = kolejność budowy.
+# Cięcie: 2026-12-27 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (spike Inno Setup, AD-32).
+# Tickety 1 i 2 nie czekają na nic i mogą iść obok siebie. Żaden ticket nie czeka na krok użytkownika.
+# Kroki użytkownika po budowie stoją w Notes epiki.
+
+[[entry]]
+id = 1
+type = "spike"
+title = "Czy Inno Setup 7.1.1 odda kod wyjścia trybu i przyjmie pole wyboru przy odinstalowaniu?"
+description = "Spike sprawdza na próbnym instalatorze z zaślepką, czy `Exec` oddaje kod wyjścia i czy okno odinstalowania przyjmie własne pole. Zostawia przypiętą wersję Inno w `tools/installer/inno.json` i decyzję dla ticketu 4."
+verify = "Na ALDER, w folderze tymczasowym i bez okna: przypięty kompilator buduje próbny instalator, a instalacja i odinstalowanie zapisują kod wyjścia zaślepki. Notes ticketu mają wynik obu pytań z datą."
+covers = ["E06-REQ-12"]
+invariants = ["INV-8"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 2
+type = "story"
+title = "MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna instalacja nie włącza startu z Windows"
+description = "`MediaStation.exe` ma tryby `--register`, `--shutdown` i `--launch`, a `tools/install.ps1` woła te same tryby. Wpis „Aplikacje” i skrót idą za wersją po aktualizacji. Zamyka DW-597."
+verify = "Testy L1 trybów na folderze tymczasowym, zaślepce Harmonogramu zadań i szwie rejestru i skrótu: świeża instalacja, naprawa z wyłączonym startem, nowsza wersja, zamknięcie przez event i po 15 s."
+covers = ["E06-REQ-01", "E06-REQ-02", "E06-REQ-03", "E06-REQ-04", "E06-REQ-05", "E06-REQ-16"]
+okrs = ["OKR-3"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = []
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 3
+type = "story"
+title = "Tryb odinstalowania usuwa wszystko, co dodała MediaStation, a dane tylko na życzenie"
+description = "`MediaStation.exe --unregister` zamyka aplikację, jej Edge i Moonlight i usuwa zadanie, skrót, kontener klucza, logi i `staging\\`. Z `--delete-data` usuwa też znane dane. Zamyka DW-611."
+verify = "Testy L1 na folderze tymczasowym z junction i obcymi plikami, na zaślepce zadania i na kontenerze o testowej nazwie: z danymi i bez, plik zablokowany (kod 23), data root równy profilowi użytkownika (odmowa, z danymi i bez), fakty w pliku wyniku i kod 21 bez usuwania."
+covers = ["E06-REQ-06", "E06-REQ-07", "E06-REQ-08"]
+invariants = ["INV-7", "INV-8"]
+after = [2]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 4
+type = "story"
+title = "MediaStation-Setup.exe instaluje, naprawia, cofa błąd i odinstalowuje po polsku i po angielsku"
+description = "`tools/package.ps1` buduje instalator Inno ze sprawdzeniami komputera, naprawą, cofnięciem po błędzie i pytaniem o dane przy odinstalowaniu. Teksty i stałe idą z Core."
+verify = "Testowa kompilacja z zaślepką zamiast aplikacji, z osobnym AppId, folderem i zadaniem, w trybie cichym: instalacja, naprawa, nowsza wersja, błąd w krokach 3 do 5, brak WebView2 i odinstalowanie z akapitami ostatniej strony dla kodów 0, 23 i 21. Testy L1 stałych i słowników."
+covers = ["E06-REQ-02", "E06-REQ-04", "E06-REQ-09", "E06-REQ-10", "E06-REQ-11", "E06-REQ-12", "E06-REQ-13"]
+okrs = ["OKR-3", "OKR-4"]
+invariants = ["INV-5", "INV-7", "INV-8"]
+after = [1, 2, 3]
+hitl = false
+risk = "high"
+refine = true
+
+[[entry]]
+id = 5
+type = "story"
+title = "Wydanie ma MediaStation-Setup.exe po pełnej próbie na runnerze GitHub"
+description = "Workflow wydania buduje instalator, przechodzi pełną próbę na runnerze i publikuje `MediaStation-Setup.exe` obok zip. Tę samą próbę można uruchomić ręcznie bez wydania."
+verify = "Testy workflowów jako listy dozwolonych elementów, testy publikacji z zaślepką `gh`, odmowa skryptu próby poza `GITHUB_ACTIONS`. Bieg na runnerze wymaga pushu użytkownika (Notes epiki, krok 1)."
+covers = ["E06-REQ-14", "E06-REQ-15"]
+okrs = ["OKR-3"]
+invariants = ["INV-5", "INV-8"]
+after = [4, "5.4"]
+hitl = false
+risk = "medium"
+refine = true

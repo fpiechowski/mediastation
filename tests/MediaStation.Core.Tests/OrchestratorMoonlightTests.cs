@@ -21,6 +21,12 @@ public class OrchestratorMoonlightTests
     private const string Stream = "moonlight-pc";
 
     private static readonly ViewChanged GameTab = new(ShellView.Home, AppCategory.Game);
+    private static readonly ViewChanged ScreenOfA = new(ShellView.Computer, HostId: A);
+
+    // The two views that read the computers (AD-29): the Game tab and the screen of a computer.
+    public static TheoryData<bool> Views => [false, true];
+
+    private static ViewChanged Shows(bool screen) => screen ? ScreenOfA : GameTab;
 
     private readonly FakeTimeProvider _time = new(T0);
     private CoreOrchestrator _orchestrator = null!;
@@ -199,13 +205,14 @@ public class OrchestratorMoonlightTests
         Assert.Equal("TEST-PC-9", Assert.Single(read.Settings!.Tiles, tile => tile.AppId == A).Title);
     }
 
-    [Fact]
-    public void Rounds_go_at_0_20_and_40_seconds_and_only_the_first_says_that_it_checks()
+    [Theory]
+    [MemberData(nameof(Views))]
+    public void Rounds_go_at_0_20_and_40_seconds_and_only_the_first_says_that_it_checks(bool screen)
     {
         Start();
         Stored(Computer(A), Computer(B));
 
-        var first = View(GameTab);
+        var first = View(Shows(screen));
         var ask = Ask(first);
         Assert.Equal([A, B], ask.HostIds);
         Assert.Equal(T0.AddSeconds(20), Timer(first).Due);
@@ -227,15 +234,19 @@ public class OrchestratorMoonlightTests
     }
 
     [Theory]
-    [InlineData("foreground")]
-    [InlineData("screenOff")]
-    [InlineData("otherTab")]
-    [InlineData("settings")]
-    public void The_end_of_the_condition_cancels_the_round_timer_and_keeps_the_answers(string end)
+    [InlineData("foreground", false)]
+    [InlineData("screenOff", false)]
+    [InlineData("otherTab", false)]
+    [InlineData("settings", false)]
+    [InlineData("foreground", true)]
+    [InlineData("screenOff", true)]
+    [InlineData("otherTab", true)]
+    [InlineData("settings", true)]
+    public void The_end_of_the_condition_cancels_the_round_timer_and_keeps_the_answers(string end, bool screen)
     {
         Start();
         Stored(Computer(A));
-        var ask = Ask(View(GameTab));
+        var ask = Ask(View(Shows(screen)));
 
         var result = end switch
         {
@@ -257,16 +268,17 @@ public class OrchestratorMoonlightTests
         Assert.Null(late.Snapshot);
     }
 
-    [Fact]
-    public void A_return_before_20_seconds_waits_for_the_next_round_with_the_last_state()
+    [Theory]
+    [MemberData(nameof(Views))]
+    public void A_return_before_20_seconds_waits_for_the_next_round_with_the_last_state(bool screen)
     {
         Start();
         Stored(Computer(A));
-        Answer(Ask(View(GameTab)), A);
+        Answer(Ask(View(Shows(screen))), A);
         View(new ViewChanged(ShellView.Settings));
 
         _time.Advance(TimeSpan.FromSeconds(10));
-        var back = View(GameTab);
+        var back = View(Shows(screen));
 
         Assert.DoesNotContain(back.Commands, command => command is AskMoonlightComputers);
         Assert.Equal(T0.AddSeconds(20), Timer(back).Due);
@@ -275,29 +287,32 @@ public class OrchestratorMoonlightTests
     }
 
     [Theory]
-    [InlineData(20)]
-    [InlineData(45)]
-    public void A_return_after_20_seconds_starts_a_round_at_once_and_says_that_it_checks(int seconds)
+    [InlineData(20, false)]
+    [InlineData(45, false)]
+    [InlineData(20, true)]
+    [InlineData(45, true)]
+    public void A_return_after_20_seconds_starts_a_round_at_once_and_says_that_it_checks(int seconds, bool screen)
     {
         Start();
         Stored(Computer(A));
-        Answer(Ask(View(GameTab)), A);
+        Answer(Ask(View(Shows(screen))), A);
         View(new ViewChanged(ShellView.Home, AppCategory.Video));
 
         _time.Advance(TimeSpan.FromSeconds(seconds));
-        var back = View(GameTab);
+        var back = View(Shows(screen));
 
         Assert.Equal([A], Ask(back).HostIds);
         Assert.Equal(ComputerState.Checking, State(A));
         Assert.Equal(_time.GetUtcNow().AddSeconds(20), Timer(back).Due);
     }
 
-    [Fact]
-    public void A_new_computer_is_asked_alone_and_the_rounds_keep_their_time()
+    [Theory]
+    [MemberData(nameof(Views))]
+    public void A_new_computer_is_asked_alone_and_the_rounds_keep_their_time(bool screen)
     {
         Start();
         Stored(Computer(A));
-        Answer(Ask(View(GameTab)), A);
+        Answer(Ask(View(Shows(screen))), A);
         _time.Advance(TimeSpan.FromSeconds(5));
         ForegroundStream();
         var end = Step(new ProcessExited(Stream));
@@ -341,13 +356,14 @@ public class OrchestratorMoonlightTests
         Assert.Equal(state, State(A));
     }
 
-    [Fact]
-    public void The_screen_that_comes_back_on_starts_the_rounds_again()
+    [Theory]
+    [MemberData(nameof(Views))]
+    public void The_screen_that_comes_back_on_starts_the_rounds_again(bool screen)
     {
         Start();
         Stored(Computer(A));
         Step(new DisplayStateChanged(false));
-        Assert.Empty(View(GameTab).Commands);
+        Assert.Empty(View(Shows(screen)).Commands);
 
         Assert.Equal([A], Ask(Step(new DisplayStateChanged(true))).HostIds);
     }

@@ -63,10 +63,17 @@ public sealed partial class Orchestrator
             return new OrchestratorResult([new SendPageAction(NextCmdId(), app.AppId, key, action.Phase == ActionPhase.Repeat, app.AdoptionPending)], null);
         }
 
+        var forwarded = WithFromApp(action);
         var result = OnHome(action);
         var forward = action is { Kind: ActionKind.Home, Phase: ActionPhase.Press } || (_mode == InputMode.Shell && IsShellAction(action));
-        return forward ? result with { Actions = [action] } : result;
+        return forward ? result with { Actions = [forwarded] } : result;
     }
+
+    // The Home that the Shell gets says which app it took from the foreground (AD-26); read before the step changes the state.
+    private ActionMessage WithFromApp(ActionMessage action) =>
+        action is { Kind: ActionKind.Home, Phase: ActionPhase.Press }
+            ? action with { FromAppId = _apps.Find(candidate => candidate.State == AppLifecycleState.Foreground)?.AppId }
+            : action;
 
     private static bool IsShellAction(ActionMessage action) => action.Kind switch
     {
@@ -167,7 +174,7 @@ public sealed partial class Orchestrator
         return left with
         {
             Commands = commands,
-            Actions = [press with { Kind = ActionKind.Home }],
+            Actions = [press with { Kind = ActionKind.Home, FromAppId = app.AppId }],
         };
     }
 

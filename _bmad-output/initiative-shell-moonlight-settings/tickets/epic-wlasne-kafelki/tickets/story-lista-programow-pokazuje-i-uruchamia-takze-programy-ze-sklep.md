@@ -18,7 +18,7 @@ hitl: false
 risk: medium
 tracker_id: "MED-201"
 remote: "nimbalyst://MED-201"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Lista programów pokazuje i uruchamia także programy ze Sklepu

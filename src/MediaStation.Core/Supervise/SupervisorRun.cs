@@ -192,6 +192,8 @@ public sealed record SupervisorContext(string ExePath, string WorkingDirectory, 
 /// A supervisor that was started with <c>--rollback-to</c> is on probation (<see cref="RollbackPolicy"/>, ticket 11.12): the third start in a row
 /// without readiness sends the task back to the previous version with the same handoff, and the first readiness ends the probation and, once, deletes the
 /// older version folders (<see cref="VersionCleanup"/>).
+/// A child that ends with <see cref="ExitCode.RestartRequested"/> outside a probation is started again at once and is no failed start (AD-24); the next
+/// first readiness also removes the <c>configErrors</c> entries of the rejected list (AD-17, DW-594).
 /// The run also ends when the Windows session ends (<see cref="SupervisorPorts.SessionEnd"/>, AD-17, ticket 14.14): the signal is read after every exit of the child, before every start and when a start throws.
 /// After it no end of the child is a failed start, and there is no rollback, no handoff and no restart; the probation file and the rejected list stay as they are, and the run ends with the code of the last child.
 /// </summary>
@@ -313,6 +315,16 @@ public static class SupervisorRun
                     return rolledBackCode;
                 }
             }
+            else if (exitCode == (int)ExitCode.RestartRequested)
+            {
+                // AD-24: the restart after a choice on the config error screen. No wait and no attempt of the backoff: the child did not fail.
+                run.ConfigRecovered = true;
+                log.Info(
+                    Src,
+                    "superviseChildRestartRequested",
+                    new Dictionary<string, object?> { ["pid"] = pid, ["exitCode"] = exitCode });
+                continue;
+            }
             else if (!SupervisorBackoff.ShouldRestart(exitCode))
             {
                 log.Info(
@@ -369,6 +381,9 @@ public static class SupervisorRun
         public RollbackPolicy Policy { get; } = policy;
 
         public bool CleanedUp { get; set; }
+
+        /// <summary>A child ended with <see cref="ExitCode.RestartRequested"/> and no child has been ready since (AD-17, "Po naprawie z ekranu błędu"). In memory only.</summary>
+        public bool ConfigRecovered { get; set; }
     }
 
     /// <summary>
@@ -500,6 +515,9 @@ public static class SupervisorRun
         {
             ClearRejected(run, install);
         }
+
+        // Only the first readiness after the repair uses the fact (DW-594).
+        run.ConfigRecovered = false;
 
         if (!run.CleanedUp && install is not null)
         {
@@ -747,7 +765,7 @@ public static class SupervisorRun
             }
         }
 
-        var cleared = RejectedVersions.ClearOnReady(list, install.CurrentVersion, configWrittenAt);
+        var cleared = RejectedVersions.ClearOnReady(list, install.CurrentVersion, configWrittenAt, run.ConfigRecovered);
         if (cleared.Removed.Count == 0)
         {
             return;

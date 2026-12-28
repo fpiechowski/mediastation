@@ -10,7 +10,11 @@ namespace MediaStation.App.Config;
 /// The result of <see cref="ConfigLoader.Load"/>. <see cref="Loaded"/> holds the bytes of the files that the start read (for the last good copy), and it is
 /// empty when the config has errors.
 /// </summary>
-internal sealed record ConfigLoad(ConfigResult Result, bool HasTechnicalFile, IReadOnlyList<(string File, byte[] Bytes)> Loaded);
+internal sealed record ConfigLoad(ConfigResult Result, bool HasTechnicalFile, IReadOnlyList<(string File, byte[] Bytes)> Loaded)
+{
+    /// <summary>The language choice of a readable <c>preferences.json</c>, also when another file has an error; <c>auto</c> without one (E04-REQ-20).</summary>
+    public UiLanguage FileLanguage { get; init; } = UiLanguage.Auto;
+}
 
 /// <summary>
 /// The read and the validation of <c>config\</c> (AD-11, AD-24), the same for the normal start and <c>--smoke</c>: App reads the files, Core validates,
@@ -42,9 +46,19 @@ internal static class ConfigLoader
             log.Info(Src, "configFileDefaulted", new Dictionary<string, object?> { ["file"] = file });
         }
 
+        var fileLanguage = UiLanguage.Auto;
         if (!calibration)
         {
-            result = WithPreferences(result, StartupPreferences.Resolve(Read(configDir, Preferences.FileName, bytes), hasTechnicalFile), log);
+            var preferences = Read(configDir, Preferences.FileName, bytes);
+            var startup = StartupPreferences.Resolve(preferences, hasTechnicalFile);
+
+            // Without the file, the startup table gives the values of the migration, and they are no choice of the user.
+            if (preferences is ConfigFileState.Present && startup.Preferences is { } read)
+            {
+                fileLanguage = read.Language;
+            }
+
+            result = WithPreferences(result, startup, log);
         }
 
         foreach (var error in result.Errors)
@@ -75,7 +89,7 @@ internal static class ConfigLoader
             result = result with { Config = withIcons };
         }
 
-        return new ConfigLoad(result, hasTechnicalFile, result.Config is null ? [] : bytes);
+        return new ConfigLoad(result, hasTechnicalFile, result.Config is null ? [] : bytes) { FileLanguage = fileLanguage };
     }
 
     private static ConfigResult WithPreferences(ConfigResult result, StartupResult startup, ILog log)

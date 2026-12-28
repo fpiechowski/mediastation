@@ -81,14 +81,14 @@ public static class SettingsReducer
                     added["icon"] = program.Icon;
                 }
 
-                added["program"] = Program(program.Exe, program.Args);
+                added["program"] = Program(program.Exe, program.Args, program.Aumid);
                 Array(result, "ownApps").Add((JsonNode)added);
                 break;
             case ProgramPreference program:
                 foreach (var own in Array(result, "ownApps").OfType<JsonObject>().Where(item => IdOf(item) == program.AppId))
                 {
                     own["title"] = program.Title;
-                    own["program"] = Program(program.Exe, program.Args);
+                    own["program"] = Program(program.Exe, program.Args, program.Aumid);
                     if (program.Icon is null)
                     {
                         own.Remove("icon");
@@ -190,12 +190,15 @@ public static class SettingsReducer
         }
     }
 
-    private static JsonObject Program(string exe, IReadOnlyList<string> args) =>
-        new()
-        {
-            ["exe"] = exe,
-            ["args"] = new JsonArray([.. args.Select(arg => (JsonNode)JsonValue.Create(arg))]),
-        };
+    // A program of the Store has only its AUMID: the reader takes `exe` first, so the entry holds no empty `exe` (AD-31).
+    private static JsonObject Program(string exe, IReadOnlyList<string> args, string? aumid) =>
+        aumid is not null
+            ? new() { ["aumid"] = aumid }
+            : new()
+            {
+                ["exe"] = exe,
+                ["args"] = new JsonArray([.. args.Select(arg => (JsonNode)JsonValue.Create(arg))]),
+            };
 
     // The entry that is not there any more stays away, and then the order stays as it is too.
     private static void Move(JsonObject file, TileCategoryPreference change)
