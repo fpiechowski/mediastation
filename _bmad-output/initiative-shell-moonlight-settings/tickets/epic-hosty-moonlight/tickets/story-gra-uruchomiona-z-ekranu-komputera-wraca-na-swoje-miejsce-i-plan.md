@@ -487,3 +487,26 @@ Polecenie Epic Leada z 2026-12-28, po triage: scal `master` przed handoffem. Zmi
 - `deferred-work.md`: zostają numerowane wpisy `DW-660` do `DW-663` z `master`. Kopie `DW-NEW-3.8-1` i `DW-NEW-3.8-2` usunięte.
 - Git scalił bez konfliktu dwa podwojenia i oba są usunięte: drugie wywołanie `LogOverriddenLearned` w `ConfigLoader.cs` i trzecie `press('down')` w `App.test.tsx`.
 - `master` przyniósł warunek `StopFailed` w `HasMoonlightClient` i `ApplyMoonlightAbsence`. Jest zgodny z `SessionClientAlive` po poprawce tego przeglądu.
+
+### Sprawdzenia po przeglądzie
+
+Na **ALDER**, 2026-12-28, pod mutexem `Local\MediaStation.Gate`. Pełny zestaw biegł raz, na `8146bd68` (po poprawkach i po scaleniu). Logi: `%TEMP%\mediastation-briefs\3.6-review-test-<k>.log`.
+
+- `dotnet test --filter "Category!=Desktop"`: kod 0, 8903 z 8903 (log 5).
+- `npm run contracts`: kod 0 (log 6). `npm ci` niepotrzebne, bo scalenie nie zmienia lockfile.
+- `npm run typecheck`: kod 0 (log 7).
+- `npm test`: kod 0, 3037 z 3037 (log 8).
+- `npm run build:shell`: kod 0 (log 9).
+- `npm run test:edge`, pełny przebieg: kod 0, 206 z 206 w 20 plikach (log 10). To jest pełny przebieg, którego brakowało w etapie dev.
+- `git diff --name-only 2567fdae HEAD -- apps.json input.json settings.json`: pusto.
+- Trzy punkty listy Live: `not-applicable`, powód `live checks off`.
+- Pełna bramka nie biegła. Biegnie przy scaleniu biletu.
+
+Krótkie przebiegi przed commitem `c8e49dbc`:
+
+- Log 1, trzy klasy testów na poprawkach przed commitem: kod 2, 296 z 298. Czerwone były 2 przypadki nowego testu `A_computer_or_a_game_that_leaves_the_list_during_a_request_gives_one_answer`. Przyczyna: błąd w przygotowaniu testu, poprawiony.
+- Log 2, `computerNav.test.ts`: kod 0.
+- Log 3, `OrchestratorGameSession` po poprawce testu: kod 0, 80 z 80.
+- Log 4, te same testy z kodem `src` z `1ae24e9e`: kod 2, 8 przypadków czerwonych, zgodnie z planem. Nowe testy wykrywają więc błędy, które poprawia ten przegląd.
+
+Odstępstwo: przebieg z logami 3 i 4 ruszył bez nowego odczytu kolejki poleceń i `gate-priority.md`, a plik nazywał już wtedy backlog-67.
