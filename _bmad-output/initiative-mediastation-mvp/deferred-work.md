@@ -6863,3 +6863,12 @@ severity: medium
 reason: Od biletu 5.2 limit kroku to 2 razy jego szacowany czas na dwóch rdzeniach (największy to 115 min), także dla lokalnej bramki na ALDER, która ma więcej rdzeni. Zawieszony krok trzyma wtedy mutex bramki tak długo, jak jego limit. Gdy limit jest bliski 120 min, druga bramka kończy czekanie (`-MutexWaitMinutes` ma domyślnie 120). Instrukcje sesji (`AGENTS.md`, `_bmad/custom/bmad-build-auto.toml`, `fp-ticket-lead`) mówią o limicie tła „60 min or more”, więc sesja może zabić bramkę, zanim krok da `FAIL` z nazwą. Naprawa: osobne limity dla lokalnej bramki albo większe czekanie na mutex i poprawione instrukcje.
 owner: backlog
 status: open
+
+### DW-NEW-5.2-2: pełny bieg ci.yml w prywatnym repo mieści się w puli minut tylko ok. 9 razy w miesiącu
+origin: przegląd etapu dev #2 biletu 5.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `docs/release.md` ("Gate time on two cores"), AD-33 („CI w prywatnym repo”)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-osobne-repo-wydan/tickets/story-ci-repo-z-kodem-miesci-sie-w-puli-minut-prywatnego-repo-plan.md`
+severity: medium
+reason: Szacunek z biletu 5.2 to ok. 127 min na bieg na 2 vCPU, więc 1200 minut Windows mieści ok. 9 pełnych biegów `ci.yml` w miesiącu. AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu 2026. Ponad pulę biegi stoją albo kosztują pieniądze (decyzja użytkownika przed krokiem 9). Naprawa: krótsza bramka (backlog-67), pierwszy bieg w prywatnym repo daje prawdziwy czas, a Winston poprawia liczby w AD-33.
+owner: backlog
+status: open

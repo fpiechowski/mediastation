@@ -28,6 +28,13 @@ deferred:
     location: >-
       tools/run-gates.ps1 ($stepTable, -MutexWaitMinutes)
     severity: medium
+  - summary: >-
+      DW-NEW-5.2-2: z szacunkiem ok. 127 min na bieg 1200 minut Windows prywatnego repo mieści ok. 9 pełnych biegów ci.yml, mniej niż 13 biegów z grudnia 2026.
+    evidence: |-
+      Suma kroków szacunku to 7527,4 s (docs/release.md, "Gate time on two cores"). AD-33 zakłada 45-90 min bramki na 2 vCPU i 420-780 min na miesiąc.
+    location: >-
+      docs/release.md, AD-33 ("CI w prywatnym repo")
+    severity: medium
 ---
 
 <intent-contract>
@@ -196,6 +203,38 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[false]` `[reject]` Intent: czysty klon bez testu — `## Verification` buduje paczkę w czystym klonie po pomiarze.
   - `[low]` `[reject]` Intent: `if` bramki i filtr sprawdzane jako tekst — GitHub nie biegnie w teście; to jest w „Ryzyka” planu.
   - `[false]` `[reject]` Intent: treść spoza intencji (kontrola ustawień, 3000 plików, DW-417) — plan i bilet ją zawierają.
+
+### 2026-12-28 — Review pass (próba 2)
+- verdicts: 27 findings — high 0, medium 4, low 19, false 4, maybe-false 0
+- Diff dla soczewek: `git diff master...HEAD` bez pliku planu.
+- findings:
+  - `[medium]` `[defer]` Blind: przy ok. 127 min na bieg 1200 minut mieści ok. 9 biegów, a AD-33 zakłada 45–90 min bramki i liczył 13 biegów w grudniu — `DW-NEW-5.2-2`; krótszą bramkę robi backlog-67, tekst AD-33 należy do Winstona.
+  - `[low]` `[patch]` Blind: AD-20 ma dalej stare wartości obok nowych — poprawione wartości („90 min”, „najwyżej 60”); reguły (`push: ['**']`, „najwyżej 30 min”, „do zbudowania”, „pomiar”) idą do Winstona pod `Open`; zgodę Program Leada na 270 min daje scalenie.
+  - `[low]` `[patch]` Blind: DW-526 i DW-410 nieaktualne — DW-526 zamknięty, DW-410 z linią Update; numer `DW-NEW-5.2-1` nadaje scalenie (reguła DW), więc zostaje.
+  - `[low]` `[patch]` Blind: nic nie sprawdza odczytów kroków `tools/` pod pominiętymi ścieżkami — reguła `Filter` czyta teraz `tools/*.test.mjs` z wierszem testu; wcześniejsze uzasadnienie (pomiar w klonie bez plików) odpadło razem z pomiarem; self-testy PowerShell zostają poza regułą (napisane w `docs/release.md`).
+  - `[low]` `[reject]` Blind: wyjątki `NotReads` obejmują całe pliki — carried (2026-12-27): to dane reguły i repo tymczasowe.
+  - `[low]` `[reject]` Blind: `ci.yml` płaci dwa razy za jeden commit (`release/x.y` na commicie `master`) — carried dla grupy `ci-<sha>` (AD-20); szukanie zielonego biegu w `ci.yml` to nowa złożoność poza E05-REQ-08.
+  - `[false]` `[reject]` Blind: instrukcja linii wydania każe czekać na bieg, którego nie będzie — linia `release/x.y` powstaje tylko, gdy coś czeka (krok 2), więc ma reverty w `src/` albo `web/`, a filtr je wybiera.
+  - `[false]` `[reject]` Blind: skrypt nie czeka na trwający bieg i nie ponawia — E05-REQ-08 każe wtedy uruchomić bramkę; brak limitu `gh` to carried (2026-12-27).
+  - `[low]` `[reject]` Blind: commit różniący się tylko pominiętymi plikami powtarza bramkę — intencja mówi o tym samym commicie.
+  - `[low]` `[patch]` Blind: ryzyko czerwonej bramki na 2 rdzeniach nie jest zapisane — zdanie w `docs/release.md`.
+  - `[low]` `[patch]` Blind: ręczna publikacja może przyjąć usuniętą gałąź — `git fetch --prune origin`.
+  - `[low]` `[patch]` Blind: token zostaje w oknie po nieudanej publikacji — zdanie, aby usunąć zmienne także po błędzie.
+  - `[low]` `[reject]` Edge: zawieszone `gh api` może zużyć minuty do limitu joba — carried (2026-12-27).
+  - `[low]` `[patch]` Edge: stary lokalny ref gałęzi — jak wiersz Blind o `--prune`.
+  - `[low]` `[patch]` Edge: paczka bez bramki może użyć starego `web/node_modules` — `npm ci` przed `package.ps1` w „Publish without the workflow”.
+  - `[medium]` `[defer]` Edge: limit 115 min prawie równy czekaniu na mutex — carried (`DW-NEW-5.2-1`).
+  - `[medium]` `[patch]` Edge: reguła widzi tylko literały — carried (2026-12-27): ścieżek ze zmiennych reguła nie może widzieć, komentarz w kodzie to mówi.
+  - `[false]` `[reject]` Edge: czytelnik może wziąć limity za zmierzone — `docs/release.md` mówi „estimate, not a measurement”, a plan zapisuje niespełnione kryterium.
+  - `[low]` `[reject]` Edge: `## Implementation Notes` bez obliczenia — dotyczy tylko pliku planu; obliczenie wpisuje ta próba przed finalizacją.
+  - `[low]` `[patch]` Verification: reguła `Filter` nie czyta testów w `tools/` — jak wiersz Blind o `tools/`.
+  - `[low]` `[reject]` Verification: krok artefaktu dodaje drugi błąd, gdy bramka jest pominięta, a paczka pada — rzadkie, sam komunikat; poprawka zmienia listę dozwolonych kluczy kroku (AD-20).
+  - `[low]` `[patch]` Verification: AD-20 ma dalej stare wartości — jak wiersz Blind o AD-20.
+  - `[low]` `[patch]` Intent: reguła `Filter` węższa niż „test czyta” — jak wiersz Blind o `tools/`.
+  - `[low]` `[patch]` Intent: tabela nie pokazuje czasów wejściowych ani logów ALDER — `docs/release.md` mówi, że czas w tabeli to 2 razy najdłuższy czas, który bieg go dał, i wymienia bramki scalenia.
+  - `[medium]` `[defer]` Intent: bramka lokalna ma nowe, dłuższe limity — carried (`DW-NEW-5.2-1`).
+  - `[low]` `[patch]` Intent: AD-20 nie zgadza się sam ze sobą — jak wiersz Blind o AD-20.
+  - `[medium]` `[defer]` Intent: żaden test nie pokazuje, że CI mieści się w puli — jak wiersz Blind o 9 biegach (`DW-NEW-5.2-2`).
 
 ## Earlier dev attempt 1
 
