@@ -7235,7 +7235,7 @@ reason: fixture CDP zapisuje jako błąd odpowiedź na żądanie, które strona 
 owner: backlog
 status: open
 
-### DW-NEW-3.9-1: kafelki aplikacji MVP mają polskie teksty także przy języku `en`
+### DW-679: kafelki aplikacji MVP mają polskie teksty także przy języku `en`
 origin: etap dev biletu 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `web/shell/src/tileView.ts` (`tileStatus`), `web/shell/src/focus.ts` (`MENU_ITEMS`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
@@ -7245,7 +7245,7 @@ reason: Stan sprzed biletu; 3.9 nie zmienia zachowania ani tekstów kafelków MV
 owner: backlog
 status: open
 
-### DW-NEW-3.9-2: kafelek przypiętej gry w tle nie pokazuje, że gra się kończy
+### DW-680: kafelek przypiętej gry w tle nie pokazuje, że gra się kończy
 origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`PinnedState`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
@@ -7255,7 +7255,7 @@ reason: Kolejność stanów jest w tabeli planu 3.9, a kafelek komputera działa
 owner: backlog
 status: open
 
-### DW-NEW-3.9-3: gra odpięta w trakcie startu działa bez kafelka, gdy jej komputer jest ukryty
+### DW-681: gra odpięta w trakcie startu działa bez kafelka, gdy jej komputer jest ukryty
 origin: niezależny przegląd 3.9, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs` (`OnUnpinGame`, `DisconnectUnpinned`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-przypieta-gra-stoi-na-zakadce-game-i-startuje-jednym-ok-plan.md`
@@ -7265,7 +7265,7 @@ reason: Matryca 3.9 każe „zero `StopApp`” przy odpięciu w trakcie startu i
 owner: backlog
 status: open
 
-### DW-NEW-3.9-4: test okładek z 3.11 czyta log, zanim adapter go zapisze
+### DW-682: test okładek z 3.11 czyta log, zanim adapter go zapisze
 origin: etap dev biletu 3.9 (scalenie `master`), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`ReadGamesAsync`), `tests/MediaStation.Core.Tests/MoonlightCatalogGamesTests.cs` (`Read`)
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`

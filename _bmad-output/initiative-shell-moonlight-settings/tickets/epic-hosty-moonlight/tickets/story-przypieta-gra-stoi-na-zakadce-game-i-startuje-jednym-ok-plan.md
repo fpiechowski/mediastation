@@ -35,28 +35,28 @@ deferred:
       _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md (AD-26)
     severity: low
   - summary: |-
-      DW-NEW-3.9-1: kafelki aplikacji MVP pokazują polskie teksty stanów także przy języku `en`.
+      DW-679: kafelki aplikacji MVP pokazują polskie teksty stanów także przy języku `en`.
     evidence: |-
       `tileStatus` i `MENU_ITEMS` mają teksty na sztywno po polsku; stan sprzed tego biletu.
     location: |-
       web/shell/src/tileView.ts, web/shell/src/focus.ts (MENU_ITEMS)
     severity: medium
   - summary: |-
-      DW-NEW-3.9-2: kafelek gry w tle nie pokazuje „Zamykam…”, gdy trwa „Zakończ grę”.
+      DW-680: kafelek gry w tle nie pokazuje „Zamykam…”, gdy trwa „Zakończ grę”.
     evidence: |-
       W `PinnedState` wiersz `Background` stoi przed wierszem końca gry, jak w tabeli planu.
     location: |-
       src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs (PinnedState)
     severity: medium
   - summary: |-
-      DW-NEW-3.9-3: gra odpięta w trakcie startu działa dalej bez żadnego kafelka, gdy jej komputer jest ukryty.
+      DW-681: gra odpięta w trakcie startu działa dalej bez żadnego kafelka, gdy jej komputer jest ukryty.
     evidence: |-
       `OnUnpinGame` nie anuluje startu, a `DisconnectUnpinned` działa tylko w `Background`.
     location: |-
       src/MediaStation.Core/Orchestrator/Orchestrator.PinnedGames.cs (OnUnpinGame, DisconnectUnpinned)
     severity: medium
   - summary: |-
-      DW-NEW-3.9-4: test okładek z 3.11 czyta log, zanim adapter go zapisze.
+      DW-682: test okładek z 3.11 czyta log, zanim adapter go zapisze.
     evidence: |-
       `ReadGamesAsync` wysyła odpowiedź przed wpisami logu, a `Read` w teście czeka tylko na odpowiedź.
     location: |-
@@ -379,7 +379,7 @@ Sesja dev #2 na ALDER (`B760 Pro RS/D4`). Commit merge: `97908a40` (rodzice: `7a
 **Konflikty** (lista: `%TEMP%\mediastation-briefs\3.9-dev-2-conflicts.txt`). Kod scalił się bez konfliktów.
 
 - `architecture-mediastation.md`: jeden blok z dwiema liniami. Linia „Brak Moonlight” jest z gałęzi (znacznik 3.9), a linia „Argument hosta” z `master` (znacznik 3.11).
-- `deferred-work.md`: zostały obie strony. Najpierw stoją DW-675 – DW-678 z `master` bez zmian, potem DW-NEW-3.9-1 – 3. Statusy nie kolidują: `master` zamknął DW-637 i DW-638, a gałąź DW-619. Porównanie wpis po wpisie z obiema stronami: 672 wpisy, 0 różnic.
+- `deferred-work.md`: zostały obie strony. Najpierw stoją DW-675 – DW-678 z `master` bez zmian, potem DW-679 – 3. Statusy nie kolidują: `master` zamknął DW-637 i DW-638, a gałąź DW-619. Porównanie wpis po wpisie z obiema stronami: 672 wpisy, 0 różnic.
 
 Przed commitem merge: `git diff --name-only --diff-filter=U` był pusty, `git diff --check` dał kod 0, a `git grep` nie znalazł znaczników konfliktu.
 
@@ -399,7 +399,7 @@ Przed commitem merge: `git diff --name-only --diff-filter=U` był pusty, `git di
 
 `npm ci` nie biegł, bo lockfile się nie zmienił. `git diff master HEAD -- src/MediaStation.App` jest pusty. Pełny gate nie biegł (biegnie przy scaleniu). Punkty żywe: `not-applicable`, `live checks off`.
 
-**Czerwony test w `test-1`:** `MoonlightCatalogGamesTests.A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(content: "page")`. To wyścig z 3.11, nie skutek scalenia: adapter wysyła odpowiedź przed wpisem `moonlightCoversMissing`, a test czyta log zaraz po odpowiedzi. Kod i test są takie same jak na `master`. Wpis DW-NEW-3.9-4 (commit `61f18d1e`, tylko `deferred-work.md`); powtórzenie jest zielone.
+**Czerwony test w `test-1`:** `MoonlightCatalogGamesTests.A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(content: "page")`. To wyścig z 3.11, nie skutek scalenia: adapter wysyła odpowiedź przed wpisem `moonlightCoversMissing`, a test czyta log zaraz po odpowiedzi. Kod i test są takie same jak na `master`. Wpis DW-682 (commit `61f18d1e`, tylko `deferred-work.md`); powtórzenie jest zielone.
 
 ## Auto Run Result
 
@@ -420,7 +420,7 @@ Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28. Ran `bmad-build-auto` (route `
 **Review (4 soczewki):** 51 uwag. 38 poprawek (w tym testy), 2 odłożone, 11 odrzuconych z powodem w „Review Triage Log”. Poprawione uwagi: high 0, medium 20, low 18 (część uwag to ten sam błąd).
 
 - Poprawki w kodzie: OK na widoku gier przy przestarzałym Moonlight; fokus na listach bez blokady; start w trakcie rozłączenia; dialog po czasie i dwa fokusy; OK po zamknięciu dialogu; dialog nad menu okładki; Home przy ukrytym komputerze; dwa ukrycia jednego klienta; koniec gry na innym komputerze przy odpięciu; wyjątek przy zatwierdzeniu nazwy; pusty tytuł przy adopcji.
-- Odłożone: teksty pustych stanów w „Gra z Moonlight” (low); `launchGame.appId` w tabeli AD-26 (low). Osobno, poza review: DW-NEW-3.9-1 (kafelki MVP po polsku w `en`, medium, `backlog`).
+- Odłożone: teksty pustych stanów w „Gra z Moonlight” (low); `launchGame.appId` w tabeli AD-26 (low). Osobno, poza review: DW-679 (kafelki MVP po polsku w `en`, medium, `backlog`).
 - Odrzucone: BH1, BH5, BH6, BH10, BH12, IA2, IA4, IA5, IA8, IA9, EC9 — powody w logu.
 
 **Follow-up review:** zalecane (`true`). Poprawiono więcej niż jedną uwagę `medium`. Ryzyko: reguły fokusu i blokady 500 ms w Shellu przy spóźnionych odpowiedziach oraz wyścigi ukrycia, odpięcia i końca gry w Core. Poprawki po review mają testy, ale nie miały drugiego przeglądu.
@@ -452,8 +452,8 @@ Etap review na ALDER (`B760 Pro RS/D4`), 2026-12-28. Przegląd `bmad-review` dif
 | E14 | low | patch | Przypięcie gry z `gameId` ≤ 0 zapisuje wpis, który odczyt odrzuca. |
 | V1–V11 | low | patch | Brak testów dla reguł z tego biletu. Testy dodane. |
 | V12 | low | patch | Nazwa testu długiego OK na okładce mówiła starą regułę. |
-| A4 | medium | defer | DW-NEW-3.9-2. Kolejność stanów jest w tabeli planu, a zmiana dotyka też kafelka komputera i menu. |
-| A6 | medium | defer | DW-NEW-3.9-3. Matryca każe „zero `StopApp`” przy odpięciu w trakcie startu, więc potrzebna jest decyzja. |
+| A4 | medium | defer | DW-680. Kolejność stanów jest w tabeli planu, a zmiana dotyka też kafelka komputera i menu. |
+| A6 | medium | defer | DW-681. Matryca każe „zero `StopApp`” przy odpięciu w trakcie startu, więc potrzebna jest decyzja. |
 | A5 | — | reject | Nieudany zapis z menu nie daje linii. Tak każe AD-26 („Miejsce wyniku”). |
 | A10 | — | reject | Linia błędu stoi do następnego OK. Tak każą Design Notes. |
 | A11 | — | reject | Spóźnione „komputer wyłączony” otwiera ekran komputera. Design Notes wyłączają tylko przypadek innego otwartego ekranu, a OK czeka 500 ms. |
