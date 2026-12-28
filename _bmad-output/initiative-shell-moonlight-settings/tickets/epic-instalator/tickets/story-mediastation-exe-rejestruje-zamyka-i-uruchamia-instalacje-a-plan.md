@@ -3,7 +3,7 @@ title: 'MediaStation.exe rejestruje, zamyka i uruchamia instalację, a ponowna i
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '2241659a7fbd6efad7aa775e9ae59c472de22b20'
 route: full
 route_source: pinned
