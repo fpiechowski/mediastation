@@ -426,6 +426,21 @@ Etap review na ALDER (`B760 Pro RS/D4`), 2026-12-28. Przegląd `bmad-review` dif
 | E10 | — | reject | `hostMissing` przy nieczytelnym magazynie: komputera nie ma w katalogu, więc plan każe ten powód. |
 | E15 | low | reject | Komputer znika z katalogu przy grze na pierwszym planie. Magazynu nikt wtedy nie czyta. |
 
-**Weryfikacja (ALDER, na kodzie commita z poprawkami):**
+**Weryfikacja (ALDER, 2026-12-28).** Logi: `%TEMP%\mediastation-briefs\3.9-review-test-<k>.log`.
 
-Pełne przebiegi są w toku.
+| k | Commit | Komenda | Kod | Wynik |
+|---|---|---|---|---|
+| 1 | przed `a63c9674` | `npm run typecheck`, `npx vitest run shell/src` | 0 | 897 zielonych |
+| 2 | przed `a63c9674` | `dotnet test` `OrchestratorGameSessionTests` | 0 | 192 zielone |
+| 3 | `a63c9674` | `npm run contracts`, `npm run typecheck`, `npm test` | 0 | 3173 zielone |
+| 4 | `a63c9674` | `npm run build:shell`, `npm run test:edge` | 1 | 4 czerwone z 212 |
+| 5 | `a63c9674` | `dotnet test --filter "Category!=Desktop"` | 0 | 9279 zielonych |
+| 6 | `e5227e73` | jak 3 | 0 | 3173 zielone |
+| 7 | `e5227e73` | jak 4 | 0 | 212 zielonych |
+
+Czerwone testy w przebiegu 4, wszystkie z poprawek tego przeglądu:
+
+- `shell-settings.edge.test.ts` „draws the row of an own website tile in pl / en with its kind and one icon (ticket 2.1)”: blokada trzymała OK także po ruchu strzałką. Poprawiony kod: ruch fokusu przez użytkownika kończy blokadę.
+- `shell-pinned-games.edge.test.ts` „shows each state of a pinned tile and its menu in pl / en at the three scales”: test naciskał OK od razu po `focusRequest` na przypiętą grę. Nowa reguła każe czekać 500 ms, więc test czeka.
+
+`e5227e73` zmienia tylko `web/`, więc przebieg 5 obowiązuje dalej. `src/MediaStation.App` bez zmian. Pełny gate nie biegł (biegnie przy scaleniu). Punkty żywe: `not-applicable`, `live checks off`.
