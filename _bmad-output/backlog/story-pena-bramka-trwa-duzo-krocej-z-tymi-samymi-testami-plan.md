@@ -17,7 +17,15 @@ context:
   - _bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami.md
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      DW-NEW-backlog-67-1: Dev i review nie mają reguły na zmianę tools/process-pool.ps1, a czas bramki w AGENTS.md jest nieaktualny.
+    evidence: |-
+      Reguła tools/ w _bmad/custom/bmad-build-auto.toml nie wymienia process-pool.ps1 ani run-pure-checks.ps1. AGENTS.md podaje czas bramki sprzed puli. To pliki kontekstu agentów (Process Lead).
+  - summary: >-
+      DW-552: Krótkie limity i trzymania self-testu live-run (4-6 s) biegną teraz obok innych biegów w puli (unverified).
+    evidence: |-
+      Lens intent-alignment przeglądu backlog-67. Biegi tego etapu są w ## Verification; przypadki z wpisu nie były czerwone w żadnym biegu, który skończył się przed handoffem.
 ---
 
 <intent-contract>
@@ -115,9 +123,54 @@ Strażnicy tekstu, które muszą zostać zielone bez edycji:
 
 ## Implementation Notes
 
+Poprawki z niezależnego review, część 1 (`%TEMP%\mediastation-briefs\backlog-67-review-findings.md`, 2026-12-28 (auto); ran on ALDER). Wszystkie P1-P11 były zasadne; żadna nie jest odrzucona.
+
+- P1: uchwyt procesu jest czytany zaraz po `Start-Process`, w tym samym `try` (w 5.1 późny odczyt gubił kod wyjścia).
+- P2: błąd samej puli daje `FAIL` z jego treścią w każdym kroku bez wyniku; bramka kończy się raportem.
+- P3: odczyt listy procesów ma limit 10 s; po nieudanym zatrzymaniu drzewa dziecko dostaje `Kill()`.
+- P4: `finally` puli zatrzymuje i zamyka Job Object każdego żywego wpisu, także po końcu samego dziecka.
+- P5: pliki `.out.tmp` i `.err.tmp` zostają, gdy log nie powstał w całości.
+- P6: w `pure-report-order` marker pisze drugi bieg, a pierwszy czeka potem jeszcze 1 s.
+- P7: dwa testy z limitem mają większy zapas (30 s zamiast 15 s). Wspólnego semafora z częściami self-testu nie ma, bo test czekałby na część, która trwa do 180 s. Testy czekające na limit są w klasie zagnieżdżonej `Limits`, żeby biegły równolegle i nie wydłużały `dotnet-test`.
+- P8-P11: nowe testy `run-pure-checks.ps1` i drogi bez Job Object; linia `ended` ma wynik `PASS|FAIL` i test sprawdza jej moment; przypadek `no-host` sprawdza kolejność linii.
+- Decyzje Leada: D1 limity zmienia tylko 5.2, który wchodzi przed tym ticketem; D2 i D3 to defer, jeżeli biegi są zielone; D4 przyjęte.
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+
+- verdicts: 29 findings — high 0, medium 8, low 18, false 2, maybe-false 1
+- `[medium]` `[patch]` Runner self-testów nie drukował nic do końca puli — dodana linia `ended <check> [ed] <s> s` po każdym biegu (`OnEnd` puli); test klasy `ProcessPoolScriptTests` sprawdza te linie.
+- `[medium]` `[reject]` `check-checks-module [5.1]` ma w puli 219 s przy limicie 300 s — limity należą do ticketu 5.2; sprawdzić po scaleniu `master` z 5.2 (zapisane pod `Open` w handoffie).
+- `[low]` `[reject]` `run-pure-checks.ps1` nie ma testu — narzędzie dla dev; zmiana funkcji lub tabel bramki daje w nim głośny błąd, a test to więcej niż prosta poprawka.
+- `[medium]` `[defer]` Dev i review nie mają reguły, która prowadzi do `run-pure-checks.ps1`; zmiana samego `process-pool.ps1` nie wymaga żadnego checku w `_bmad/custom/bmad-build-auto.toml`; czas bramki w `AGENTS.md` jest nieaktualny — to pliki kontekstu agentów (Process Lead); DW-NEW-backlog-67-1.
+- `[low]` `[reject]` Po limicie CIM jest czytany przed zatrzymaniem Job Object — błędy CIM nie przerywają skryptu, więc zatrzymanie i tak następuje; odwrócenie kolejności psuje drogę zapasową.
+- `[low]` `[reject]` Błąd Job Object jest cichy — zostaje raport dzięki odczytowi współdzielonemu; linia ostrzeżenia zmieniałaby format raportu (REQ-08).
+- `[low]` `[reject]` Zabicie bramki z zewnątrz zostawia więcej dzieci — brak `KILL_ON_JOB_CLOSE` jest celowy (serwery kompilacji żyją dalej, D2).
+- `[low]` `[patch]` Czas biegu rósł o czas oceny innych biegów w pętli puli — czas to teraz `ExitTime - StartTime` procesu (po limicie: zegar biegu).
+- `[low]` `[reject]` Błędy niekończące w ocenie kroku nie dają `FAIL` — zachowanie sprzed ticketu.
+- `[low]` `[patch]` Nagłówek runnera nie mówił, że self-testy biegną obok siebie i nie mogą dzielić folderów, portów ani nazw — dodane zdanie w nagłówku.
+- `[low]` `[patch]` `MS_GATE_PARALLEL` nie ogranicza workerów L3 — nagłówek `run-gates.ps1` mówi teraz, że liczbę zmienia `VITEST_MAX_WORKERS`.
+- `[low]` `[reject]` Raport nie ma czasu ściany bloków równoległych — REQ-08 zachowuje format raportu; `run-pure-checks.ps1` drukuje czas ściany.
+- `[low]` `[patch]` Uchwyt procesu mógł być pusty przy przypisaniu do Job Object — dodany warunek `$null -ne $handle`.
+- `[low]` `[patch]` Czas biegu obejmował czas czekania na ocenę (ta sama przyczyna co wyżej w lensie blind) — poprawione razem z nią.
+- `[low]` `[patch]` `node --test` ma w puli własną równoległość, a komentarz mówił inaczej — poprawiony komentarz; zachowanie zostaje, bo pomiar planu był z nim.
+- `[medium]` `[patch]` Równoległość runnera self-testów nie miała testu — nowy test `The_self_test_runner_runs_its_runs_at_once_and_the_lines_under_a_fail_are_those_of_that_run`.
+- `[medium]` `[patch]` Ogon wyjścia pod `FAIL` w runnerze nie miał testu — ten sam nowy test sprawdza linie pod `FAIL`.
+- `[medium]` `[patch]` Grupa `log-append-build` i `-ModulePath` czystego checku nie miały testu — nowy test `The_two_log_append_checks_of_the_gate_share_a_group_and_a_pure_check_gets_its_module_path`.
+- `[low]` `[patch]` Zmienne środowiska biegu puli nie miały testu — sprawdzone w tym samym zestawie testów.
+- `[medium]` `[patch]` Nieczytelny plik wyjścia (`FAIL` kroku) nie miał testu — nowy test `An_output_file_that_cannot_be_read_is_a_fail_of_the_step`.
+- `[low]` `[reject]` `run-pure-checks.ps1` nie ma testu (to samo co w lensie blind).
+- `[medium]` `[patch]` Prawdziwa `New-HoldClock` z `helpers.ps1` nie była wykonywana przez żaden test — nowy przypadek `hold-clock-of-the-helpers` w `tools/check-watch-keys-prompt.ps1`.
+- `[false]` `[reject]` REQ-02 tylko częściowo, bo `tools/live-run.ps1` nie jest skrócony — sposób skrócenia wybiera plan; wymaganie dotyczy kompletu biegów, a ten jest zachowany.
+- `[low]` `[patch]` `node --test` w puli ma własną równoległość — komentarz poprawiony (to samo co w lensie edge case).
+- `[low]` `[patch]` Dwa osobne limity (`MS_GATE_PARALLEL` i `VITEST_MAX_WORKERS`) — opisane w nagłówku (to samo co w lensie blind).
+- `[maybe-false]` `[defer]` Progi zegarowe self-testu `live-run` (4-6 s) biegną teraz obok innych biegów i mogą dać losową czerwień (średnia, jeśli prawda) — istniejący wpis DW-552; biegi tego etapu w `## Verification`.
+- `[low]` `[reject]` `idle-facts-stream-session` widzi w puli więcej powłok — opisane w DW-512; znikający pid daje `NotFound`, który kod obsługuje.
+- `[low]` `[reject]` `dotnet-test` jest wolniejszy (222 s zamiast 185 s) — to nowe wymagane testy; pula oszczędza dużo więcej.
+- `[false]` `[reject]` `run-pure-checks.ps1` nie był żądany — `## Verification` wymaga biegów kroków czystych checków bez pełnej bramki.
 
 ## Design Notes
 

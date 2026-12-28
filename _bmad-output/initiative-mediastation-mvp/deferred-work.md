@@ -6919,3 +6919,13 @@ reason: handler `blur` przenosi fokus na inne pole (np. formularz wraca do błę
 breaks: E02-REQ-07 (epic-wlasne-kafelki)
 owner: backlog
 status: open
+
+### DW-NEW-backlog-67-1: Dev i review nie mają reguły na zmianę `tools/process-pool.ps1`, a czas bramki w `AGENTS.md` jest nieaktualny
+origin: Dev backlog-67 (bmad-build-auto), przegląd (lens blind-hunter), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `_bmad/custom/bmad-build-auto.toml` (reguły checków zmienionych ścieżek, `tools/`), `AGENTS.md` („Acceptance and verification”, czas `tools/run-gates.ps1`), `tools/run-pure-checks.ps1`
+source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
+severity: medium
+evidence: `tools/process-pool.ps1` to nowy wspólny plik bramki i runnera self-testów. Reguła `tools/` nie wymienia go: nie jest checkiem, skryptem z `-SelfTest` ani modułem importowanym przez checki, więc zmiana tylko tego pliku nie wymaga w dev ani review żadnego biegu poza `dotnet test`, gdy ten jest wymagany. Żadna reguła nie prowadzi też do `tools/run-pure-checks.ps1`. `AGENTS.md` podaje ok. 2700 s kroków i czas sumy kroków; po tym tickecie czyste checki i self-testy biegną w puli i czasy są inne.
+reason: to pliki kontekstu agentów; zmienia je tylko Process Lead. Naprawa: reguła dla `tools/process-pool.ps1` (`run-gates.ps1 -SelfTest`, `run-all-check-selftests.ps1`, `run-pure-checks.ps1`), wzmianka o `run-pure-checks.ps1` i nowy czas bramki w `AGENTS.md` po pierwszej bramce scalenia z pulą.
+owner: backlog
+status: open
