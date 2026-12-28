@@ -308,6 +308,10 @@ Etap dev #2, ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28
 - Pełna bramka nie biegła: biegnie przy scaleniu.
 - Punkty żywe: `not-applicable`, powód `live checks off`.
 
+### Merge of master 2026-12-28 (2)
+
+Commit merge: `ef561d88` (`master` `49f9bbe0`, backlog-65), ran on ALDER. Ticket Lead scalił sam, bez sesji etapu: konflikt tylko w `deferred-work.md`, a Epic Lead oznaczył go jako pilny. Obie strony zostały: wpisy `master` (DW-640 do DW-643), po nich `DW-NEW-2.13-1..3`. Brak znaczników konfliktu, `git diff --check` kod 0. Przegląd i testy nie biegły (konflikt tylko w `.md`); dowodzi bramka scalenia.
+
 ## Auto Run Result
 
 Status: built
