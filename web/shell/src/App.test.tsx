@@ -332,6 +332,7 @@ describe('the learning of the remote over the App (AD-28)', () => {
     press('up');
     press('ok');
     press('down');
+    press('down');
     press('ok');
     press('down');
     postMessage.mockClear();

@@ -7046,6 +7046,8 @@ location: `web/page/drivers/netflix/page-error.test.ts:243`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
 severity: low
 reason: `npm test` o 07:11 dał 1 czerwony z 2899: `Test timed out in 5000ms` w „nowy dokument po reloadzie > 30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza” (`%TEMP%\mediastation-briefs\4.1-dev-test-7.log`). O 08:50 ten sam plik był zielony (2899 z 2899, `4.1-review-test-2.log`). Bilet 4.1 nie zmienia tego testu ani jego kodu. Test przesuwa sztuczny zegar o około 2 minuty krokami timerów, więc jego prawdziwy czas zależy od obciążenia. [ZAŁOŻENIE: przyczyną jest obciążenie przez równoległe sesje; nikt tego nie zmierzył.] Naprawa: własny limit czasu tego testu albo krótsze przesuwanie zegara.
+owner: backlog
+status: open
 
 ### DW-NEW-3.8-1: MoonlightHost zapisuje w logu pełną ścieżkę programu, który wybrał użytkownik
 origin: niezależny przegląd 3.8 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)

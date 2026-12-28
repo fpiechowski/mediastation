@@ -1,4 +1,4 @@
-// The settings screens (AD-26): the section list with the tile list (also in the move mode), the Moonlight section or the general rows, the page of
+// The settings screens (AD-26): the section list with the tile list (also in the move mode), the Moonlight section, the section "Remote" or the general rows, the page of
 // one tile, the subpage of a new tile or a new computer, the program list and the form of a new website. They only draw: the navigation is in
 // settingsNav.ts, and each value comes from the `settings` message, or from the `moonlight` message in the Moonlight section (AD-29). An open text
 // field (AD-27) is the one exception, with the values of the form: they show what the user types.

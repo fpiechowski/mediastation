@@ -1,6 +1,7 @@
 // The navigation of the settings screens (AD-26) with no DOM and no React: where the focus stands, the dialog, the move of a tile, the text
 // field (AD-27), the form of a new website (AD-31), the changes that wait for their result and the line "saved". The values themselves come
 // only from the `settings` message, and those of the Moonlight section from the `moonlight` message (AD-29); its rows are in moonlightRows.ts.
+// The rows of the section "Remote" are in learningNav.ts (AD-28).
 import type { Action } from '../../contracts/generated/action';
 import type { OskTextField } from '../../contracts/generated/open-text-field';
 import type { ShellSnapshot } from '../../contracts/generated/shell-snapshot';

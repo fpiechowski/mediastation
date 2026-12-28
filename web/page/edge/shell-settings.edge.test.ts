@@ -146,8 +146,8 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
       await press(current, 'back', '.pane:not(.pane--move) .setting-row--focused');
       await press(current, 'back', '.section--focused');
 
-      // The general section, the list of the languages, the row without its task, then the name field and the field with an error. The section
-      // "Remote" stands between the tiles and it; shell-remote.edge.test.ts draws it.
+      // The general section, the list of the languages, the row without its task, then the name field and the field with an error. The sections
+      // "Moonlight" and "Remote" stand between the tiles and it; their own edge tests draw them.
       await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');
       await press(current, 'down', '.section--focused');
@@ -638,7 +638,7 @@ describe('L3 Shell: the settings screens in the built Shell', () => {
   it('a physical keyboard that deletes, or types into a full field, sends textTyped once (E02-REQ-23)', async () => {
     const current = await open('pl');
     await click(current, '.settings-button', '.section--focused');
-    await click(current, '.section:nth-child(3)', '.pane .setting-row--focused:nth-child(1)');
+    await click(current, '.section:nth-child(4)', '.pane .setting-row--focused:nth-child(1)');
     const field = `document.querySelector('.text-field__input')`;
     const physical = (value: string, inputType: string) =>
       evaluate(
@@ -687,7 +687,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
       current.waitMessage((message) => message.type === 'changeSetting' && (message.payload as { change: { kind: string } }).change.kind === kind);
 
     await click(current, '.settings-button', '.section--focused');
-    await click(current, '.section:nth-child(3)', '.pane .setting-row--focused:nth-child(1)');
+    await click(current, '.section:nth-child(4)', '.pane .setting-row--focused:nth-child(1)');
     await click(current, '.pane .setting-row:nth-child(1)', '.dialog__button--focused');
     await click(current, '.dialog__button:last-child', '.pane .setting-row--focused:nth-child(1)');
     await changed('setLanguage');
@@ -792,6 +792,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: ${JSO
     await press(current, 'ok', '.section--focused');
     await press(current, 'down', '.section--focused');
     await press(current, 'down', '.section--focused');
+    await press(current, 'down', '.section--focused');
     await press(current, 'ok', '.pane .setting-row--focused:nth-child(1)');
     await press(current, 'down', '.pane .setting-row--focused:nth-child(2)');
     await press(current, 'ok', '.text-field__input');
@@ -873,6 +874,7 @@ ${field}.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'inse
     await press(current, 'up', '.tab--focused');
     await press(current, 'up', '.settings-button--focused');
     await press(current, 'ok', '.section--focused');
+    await press(current, 'down', '.section--focused');
     await press(current, 'down', '.section--focused');
     await press(current, 'down', '.section--focused');
     await press(current, 'ok', '.pane .setting-row--focused:nth-child(1)');

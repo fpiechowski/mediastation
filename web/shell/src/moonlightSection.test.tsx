@@ -52,6 +52,7 @@ const values: ShellSettings = {
   clock: 'h24',
   autostart: { enabled: true, problem: null },
   userName: '',
+  remote: [],
   tiles: [HOST, OTHER].map((appId) => ({ appId, category: 'game', kind: 'computer', title: appId, hidden: false, url: null, own: false, programName: null, elevated: false })),
 };
 
