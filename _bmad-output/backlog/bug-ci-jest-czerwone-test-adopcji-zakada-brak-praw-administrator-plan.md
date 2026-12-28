@@ -3,7 +3,7 @@ title: 'backlog-66: test adopcji mierzy prawa procesu, a harness L3 nie zgłasza
 type: bugfix
 ticket: 66
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '3d54deec8510dfef605311b2cb70743f3316225a'
 route: full
 route_source: pinned
