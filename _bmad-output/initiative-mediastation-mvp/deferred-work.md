@@ -6851,8 +6851,26 @@ origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Wi
 location: `src/MediaStation.Core/Install/InstallDefaults.cs` (`ShutdownEventName`), `src/MediaStation.App/Setup/ShutdownMode.cs`
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
 severity: medium
-reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gdy folder A ma własne procesy, `--shutdown` z A ustawia event, więc supervisor i aplikacja z folderu B w tej samej sesji też się kończą. Zabicie dotyczy tylko procesów z A. Może się to zdarzyć na komputerze z dwiema instalacjami, na przykład instalacja kontroli obok prawdziwej. Naprawa wymaga zmiany AD-32 (nazwa eventu zależna od katalogu instalacji) i zasady przejścia dla wersji ze starą nazwą.
+reason: AD-32 i E06-REQ-03 dają jedną nazwę `Local\MediaStation.Shutdown`. Gdy folder A ma własne procesy, `--shutdown` z A ustawia event, więc supervisor i aplikacja z folderu B w tej samej sesji też się kończą. Zabicie dotyczy tylko procesów z A. Może się to zdarzyć na komputerze z dwiema instalacjami, na przykład instalacja kontroli obok prawdziwej. Przegląd 6.2 dodaje: `--shutdown` kasuje event po końcu procesów z A. Supervisor z B, który sprawdza event dopiero po końcu swojego dziecka, może go już nie zobaczyć i wznowić aplikację albo policzyć nieudany start. Naprawa wymaga zmiany AD-32 (nazwa eventu zależna od katalogu instalacji) i zasady przejścia dla wersji ze starą nazwą.
 owner: backlog
+status: open
+
+### DW-NEW-6.2-2: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs` (`Read`), `src/MediaStation.App/Setup/RegisterMode.cs`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: `--register` czyta tylko `Enabled` wyzwalacza „at logon”. Gdy całe zadanie jest wyłączone, a wyzwalacz włączony, nowe zadanie jest włączone i MediaStation znowu startuje z Windows. Ustawienia pokazują przed tym „Wyłączone” (`ScheduledTaskTrigger.Read`) i radzą zainstalować ponownie. E06-REQ-04 mówi dosłownie o `Enabled` wyzwalacza, więc kod jest zgodny z wymaganiem, a przypadku wyłączonego zadania nie opisuje ani wymaganie, ani AD-32. Potrzebna jest decyzja w AD-32 (Winston). Propozycja: zadanie zostaje włączone, żeby działał `--launch`, a jego wyzwalacz jest wtedy wyłączony. `docs/release.md` opisuje dzisiejsze zachowanie.
+owner: backlog
+status: open
+
+### DW-NEW-6.2-3: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej
+origin: Review 6.2, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Setup/ShutdownMode.cs`, `src/MediaStation.App/CompositionRoot.cs` (`ShutdownListener`), `src/MediaStation.App/Supervise/SuperviseMode.cs`, `tools/check-install.ps1`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-instalator/tickets/story-mediastation-exe-rejestruje-zamyka-i-uruchamia-instalacje-a-plan.md`
+severity: medium
+reason: Połączenie eventu z aplikacją i supervisorem pilnują tylko testy tekstu źródeł. Gdy aplikacja nie skończy się w 15 s, `--shutdown` ją zabija i też daje kod 0, więc porażki zwykłego zamknięcia nie widać po kodzie. Drugie ryzyko (niesprawdzone): po końcu supervisora, czyli procesu zadania, Harmonogram może zakończyć inne procesy jego joba, także Edge i Moonlight (przesłanka DW-356, pomiar w DW-401). AD-32 każe im działać dalej. Naprawa: próba na runnerze uruchamia aplikację przez zadanie z programem zastępczym, woła `--shutdown` i sprawdza kod 0, `superviseShutdown`, wpis `stop` z kodem 0, brak `shutdownKill` i działający program. Prawdziwe Edge i Moonlight sprawdza akceptacja epika na UM760.
+owner: epic-instalator, ticket 6.5
 status: open
 
 ### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu

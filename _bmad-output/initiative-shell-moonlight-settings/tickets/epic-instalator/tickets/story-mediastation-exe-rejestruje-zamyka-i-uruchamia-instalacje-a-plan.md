@@ -25,6 +25,20 @@ deferred:
     location: >-
       src/MediaStation.Core/Install/InstallDefaults.cs (ShutdownEventName)
     severity: medium
+  - summary: >-
+      DW-NEW-6.2-2: `--register` włącza start z Windows, gdy użytkownik wyłączył całe zadanie w Harmonogramie.
+    evidence: |-
+      `ScheduledTaskRegistration.Read` czyta tylko `Enabled` wyzwalacza. E06-REQ-04 i AD-32 nie opisują zadania wyłączonego w całości.
+    location: >-
+      src/MediaStation.App/Platform/System/ScheduledTaskRegistration.cs (Read)
+    severity: medium
+  - summary: >-
+      DW-NEW-6.2-3: nic nie sprawdza `--shutdown` na prawdziwym supervisorze i aplikacji ani tego, czy Edge i Moonlight działają dalej.
+    evidence: |-
+      Połączenia pilnują tylko testy tekstu źródeł, a zabicie też daje kod 0. Przesłanka o jobie Harmonogramu (DW-356, DW-401) jest niesprawdzona.
+    location: >-
+      src/MediaStation.App/Setup/ShutdownMode.cs
+    severity: medium
 ---
 
 <intent-contract>
@@ -411,3 +425,47 @@ Zalecany: tak (`followup_review_recommended: true`). Poprawione: medium 3, low 9
 - `--shutdown` jednej instalacji zamyka też aplikację innej w tej sesji (DW-NEW-6.2-1).
 - Regułę inwentarza mapy pokrycia i pozostałe kroki bramki udowodni dopiero bramka merge.
 - `bmad-build-auto` jest przestarzały; zastępuje go `bmad-agent-dev` (Amelia) w trybie auto.
+
+## Independent review
+
+Sesja przeglądu (`bmad-review`), 2026-12-28 (auto), ran on ALDER (B760 Pro RS/D4, Windows 11 Home). Diff: gałąź wobec `master` po scaleniu `687ae71f` (merge `4057590a`; konflikt tylko w `deferred-work.md`, wpisy obu stron zostały). Soczewki: Adversarial (A), Edge-Case Hunter (E), Verification Gap (V). Wyniki: 21 + 12 + 6. Powtórzenia między soczewkami stoją w jednym wierszu.
+
+| Wynik | Decyzja | Powód albo poprawka |
+|-------|---------|---------------------|
+| A1, A2, E1: Windows odmawia nazwy eventu (np. event procesu z podniesionymi uprawnieniami), więc aplikacja albo supervisor nie startuje | patch (medium) | `ShutdownListener.Open` daje wtedy event bez nazwy i `warn shutdownEventUnavailable`. Używają go aplikacja i supervisor. Test `An_event_that_windows_refuses_does_not_stop_the_start`. |
+| A3, E2: przy takim evencie `--shutdown` kończy się 21 bez próby zabicia i bez nazw procesów | patch (medium) | Tryb idzie od razu drogą zabicia. Test `An_event_that_windows_refuses_leaves_the_kill`. |
+| A12, E4: junction, `subst` albo ścieżka 8.3 ukrywa własne procesy, a `--shutdown` daje 0 | patch (medium) | Katalog instalacji idzie teraz z tego samego źródła co ścieżki procesów (`InstallProcesses.ProgramFolder`). Przegląd dev dał tu `maybe-false`; test z prawdziwym junction rozstrzyga: `The_program_folder_has_the_path_that_the_list_has_also_through_a_junction`. |
+| E5: własny proces, który się kończy, traci czytelną ścieżkę i znika z listy przed końcem | patch (low) | Znany proces, który jest jeszcze na liście, liczy się jako żywy. Test `A_process_that_is_still_ending_is_not_gone`. |
+| A14, E9: błąd odczytu konta na wątku UI kończy gotową aplikację | patch (low) | Odczyt i poprawka idą w tle, a wyjątek to `warn arpUpdateFailed`. Test `An_error_of_the_repair_is_a_log_entry`. |
+| A5: pusty folder „Programy”, gdy go nie ma, daje błąd kroku `shortcut` | patch (low) | `SpecialFolderOption.DoNotVerify`. |
+| A18, V5: definicję zadania sprawdza tylko atrapa | patch (medium) | Nowy `ScheduledTaskDefinitionTests`: prawdziwy obiekt COM składa definicję w pamięci, test czyta jej XML. Żadnego zadania nie czyta ani nie zapisuje. |
+| V1: nic nie sprawdza, że lista produktu widzi działający `MediaStation.exe` | patch (medium) | Test `The_list_of_the_product_has_the_running_program_of_the_folder_and_no_other`; zastępuje test, który przechodził dla każdej nazwy. |
+| V2: nic nie sprawdza `--shutdown` na zablokowanym wątku z kontekstem | patch (low) | Test `Shutdown_ends_on_a_thread_whose_context_is_blocked`. |
+| V3: nic nie sprawdza, gdzie `--shutdown` pisze log | patch (low) | Test `Shutdown_writes_its_log_in_the_data_root`. |
+| V4: nic nie sprawdza prawdziwych folderów konta, w tym domyślnego katalogu danych | patch (medium) | Test `The_account_is_the_one_of_the_user`, tylko odczyt. |
+| A21: druga stała z nazwą procesu | patch (low) | Kod używa `VersionFolder.ProcessName`. |
+| A4, E11: zadanie wyłączone w całości wraca jako włączone | defer (medium) | DW-NEW-6.2-2. Kod jest zgodny z dosłownym E06-REQ-04; zmiana to decyzja w AD-32. `docs/release.md` mówi to teraz wprost. |
+| A17, V6: nic nie sprawdza `--shutdown` na prawdziwej aplikacji ani życia Edge i Moonlight | defer (medium, niesprawdzone) | DW-NEW-6.2-3. |
+| E6: event skasowany, zanim supervisor innej instalacji go przeczyta | defer (medium) | Dopisane do DW-NEW-6.2-1. Supervisor tej samej instalacji jest na liście, więc event czeka na jego koniec. |
+| A6, E7: nieudany krok zadania zostawia nowe `install.json`, wpis i skrót | reject | Kolejność daje AD-32, a dawny `install.ps1` też pisał `install.json` przed zadaniem. |
+| A7: błąd wpisu albo skrótu zatrzymuje rejestrację | reject | Tego żąda E06-REQ-01 („Zadanie na końcu”): kod 22 i zadanie bez zmian. |
+| A8: `--register` z innego folderu bez `--task-name` przejmuje zadanie `MediaStation` | reject | Tak samo działał `install.ps1`; nazwa domyślna wynika z AD-32, a kontrole podają własną. |
+| A9, E3: równoległe tryby instalacji zabijają się nawzajem | reject | Instalator woła tryby po kolei (AD-32). |
+| A10: `--smoke` i `--calibrate-input` nie słuchają eventu | reject | To tryby narzędziowe. AD-32 każe skończyć każdy proces z katalogu instalacji. |
+| A11: nieczytelny proces daje kod 0 | reject | Tak mówi macierz planu (E06-REQ-03, „Obcy proces”). Własny proces, który się kończy, naprawia wiersz E5. |
+| A13, E8: `--shutdown` i `--launch` bez `install.json` piszą do domyślnego katalogu logów | reject | AD-17: brak pliku znaczy domyślny katalog danych; zwykły start robi to samo. |
+| A15: stara wersja uruchomiona po instalacji nowej przywraca stary wpis | reject | Wpis nazywa wtedy wersję, która działa. Pierwsza gotowość nowej wersji go poprawia. |
+| A16: WMI, które nie odpowiada, zatrzymuje `--shutdown` | reject | Rzadkie; błąd WMI ma już drogę zapasową. Limit czasu to nowy mechanizm (low). |
+| A19: po kodzie 2 albo 22 zostaje rozpakowana wersja | reject | Tak było przed biletem; ponowny bieg kończy rejestrację. |
+| A20, E10: zostaje `install.json.tmp` | reject | Nic go nie czyta, a następny udany zapis go zastępuje. |
+| E12: supervisor uruchomiony w czasie `--shutdown` może jeszcze zmienić plik próby | reject | To zwykłe przygotowanie startu, które następny supervisor powtarza; dziecko nie rusza. |
+
+Przegląd ścieżek zabicia: poprawki nie dodają wywołania `Kill`. `ProgramFolder` zmienia tylko źródło katalogu instalacji i przyjmuje wyłącznie własny `MediaStation.exe`; strażnik tożsamości przed zabiciem jest bez zmian.
+
+Dowody (ALDER, logi w `%TEMP%\mediastation-briefs`, każdy bieg testów pod mutexem bramki):
+
+- `4057590a` z niezacommitowanymi poprawkami: wybrane testy trybów (`dotnet test tests/MediaStation.App.Tests`, filtr na klasy trybów), kod 0, 45 testów, 0 czerwonych (log `6.2-review-targeted-1.log`).
+- `a75f2289`: `dotnet test --filter "Category!=Desktop"`, kod 0, 8385 testów, 0 czerwonych (log `6.2-review-test-1.log`). Bieg obejmuje `verify` ticketu: `InstallScriptTests.A_second_install_keeps_the_start_with_Windows_that_the_user_turned_off`.
+- `a75f2289`: `git grep -n "ScheduledTask" -- tools/install.ps1`, kod 1, brak trafień; `git grep -n "Kill(" -- src/MediaStation.App/Setup`, tylko `InstallProcesses.cs` i `ShutdownMode.cs`, te same miejsca co w przeglądzie ścieżek zabicia.
+- `tools/` i `web/`: przegląd nic tam nie zmienił, więc zostają dowody etapu dev. Zmiany z `master` nie miały konfliktu w kodzie.
+- Pełna bramka: nie biegła; biegnie przy merge. Live: `not-applicable`, powód `live checks off`.
