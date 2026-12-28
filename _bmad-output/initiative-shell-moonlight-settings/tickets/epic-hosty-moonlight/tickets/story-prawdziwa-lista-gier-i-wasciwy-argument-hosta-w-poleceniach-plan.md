@@ -10,7 +10,7 @@ route_source: pinned
 risk: high
 review: thorough
 review_source: pinned
-lenses_ran: []
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
@@ -18,7 +18,14 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach.md
   - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Nowa gra z tytułem spoza strony kodowej ANSI ma `?` w nazwie, stoi na początku siatki i nie startuje do następnego odczytu magazynu (DW-NEW-3.11-1).
+    evidence: |-
+      `list --csv` gubi znaki spoza ANSI, a `MoonlightCatalog.Merged` odzyskuje tytuł tylko dla znanej gry. Źródło `list --csv` ustala AD-29.
+    location: >-
+      src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs (KeepGames, Merged)
+    severity: medium
 ---
 
 <intent-contract>
@@ -156,6 +163,38 @@ Decyzje `(auto)`, 2026-12-28:
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 28 findings — high 0, medium 7, low 16, false 4, maybe-false 1
+- findings:
+  - `[low]` `[patch]` Rozwiązanie DW-637 mówi, że żadna okładka nie czeka na sieć, a klient pobiera okładki przed końcem `list` — Termin 30 s i zabicie procesu każe intencja. Poprawiłem tylko opis: dopisałem to ryzyko do `resolution` DW-637.
+  - `[low]` `[reject]` Częściowo zapisana okładka przechodzi kontrolę sygnatury i zastępuje znaną — Wymaga przerwania klienta w trakcie zapisu jego pliku. Sam Moonlight pokazałby ten sam plik. Naprawa dodaje kontrolę końca dla dwóch formatów.
+  - `[low]` `[reject]` Nowe okładki nie pojawiają się, gdy ekran zostaje otwarty — Intencja daje jedną odpowiedź na prośbę i nie zmienia Core. Okładki daje następny odczyt.
+  - `[medium]` `[defer]` Kolejność nowej gry z `?` różni się od kolejności Moonlight — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
+  - `[medium]` `[defer]` Nowej gry z `?` nie da się uruchomić — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
+  - `[low]` `[reject]` Znak spoza ANSI w ścieżce profilu gubi wszystkie okładki — Wymaga nazwy konta spoza strony kodowej systemu. Gry dalej startują. Naprawa potrzebuje innego źródła ścieżek.
+  - `[low]` `[reject]` Nowa linia w tytule daje dwa złe wiersze, a host może podać ścieżkę lokalnego obrazka — Sunshine i Vibepollo mają nazwę w polu jednej linii, a host jest sparowany. Sfałszowany wiersz tylko pokazuje lokalny obrazek na tym samym ekranie.
+  - `[low]` `[reject]` Wyjście `list` nie ma limitu rozmiaru — Wymaga zepsutego albo wrogiego klienta na tym komputerze. Naprawa dodaje limit i nowy kod błędu.
+  - `[low]` `[reject]` Nieudane okładki nie mają przyczyny w logu — Intencja ustala wpis `moonlightCoversMissing {appId, count}`.
+  - `[low]` `[patch]` DW-638 nie mówi, że stare obrazki zostają w `data\images\` — Dopisałem to do `resolution` DW-638 (AD-26, „Bez sprzątania”). Pomiar siatki stoi w punktach żywych planu.
+  - `[low]` `[reject]` AD-29 nie opisuje scalania, kodu `noRow` i nowych wpisów logu — Intencja zabrania zmian AD-29 poza znacznikami. Sprawa idzie pod `Open` w handoffie.
+  - `[maybe-false]` `[reject]` Anulowanie zostawia zadania kopiowania strumieni bez obserwacji — Po zabiciu drzewa oba potoki kończą się, a anulowanie daje zadanie anulowane, nie błędne. Rozstrzygnąłby test z wymuszonym GC i `UnobservedTaskException`. Skutkiem byłby tylko wpis w logu.
+  - `[medium]` `[defer]` Edge case: nowa gra z tytułem spoza ANSI — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
+  - `[low]` `[reject]` Edge case: częściowo zapisany plik okładki — Ta sama przyczyna i ten sam powód co przy drugiej uwadze.
+  - `[medium]` `[patch]` Test UNC nie może się nie powieść, gdy ktoś usunie filtr adresu — Dodany test `An_address_that_is_no_local_file_gives_no_cover_to_read` sprawdza, że `Cover` jest `null` dla `qrc:`, `http:` i dwóch postaci UNC.
+  - `[medium]` `[patch]` Domyślna strona kodowa czytnika nie ma testu — Dodany test `Without_a_given_code_page_the_output_is_read_with_the_ansi_page_of_the_system`.
+  - `[low]` `[reject]` Żaden test nie sprawdza folderu roboczego i usuniętych zmiennych procesu `list` — Regresja nie dotyka użytkownika: klient nie czyta zmiennych `MEDIASTATION_*`. `Apply` i obiekt startu mają testy.
+  - `[medium]` `[defer]` Gra bez znanego tytułu zachowuje `?` (inne uwagi lensa) — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
+  - `[low]` `[reject]` Testy M3 zależą od strony ANSI maszyny — ALDER i UM760 mają 1250, a CI 1252. Zawiodłyby tylko z UTF-8 jako stroną ANSI. Naprawa dodaje parametr katalogu.
+  - `[low]` `[reject]` Prawdziwy klient i ekran UM760 nie są sprawdzone — Punkty żywe są wyłączone (`live checks off`) i stoją w liście `Live`.
+  - `[low]` `[reject]` Okablowanie produkcji ma tylko test tekstu i kompilator — Plan podaje to ryzyko. Test `StartRun` wymaga nowego rusztowania.
+  - `[false]` `[reject]` Jeden proces na prośbę ekranu zależy od Core — Strażnik `GamesCmdId` w Core się nie zmienił i ma swoje testy. Katalog uruchamia jeden proces na jedno polecenie, co testy liczą.
+  - `[false]` `[reject]` Test „ten sam argument” sprawdza `quit` tylko jako wartość `Host` — `MoonlightHostTests` sprawdza, że argumenty procesu to `quit` i ta wartość.
+  - `[low]` `[reject]` Żaden test nie zamyka katalogu w czasie `list` — Token czytnika jest połączony z `_closing`, test procesu dowodzi zabicia drzewa po anulowaniu, a test L8 dowodzi anulowania.
+  - `[false]` `[reject]` Po nieudanym odczycie żaden test nie startuje gry — Start bierze grę z pamięci po id i tytule, a nieudany odczyt jej nie zmienia. To sprawdzają testy F1, F2 i L6.
+  - `[medium]` `[defer]` Intencja a tytuły spoza ANSI dla nieznanych gier — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
+  - `[low]` `[reject]` Pierwsze otwarcie dużej biblioteki może przekroczyć 30 s — Termin 30 s ustala intencja. Następny odczyt ma już pobrane okładki. Ryzyko stoi w planie.
+  - `[false]` `[reject]` DW-637 i DW-638 zamknięte z otwartymi częściami — Intencja przenosi leniwe ładowanie na odbiór UM760. Czytnik bierze okładki z dysku, więc kolejna pętla nie czeka na sieć.
 
 ## Design Notes
 

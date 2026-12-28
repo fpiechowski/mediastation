@@ -251,6 +251,36 @@ public sealed class MoonlightListReaderTests : IDisposable
         AssertNoSecret();
     }
 
+    // C2: a share, another host, the network and a resource of the client give no function to read, so nothing is opened there.
+    [Fact]
+    public async Task An_address_that_is_no_local_file_gives_no_cover_to_read()
+    {
+        string[] addresses =
+        [
+            "qrc:/res/no_app_image.png",
+            "http://192.0.2.1/1.png",
+            "file://test-server/share/1.png",
+            "file:////test-server/share/1.png",
+        ];
+        _output = Csv([.. addresses.Select((address, index) => Row(index + 1, $"TEST-GAME-{index + 1}", address))]);
+
+        var games = await Reader(Ansi).ReadAsync(Uuid, TestContext.Current.CancellationToken);
+
+        Assert.Equal(addresses.Length, games.Count);
+        Assert.All(games, game => Assert.Null(game.Cover));
+    }
+
+    // Production gives no code page: the reader takes the ANSI page of the system. The two letters have the same bytes in 1250 and 1252.
+    [Fact]
+    public async Task Without_a_given_code_page_the_output_is_read_with_the_ansi_page_of_the_system()
+    {
+        _output = MoonlightListCsv.AnsiEncoding().GetBytes(Ansi.GetString(Csv([Row(1, "TEST-é-ó", "qrc:/res/no_app_image.png")])));
+
+        var games = await Reader(encoding: null).ReadAsync(Uuid, TestContext.Current.CancellationToken);
+
+        Assert.Equal("TEST-é-ó", Assert.Single(games).Title);
+    }
+
     // C3 (DW-638)
     [Theory]
     [InlineData("page")]
@@ -467,18 +497,20 @@ public sealed class MoonlightListReaderTests : IDisposable
         throw new InvalidOperationException("MediaStation.slnx not found.");
     }
 
+    private MoonlightListReader Reader(Encoding? encoding) => new(
+        () => Exe,
+        _log,
+        (launch, token) =>
+        {
+            _launches.Enqueue(launch);
+            return _run?.Invoke(token) ?? Task.FromResult(new MoonlightListProcess.Output(_exitCode, _output));
+        },
+        path => _exists && path == Exe,
+        encoding);
+
     private MoonlightCatalog Catalog(CatalogMemory? memory = null)
     {
-        var reader = new MoonlightListReader(
-            () => Exe,
-            _log,
-            (launch, token) =>
-            {
-                _launches.Enqueue(launch);
-                return _run?.Invoke(token) ?? Task.FromResult(new MoonlightListProcess.Output(_exitCode, _output));
-            },
-            path => _exists && path == Exe,
-            Ansi);
+        var reader = Reader(Ansi);
         memory ??= new CatalogMemory(CatalogMemory.CurrentSchemaVersion, true, [new RememberedComputer(Uuid, "TEST-PC-1", true, false, false, [], [])]);
         var catalog = new MoonlightCatalog(_store, Memory, memory, _posted.Add, _log, new FakeMoonlightHttps(), _time, reader, Images);
         _owned.Add(catalog);

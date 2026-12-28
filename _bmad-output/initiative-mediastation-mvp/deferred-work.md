@@ -6850,7 +6850,7 @@ severity: medium
 reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
 owner: 3.11
 status: done 2026-12-28
-resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`.
+resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`. Sam klient pobiera brakujące okładki przed końcem `list`. Pierwszy odczyt dużej biblioteki może więc przekroczyć 30 s, a siatka zostaje wtedy z magazynu (ryzyko w planie 3.11).
 
 ### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6860,7 +6860,7 @@ severity: low
 reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skrót>.png` i zostaje tam na zawsze, także strona błędu albo bardzo duży plik. Taka treść zastępuje też znaną okładkę w pamięci. Siatka montuje wszystkie okładki naraz, a test L3 ma 14 gier. Nie zmierzono kosztu biblioteki z setkami gier. Naprawa: sprawdzić sygnaturę obrazka i limit rozmiaru, odrzuconą okładkę liczyć jak niepobraną, zmierzyć siatkę na prawdziwych okładkach i w razie potrzeby dodać `loading="lazy"`.
 owner: 3.11
 status: done 2026-12-28
-resolution: Ticket 3.11: `MoonlightCovers.Save` zapisuje tylko PNG albo JPEG do 10 MB, a odrzucona treść nie zastępuje znanej okładki. Czytnik nie czyta pliku większego niż limit. Płynność siatki z prawdziwymi okładkami sprawdza odbiór epiki na UM760 (punkt żywy w planie 3.11); gdy siatka się zacina, wtedy dojdzie leniwe ładowanie obrazków.
+resolution: Ticket 3.11: `MoonlightCovers.Save` zapisuje tylko PNG albo JPEG do 10 MB, a odrzucona treść nie zastępuje znanej okładki. Czytnik nie czyta pliku większego niż limit. Płynność siatki z prawdziwymi okładkami sprawdza odbiór epiki na UM760 (punkt żywy w planie 3.11); gdy siatka się zacina, wtedy dojdzie leniwe ładowanie obrazków. Obrazki, których żadna gra już nie używa, zostają w `data\images\` (AD-26, „Bez sprzątania”).
 
 ### DW-649: event zamknięcia jest jeden na sesję Windows, więc `--shutdown` zamyka też inną instalację
 origin: Dev 6.2 (przegląd), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7194,5 +7194,14 @@ location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`, 
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight-plan.md`
 severity: low
 reason: Reszta z DW-617. `Load` czyta zablokowany plik 3 razy co 100 ms. Gdy blokada trwa dłużej, daje pustą pamięć, a następny dobry odczyt magazynu zapisuje nowy plik na miejscu dobrego. Giną wtedy okładki, znak `SawRunningGame` i kolejność, a każdy komputer dostaje znak `Leading`. Przypadek jest rzadki. Naprawa: `Load` oznacza pamięć jako nieprzeczytaną, a pierwszy `Save` czyta plik jeszcze raz albo odkłada go pod inną nazwą.
+owner: backlog
+status: open
+
+### DW-NEW-3.11-1: nowa gra z tytułem spoza strony kodowej ANSI ma `?` w nazwie i nie startuje
+origin: przegląd diffu 3.11 (bmad-build-auto, `thorough`), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`KeepGames`, `Merged`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
+severity: medium
+reason: `list --csv` pisze w stronie kodowej ANSI, więc gubi znaki spoza niej, na przykład niewidoczny znak do sortowania. Katalog odzyskuje tytuł tylko dla gry, którą już zna. Nowa gra, której magazyn Moonlight nie ma, dostaje tytuł z `?`. Siatka stawia ją na początku, a `stream` z tym tytułem jej nie uruchomi. Następny odczyt magazynu poprawia tytuł. Nikt nie sprawdził na żywym Moonlight, czy samo `list` zapisuje listę gier do magazynu. Naprawa: po `list` przeczytać magazyn jeszcze raz i wziąć z niego tytuł gry z `?`, albo najpierw sprawdzić przy odbiorze na UM760, czy problem występuje.
 owner: backlog
 status: open
