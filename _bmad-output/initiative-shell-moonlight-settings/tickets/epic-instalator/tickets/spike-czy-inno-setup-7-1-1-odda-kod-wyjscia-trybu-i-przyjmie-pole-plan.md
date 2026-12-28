@@ -3,7 +3,7 @@ title: 'Czy Inno Setup 7.1.1 odda kod wyjścia trybu i przyjmie pole wyboru przy
 type: chore
 ticket: '1'
 created: '2026-12-27'
-status: built
+status: done
 baseline_revision: '173f02d3259130b86c521403f59e30dad882530a'
 route: full
 route_source: pinned
