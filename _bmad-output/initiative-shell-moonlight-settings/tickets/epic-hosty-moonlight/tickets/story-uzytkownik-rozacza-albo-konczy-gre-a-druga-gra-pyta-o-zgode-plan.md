@@ -3,7 +3,7 @@ title: 'Użytkownik rozłącza albo kończy grę, a druga gra pyta o zgodę'
 type: feature
 ticket: '7'
 created: '2026-12-28'
-status: built
+status: done
 baseline_revision: '29c8eaed5575d8a107175c986c25f76582e5dc86'
 route: full
 route_source: pinned

@@ -151,3 +151,5 @@ Autor dochodzi z ekranu głównego do gry na dowolnym włączonym hoście samym 
 - 2026-12-28 (auto), z 3.6, odbiór na UM760 (best-effort): start, Home i powrót, rozłączenie, koniec gry, kody wyjścia klienta, 3 s.
 - 2026-12-28 (auto), z 3.12, do Winstona: pola `StopApp.Disconnect`, `AppWindowAttached.Game`, `ProbeExisting.Games` i zamknięcie drugiego przejętego klienta po restarcie nie mają reguły (AD-30, AD-10).
 - 2026-12-28 (auto), z 3.12: dawny wpis nadal loguje `host` (DW-670). Prawdziwego klienta i restart sprawdza tylko odbiór na UM760.
+- 2026-12-28 (auto), z 3.7, dla 3.9: `endGame`, `disconnectGame`, `endingGame` i errorCode `endFailed` są gotowe; przypięta gra używa ich w menu i w linii pod kafelkiem. Dla szukania obcego klienta: proces `Moonlight.exe quit` nie jest klientem.
+- 2026-12-28 (auto), z 3.7: poprawka 74a0b86d (kafelek czeka na „Zakończ grę”, busy przy startującym kliencie) nie miała osobnego przeglądu. Winston: nazwy w AD-26/AD-30, `replaceRunning` w AD-30, świeży odczyt przed quit. Sally: teksty dla gry bez nazwy i odmów unknownGame/busy. UM760: quit z uuid, kod quit bez gry, okno Qt, brak stanu kafelka w czasie quit.
