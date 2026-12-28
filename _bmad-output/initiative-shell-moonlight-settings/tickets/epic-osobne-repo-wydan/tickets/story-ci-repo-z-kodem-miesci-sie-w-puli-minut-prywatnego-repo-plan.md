@@ -3,7 +3,7 @@ title: 'CI repo z kodem mieści się w puli minut prywatnego repo'
 type: feature
 ticket: '2'
 created: '2026-12-27'
-status: in-progress
+status: in-review
 baseline_revision: 'c3a04610b9356b04cf6f99a97e17504536308011'
 route: full
 route_source: pinned
@@ -109,10 +109,10 @@ deferred:
 - [x] `tests/MediaStation.Core.Tests/CiWorkflowTests.cs` -- reguły `Triggers` (dokładne listy, równe w obu zdarzeniach), `Concurrency` (dokładna grupa) i `Filter` (Design Notes), z wierszami macierzy E05-REQ-07 -- filtr nie ukryje pliku, który czyta test
 - [x] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- dodaj sekcję „Gate time on two cores” z tabelą, szacunkami z Design Notes, zdaniem „Estimate, not measured yet” i poleceniem pomiaru; ustaw limity ze wzorów -- pomiar potrzebuje limitów, które go nie zatrzymają
 - [x] `tests/MediaStation.Core.Tests/RunGatesScriptTests.cs` -- czytaj tabelę z `docs/release.md` w miejsce `RunnerSeconds`. Sprawdź: tabela ma każdy krok i każdy czysty check w obu edycjach; limity w skrypcie, `-StepTimeoutMinutes` i `timeout-minutes` obu workflowów są równe wzorom; jeden i dwa zawieszone kroki kończą się przed limitem joba. Usuń stałe 30 i 90 -- E05-REQ-09
-- [ ] Pomiar (bez zmiany w repo) -- wykonaj „Pomiar” z Design Notes i wpisz raport do `## Implementation Notes` -- E05-REQ-09
-- [ ] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- zastąp szacunki zmierzonymi czasami, policz limity od nowa, wpisz zapas obok liczb, usuń zdanie o szacunku i popraw opisy limitów -- E05-REQ-09
+- [x] Obliczenie (w miejsce zadania „Pomiar”, patrz `## Plan Change Log`) -- policz czas każdego kroku na 2 rdzeniach z czasów w logach bramki scalenia na ALDER i biegów CI i wpisz obliczenie z nazwami logów i biegów do `## Implementation Notes` -- E05-REQ-09
+- [x] `docs/release.md`, `tools/run-gates.ps1`, `.github/workflows/ci.yml`, `.github/workflows/release.yml` -- zastąp pierwsze szacunki obliczeniem, policz limity od nowa, wpisz źródła, współczynnik, zapas i słowo „szacunek” -- E05-REQ-09
 - [x] `docs/release.md` -- opisz nowe CI (wyzwalacze, filtr, pominięcie bramki, kolejność: push, zielony bieg, tag), kontrolę ustawień przed tagiem i sekcję „Publish without the workflow” (Design Notes); usuń „about 19 minutes” i „5 to 25 minutes” -- E05-REQ-08, E05-REQ-10
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-20 wpisz tylko nowe wartości limitów, z datą, `(auto)` i odesłaniem do pomiaru -- decyzja Sofii w Notes biletu
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- w AD-20 wpisz tylko nowe wartości limitów, z datą, `(auto)` i odesłaniem do obliczenia -- decyzja Sofii w Notes biletu
 - [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-417: `status: done` z datą i linia Update -- bilet zamyka ten wpis
 
 **Acceptance Criteria:**
@@ -149,6 +149,12 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
 - Po zgodzie: nowy klon z końcowego kodu, usunięcie plików spod filtra i commit w klonie, `5.2-measure.ps1`, potem `%TEMP%\ms52-dev\apply_measure.py <log> <sekundy>` (tabela, limity w skrypcie i w workflowach, zdanie o pomiarze i o liczbie biegów), limity w AD-20 i nowa bramka.
 
 ## Plan Change Log
+
+### 2026-12-28 — obliczenie w miejsce pomiaru (Dev 5.2 #2, ran on ALDER)
+- Przyczyna: reguła użytkownika z 2026-12-28 (`83e6fce9`): pełna bramka biegnie tylko przy scaleniu i w CI, także nie po to, aby zmierzyć czas. Decyzja Initiative Leada (2026-12-28 (auto)) i zmiana Sofii na `master` (`d5d641d1`, scalona do gałęzi w `a62c435c`): E05-REQ-09 żąda obliczenia oznaczonego jako szacunek; pomiar daje pierwszy bieg CI w prywatnym repo.
+- Zmienione: zadanie „Pomiar” i część „Pomiar” w Design Notes są zastąpione obliczeniem. W `<intent-contract>` (tylko do odczytu) zdania o „jednym pomiarze bramki na dwóch rdzeniach” (Approach), wiersz E05-REQ-09 macierzy i w Acceptance Criteria dwa kryteria o zmierzonym czasie czyta się jako „czas z obliczenia”. Kryterium o `GATE PASS` na dwóch rdzeniach nie jest spełnione: to otwarta pozycja akceptacji epiki (krok 10).
+- Stan, którego to unika: limity z liczb wziętych bez źródła (pierwsze szacunki: 900, 1050, 3600 s) i osobny bieg bramki, którego reguła zabrania.
+- KEEP: wzory limitów, tabela w `docs/release.md` jako jedyne źródło liczb dla `RunGatesScriptTests`, reguły workflowów i filtra bez zmian.
 
 ## Review Triage Log
 
@@ -191,7 +197,7 @@ Etap dev, 2026-12-27, ran on ALDER. Commit kodu z szacunkami limitów: `e9a8bf7c
   - `[low]` `[reject]` Intent: `if` bramki i filtr sprawdzane jako tekst — GitHub nie biegnie w teście; to jest w „Ryzyka” planu.
   - `[false]` `[reject]` Intent: treść spoza intencji (kontrola ustawień, 3000 plików, DW-417) — plan i bilet ją zawierają.
 
-## Auto Run Result
+## Earlier dev attempt 1
 
 Status: in-progress
 
@@ -289,7 +295,7 @@ Sprawdź też: `-StepTimeoutMinutes` najwyżej limit joba minus 30 (AD-20) i lim
 
 **Tabela w `docs/release.md`:** `| Step | Time on two cores (s) | Limit (min) |`, jeden wiersz na krok z raportu bramki (24 wiersze, nazwy jak w raporcie, limit także przy obu edycjach), potem wiersz sumy z limitem joba. Obok stoją: data, commit, maszyna, rdzenie, wzory i szacunek minut na bieg.
 
-**Pomiar:**
+**Pomiar:** zastąpiony obliczeniem 2026-12-28 (`## Plan Change Log`). Kroki niżej nie biegną.
 1. Zacznij, gdy kod, testy i dokumentacja są zacommitowane. Pomiar trzyma mutex bramki prawdopodobnie 90–120 minut, a inne sesje mają pierwszeństwo i czekają na mutex najwyżej 120 minut. Zacznij więc wtedy, gdy żaden inny proces `run-gates.ps1` nie biegnie ani nie czeka. Gdy po 3 godzinach nie ma takiej chwili, stań w kolejce mutexu.
 2. Zrób czysty klon gałęzi w `%TEMP%\ms-5.2`. Usuń w nim wszystkie pliki, które filtr pomija, i zacommituj to tylko w klonie. Gałąź ma w tym momencie szacunki (sekundy): `dotnet-test` 900, `npm-test-edge` 1050, `selftests` 3600, `check-checks-module` 600 na edycję, `check-watch-keys-prompt` 300 na edycję, każdy z pozostałych 17 kroków 150. Wzory dają z nich limity 30, 35, 120, 20, 10 i 5 minut, a dla joba 350 minut. Szacunki nie mogą zostać w kodzie końcowym.
 3. Uruchom w osobnym, odłączonym procesie `pwsh` w klonie. Zapisz log i plik `.done` w `%TEMP%\mediastation-briefs\` i czekaj na nie w tej samej turze. Narzędzia sesji mają limit 2 godzin na proces w tle, więc zwykłe tło nie wystarcza.
@@ -327,13 +333,14 @@ Gdy test jest czerwony, bo brakuje pominiętego pliku, dodaj ten plik do filtra 
 ## Verification
 
 **Commands:** (PowerShell, root worktree; każdy pełny bieg testów zapisz do logu, który podaje brief)
-- `dotnet test --project tests/MediaStation.Core.Tests --filter "Category!=Desktop&(FullyQualifiedName~CiWorkflowTests|FullyQualifiedName~ReleaseWorkflowTests|FullyQualifiedName~FindGreenCiRunScriptTests|FullyQualifiedName~RunGatesScriptTests|FullyQualifiedName~PublishReleaseScriptTests)"` -- expected: kod 0, zero czerwonych
+Od próby 2 (2026-12-28) w etapie dev biegną tylko testy zmienionych ścieżek (`_bmad/custom/bmad-build-auto.toml`), pod mutexem bramki. Pełną bramkę daje scalenie biletu.
+- `dotnet test --filter "Category!=Desktop"` -- expected: kod 0, zero czerwonych
 - `powershell -NoProfile -ExecutionPolicy Bypass -File tools/run-gates.ps1 -SelfTest` i `pwsh -NoProfile -File tools/run-gates.ps1 -SelfTest` -- expected: `SELFTEST PASS (55 cases)` w obu
-- Pomiar z Design Notes w klonie `%TEMP%\ms-5.2` -- expected: `GATE PASS`, czas każdego z 24 kroków
-- `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.52 -OutDir $env:TEMP\ms-pkg-5.2` w klonie po `git clean -xdf` -- expected: kod 0, ostatnia linia to ścieżka zip; potem usuń folder
-- `git diff 23c9a7e1539fc675b259679d615b6f6bb08f8bfe -- tools/run-gates.ps1` -- expected: tylko `LimitMinutes`, domyślny `-StepTimeoutMinutes` i ich opisy
-- `git diff --stat` -- expected: tylko pliki z listy zadań, bez całych plików zmienionych przez końce linii
-- `Remove-Item Env:NO_COLOR -ErrorAction SilentlyContinue; pwsh -NoProfile -File tools/run-gates.ps1 -Ref ticket-5.2` w tle na kodzie końcowym, limit co najmniej 60 min -- expected: `GATE PASS`
+- `powershell -NoProfile -ExecutionPolicy Bypass -File tools/cut-release.ps1 -SelfTest` i `pwsh -NoProfile -File tools/cut-release.ps1 -SelfTest` -- expected: kod 0 w obu
+- `pwsh -NoProfile -File tools/package.ps1 -Version 0.0.0-test.52 -OutDir $env:TEMP\ms-pkg-5.2` w czystym klonie -- wykonane w próbie 1 (`5c5743a6`); paczka nie zależy od zmian próby 2
+- `git diff 23c9a7e1539fc675b259679d615b6f6bb08f8bfe HEAD -- tools/run-gates.ps1` po scaleniu `master` -- expected: poza zmianami z `master` tylko `LimitMinutes`, domyślny `-StepTimeoutMinutes` i ich opisy
+- `git diff master...HEAD --stat` -- expected: tylko pliki biletu, bez całych plików zmienionych przez końce linii
+- Pełna bramka: bramka scalenia biletu (Epic Lead), nie etap dev.
 
 **Live (not-applicable: live checks off):**
 - Brak pozycji: bilet nie zmienia aplikacji ani żadnego `tools/check-*`.
