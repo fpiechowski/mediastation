@@ -564,11 +564,17 @@ public sealed class MoonlightHttpsCatalogTests : IAsyncDisposable
             return StoreRead.Ok([Stored(Uuid1, http.Port)], Client());
         };
         var catalog = Catalog(MemoryOf(Stored(Uuid1, http.Port)), time: time);
+        http.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        // The question starts before the read of the store, so its limit of 5 s ends before the one of the read (ticket 3.10, DW-618).
         catalog.Ask(new AskMoonlightComputers(++_cmdId, [MoonlightComputer.HostIdOf(Uuid1)]));
+        await UntilAsync(() => !http.RequestLines.IsEmpty, "no HTTP request");
+        var readAfter = TimeSpan.FromMilliseconds(500);
+        time.Advance(readAfter);
+        catalog.ReadStore(new ReadMoonlightStore(++_cmdId));
+        http.Hold.SetResult();
         await UntilAsync(() => File.Exists(Memory), "the answer of HTTP did not arrive");
-        time.Advance(MoonlightCatalog.ReadTimeout);
+        time.Advance(MoonlightCatalog.ReadTimeout - readAfter);
         var read = Assert.IsType<MoonlightComputerRead>(await NextAsync());
 
         Assert.True(read.Answered);

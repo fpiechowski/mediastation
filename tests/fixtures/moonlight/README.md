@@ -25,3 +25,10 @@ Over HTTPS, with the client certificate:
 
 Over HTTP, `PairStatus` is 0 in both hosts. Over HTTPS, Sunshine gives 0 to a request without the `uniqueid` parameter, so MediaStation does not use it.
 The pairing comes from the store of Moonlight, never from this reply. `uniqueid` is the uuid of the computer.
+
+# The store of Moonlight
+
+`store/hosts.json` is the key `HKCU\Software\Moonlight Game Streaming Project\Moonlight` as a list of keys and values (ticket 3.10). Each name and each
+registry type is one of the probe report of UM760 (Moonlight 6.2.0). Each value is made up: one computer `TEST-PC-1` with six games `TEST-GAME-<n>`, the
+addresses `127.0.0.1` and one of a documentation range, and a fixed test uuid. It holds no certificate and no key: a test puts a pair that it makes at run
+time in place of `{{clientCertificate}}`, `{{clientKey}}` and `{{serverCertificate}}`. A `Binary` value is in Base64.

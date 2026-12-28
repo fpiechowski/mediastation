@@ -6660,7 +6660,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: `Load` daje pustą pamięć także wtedy, gdy plik jest tylko chwilowo zablokowany albo ma nowszy `schemaVersion`. Następny dobry odczyt magazynu zapisuje wtedy nowy plik na miejscu starego. Ginie znak `SawRunningGame`, więc zero po HTTP znowu znaczy `unknown`. Każdy komputer dostaje znak `Leading`, więc przy wbudowanym rejestrze i bez kolejności użytkownika komputery mogą zmienić miejsce. Dziś produkcja nie ma czytnika magazynu, więc nic nie zapisuje pliku. Naprawa: ponowić odczyt zablokowanego pliku, a plik z innym `schemaVersion` odłożyć pod inną nazwą przed zapisem.
 owner: 3.10
-status: open
+status: done 2026-12-28
+resolution: ticket 3.10: `Load` czyta zablokowany plik do 3 razy co 100 ms, a `Save` odkłada najpierw plik z innym `schemaVersion` jako `moonlight-catalog.schema-<n>.json`; gdy odłożenie się nie uda, nie zapisuje i daje `moonlightCatalogWriteFailed`; testy `MoonlightCatalogTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-618: czytnik magazynu Moonlight, który zawiśnie, blokuje każdy następny odczyt
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6669,7 +6670,8 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 reason: Core czeka na `MoonlightStoreRead` bez terminu. Gdy `IMoonlightStoreReader.Read` nie wróci, koniec Moonlight tylko prosi o następny odczyt, a ten nie rusza do restartu aplikacji. Nieczytelny magazyn nie odsłania wtedy kafelka Moonlight. Dziś nie ma czytnika, więc to się nie zdarza. Naprawa: czytnik z 3.10 dostaje limit czasu, a po nim adapter odpowiada `unreadable` z kodem `readFailed`.
 owner: 3.10
-status: open
+status: done 2026-12-28
+resolution: ticket 3.10: `MoonlightCatalog` czeka na `IMoonlightStoreReader.Read` najwyżej 5 s (`StoreTimeout`), potem odpowiada `Unreadable`/`ReadFailed`, a spóźniony wynik odrzuca; testy `MoonlightCatalogTests` (ALDER, 2026-12-28 (auto)).
 
 ### DW-619: nowy kafelek WWW na zakładce Game staje przed komputerami
 origin: niezależny przegląd 3.2, 2026-12-26 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7183,5 +7185,12 @@ source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-host
 severity: low
 evidence: `OnAdoptSession` ustawia `_windowShown = false`, a `CloseSecondClient` zamyka sesję w tym samym kroku. `RememberOwnGame` zapisuje grę tylko przy `_windowShown`, więc `OwnGame` komputera zostaje pusty. Gra na komputerze działa dalej. Komputer, który nie daje pewnej odpowiedzi (`unknown`), nie pokazuje jej. Kod istnieje w 3.12; scalenie go nie zmienia.
 reason: Wymaga dwóch klientów po restarcie i komputera bez pewnej odpowiedzi. Naprawa: przy adopcji sesji jako drugiego klienta zapisać `OwnGame` komputera, bo adopcja już dowodzi okna strumienia.
+
+### DW-NEW-3.10-1: długa blokada pliku pamięci Moonlight dalej kasuje dobrą pamięć
+origin: niezależny przegląd 3.10, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`, `Save`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight-plan.md`
+severity: low
+reason: Reszta z DW-617. `Load` czyta zablokowany plik 3 razy co 100 ms. Gdy blokada trwa dłużej, daje pustą pamięć, a następny dobry odczyt magazynu zapisuje nowy plik na miejscu dobrego. Giną wtedy okładki, znak `SawRunningGame` i kolejność, a każdy komputer dostaje znak `Leading`. Przypadek jest rzadki. Naprawa: `Load` oznacza pamięć jako nieprzeczytaną, a pierwszy `Save` czyta plik jeszcze raz albo odkłada go pod inną nazwą.
 owner: backlog
 status: open

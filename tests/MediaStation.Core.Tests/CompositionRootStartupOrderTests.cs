@@ -713,8 +713,10 @@ public class CompositionRootStartupOrderTests
         var found = source.IndexOf("Config = unsearched with { MoonlightProgram = program }", StringComparison.Ordinal);
         Assert.True(search > config && found > search && snapshot > found, "the first search goes into the config before the first snapshot");
         Assert.Matches(@"new CommandRouter\([^;]*log\),\s+moonlightProgram\);", source);
+        // Ticket 3.10: the catalog reads the store of Moonlight of the user.
+        Assert.Contains("var moonlightStore = new MoonlightStoreReader(Microsoft.Win32.Registry.CurrentUser, log, time);", source, StringComparison.Ordinal);
         Assert.Contains(
-            "new MoonlightCatalog(reader: null, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
+            "new MoonlightCatalog(moonlightStore, Paths.MoonlightCatalog, moonlightMemory, loop.Post, log, new MoonlightHttps(moonlightKey), time, games: null, images: Paths.Images)",
             source,
             StringComparison.Ordinal);
     }

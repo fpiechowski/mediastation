@@ -36,6 +36,9 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     /// <summary>The time of one read of the games of one computer, covers included (AD-29).</summary>
     public static readonly TimeSpan GamesTimeout = TimeSpan.FromSeconds(30);
 
+    /// <summary>The time of one read of the store (DW-618).</summary>
+    public static readonly TimeSpan StoreTimeout = TimeSpan.FromSeconds(5);
+
     /// <summary>The HTTPS port of a computer whose HTTP answer gives none.</summary>
     public const int DefaultHttpsPort = 47984;
 
@@ -109,7 +112,7 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         ArgumentNullException.ThrowIfNull(command);
         lock (_gate)
         {
-            _storeRead = Task.Run(() => Read(command.CmdId));
+            _storeRead = Task.Run(() => ReadStoreAsync(command.CmdId));
         }
     }
 
@@ -144,20 +147,22 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         _https.Dispose();
     }
 
-    private void Read(long cmdId)
+    private async Task ReadStoreAsync(long cmdId)
     {
         var answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.Unreadable, MoonlightStoreError.ReadFailed, []);
         var posted = false;
         try
         {
-            var read = _reader?.Read();
+            // A read of the registry cannot be stopped. After the limit its result is dropped, so it changes neither the memory nor the keys.
+            var read = _reader is { } reader ? await Task.Run(reader.Read).WaitAsync(StoreTimeout, _time).ConfigureAwait(false) : null;
             if (read is null)
             {
                 answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.NoReader, null, []);
             }
-            else if (read.Status == MoonlightStoreStatus.Ok && read.Computers.Count > 0 && !read.Computers.Any(IsUsable))
+            else if (read.Status == MoonlightStoreStatus.Ok && (NoneUsable(read) || LostItsArray(read)))
             {
-                // Entries, but none with a uuid: the format is not the known one. An empty list would drop every remembered computer.
+                // Entries, but none with a uuid, or no array at all while the memory has computers: the format is not the known one. An empty list would
+                // drop every remembered computer.
                 answer = new MoonlightStoreRead(cmdId, MoonlightStoreStatus.Unreadable, MoonlightStoreError.UnknownFormat, []);
             }
             else if (read.Status == MoonlightStoreStatus.Ok)
@@ -190,6 +195,17 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     }
 
     private static bool IsUsable(StoredComputer computer) => computer.Uuid.Length > 0;
+
+    private static bool NoneUsable(StoreRead read) => read.Computers.Count > 0 && !read.Computers.Any(IsUsable);
+
+    // A new Moonlight has no array of computers, and then the memory is empty too (INV-4).
+    private bool LostItsArray(StoreRead read)
+    {
+        lock (_gate)
+        {
+            return !read.HasList && _memory.Computers.Count > 0;
+        }
+    }
 
     // Only a good read changes the keys: a good read without a key drops the old one, and a failed read keeps them.
     private void KeepKeys(StoreRead read)

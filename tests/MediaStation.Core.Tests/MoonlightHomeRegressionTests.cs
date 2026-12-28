@@ -13,7 +13,7 @@ using Xunit;
 namespace MediaStation.Core.Tests;
 
 /// <summary>
-/// INV-5: a home with the <c>apps.json</c> of version 0.3.0 and no reader of the Moonlight store has the snapshot that it had before the computers. The
+/// INV-5: a home with the <c>apps.json</c> of version 0.3.0 and no computer in the store of Moonlight has the snapshot that it had before the computers. The
 /// fixture <c>home-before-3.2/snapshot.json</c> comes from the code of commit <c>5dafeba8</c>, so a change of this code cannot change it.
 /// </summary>
 public sealed class MoonlightHomeRegressionTests : IDisposable
@@ -32,7 +32,7 @@ public sealed class MoonlightHomeRegressionTests : IDisposable
         AssertSameHome(before, started.Snapshot!);
 
         var read = Assert.Single(started.Commands.OfType<ReadMoonlightStore>());
-        var answered = orchestrator.Handle(new MoonlightStoreRead(read.CmdId, MoonlightStoreStatus.NoReader, null, []));
+        var answered = orchestrator.Handle(new MoonlightStoreRead(read.CmdId, MoonlightStoreStatus.Ok, null, []));
         Assert.Null(answered.Snapshot);
         Assert.Empty(answered.Commands);
     }
@@ -42,7 +42,7 @@ public sealed class MoonlightHomeRegressionTests : IDisposable
     {
         var orchestrator = Start(out var started);
         var read = Assert.Single(started.Commands.OfType<ReadMoonlightStore>());
-        orchestrator.Handle(new MoonlightStoreRead(read.CmdId, MoonlightStoreStatus.NoReader, null, []));
+        orchestrator.Handle(new MoonlightStoreRead(read.CmdId, MoonlightStoreStatus.Ok, null, []));
 
         var shown = orchestrator.Handle(new ViewChanged(ShellView.Home, AppCategory.Game));
         _time.Advance(TimeSpan.FromSeconds(60));
