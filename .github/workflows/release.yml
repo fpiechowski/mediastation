@@ -1,7 +1,8 @@
 # Release workflow (ticket 11.10, AD-13): a tag `v<semver>` builds the install package and publishes it as a GitHub Release
 # with the assets MediaStation-<version>-win-x64.zip and the same name with `.sha256`, in this repository and, when it is set,
-# in the public releases repository (AD-33, tools/publish-release.ps1). It runs the gate before the package (AD-20).
-# The gate on every push and every pull request is a job of ci.yml, not of this file.
+# in the public releases repository (AD-33, tools/publish-release.ps1). It runs the gate before the package (AD-20),
+# but not again when ci.yml has a green run of the same commit (ticket 5.2, tools/find-green-ci-run.ps1).
+# The gate on a push of master or release/* and on a pull request is a job of ci.yml, not of this file.
 # Only a tag on origin/master or on an origin/release/* branch publishes, and a stable version is set as the latest release explicitly (backlog-33).
 # How to release and how to repeat the steps on a PC: docs/release.md.
 name: release
@@ -10,14 +11,17 @@ on:
   push:
     tags: ['v*']
 
+# actions: read lets the step `ci` list the runs of ci.yml. A permission that is not on this list is `none`.
 permissions:
   contents: write
+  actions: read
 
 jobs:
   release:
     runs-on: windows-latest
-    # The same limit as the gate job of ci.yml: two hung steps of the gate end in about 62 minutes on a runner (DW-493), before this limit of 90 minutes (backlog-38).
-    timeout-minutes: 90
+    # The same limit as the gate job of ci.yml: 2 times the sum of the estimated step times of the gate on two cores plus 15 min for the setup, the package
+    # and the publication, rounded up to full 10 min (ticket 5.2, docs/release.md, "Gate time on two cores").
+    timeout-minutes: 290
     defaults:
       run:
         shell: pwsh
@@ -82,9 +86,20 @@ jobs:
           }
           Write-Host "Edge version: $((Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)"
 
+      # The minutes of a private repository are limited (AD-33): a green gate of ci.yml for this commit is enough. In every other
+      # case, also an error of the request, the script writes no output and the gate runs.
+      - name: Look for a green gate of this commit
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ./tools/find-green-ci-run.ps1
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       # The same gate as in ci.yml and on the development PC, with no parameter besides -Ref (AD-20). This file has no list of tests of its own.
       # The tests with the trait Desktop stay out of the gate: they need a real desktop (Notepad, keyboard windows, hooks), which a runner does not promise.
       - name: Run the gate
+        if: steps.ci.outputs.run == ''
         run: |
           ./tools/run-gates.ps1 -Ref release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
