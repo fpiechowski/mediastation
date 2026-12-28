@@ -78,6 +78,8 @@ public class MoonlightListCsvTests
     [InlineData("\"TEST-GAME-2,2,true,false,false,false,\"\"")]
     [InlineData("TEST-GAME-2,2,true,false,false,false,\"\"")]
     [InlineData("\"TEST-GAME-2\",2")]
+    [InlineData("\"\",2,true,false,false,false,\"\"")]
+    [InlineData("\"  \",2,true,false,false,false,\"\"")]
     [InlineData("a line of the client")]
     public void A_bad_line_is_skipped_and_the_rest_stays(string bad)
     {

@@ -124,7 +124,14 @@ internal static partial class MoonlightListCsv
             return null;
         }
 
-        return new Row(id, rest[1..^1], string.Equals(Field(HiddenColumn), "true", StringComparison.OrdinalIgnoreCase), Field(CoverColumn));
+        // `stream` cannot name a game without a title.
+        var title = rest[1..^1];
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return null;
+        }
+
+        return new Row(id, title, string.Equals(Field(HiddenColumn), "true", StringComparison.OrdinalIgnoreCase), Field(CoverColumn));
     }
 
     [GeneratedRegex("^(\"[^\"]*\"|[^,\"]*),(.*)\\z", RegexOptions.CultureInvariant)]

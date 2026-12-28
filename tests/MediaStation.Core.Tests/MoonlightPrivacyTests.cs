@@ -144,7 +144,7 @@ public sealed class MoonlightPrivacyTests : IDisposable
 
         public Task<IReadOnlyList<ListedGame>> ReadAsync(string uuid, CancellationToken cancel) =>
             Error is null
-                ? Task.FromResult<IReadOnlyList<ListedGame>>([new(7, Title, false, _ => Task.FromResult<byte[]?>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1]))])
+                ? Task.FromResult<IReadOnlyList<ListedGame>>([new(7, Title, false, _ => Task.FromResult<byte[]?>(TestPng.Of(1)))])
                 : Task.FromException<IReadOnlyList<ListedGame>>(Error);
     }
 

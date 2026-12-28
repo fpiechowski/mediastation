@@ -62,7 +62,7 @@ public sealed class MoonlightListReaderTests : IDisposable
     {
         foreach (var id in Enumerable.Range(1001, 6))
         {
-            Cover($"{id}.png", Png(id - 1000));
+            Cover($"{id}.png", TestPng.Of((byte)(id - 1000)));
         }
 
         _output = Fixture(set, "list.csv");
@@ -80,7 +80,7 @@ public sealed class MoonlightListReaderTests : IDisposable
         Assert.Equal(first.Games, second.Games);
         Assert.Equal(files, Files());
         var saved = Assert.Single(_log.Entries, entry => entry.Msg == "moonlightCoversSaved");
-        Assert.Equal((Host, 6, 9L), ((string)saved.Data!["appId"]!, (int)saved.Data["count"]!, (long)saved.Data["averageBytes"]!));
+        Assert.Equal((Host, 6, 21L), ((string)saved.Data!["appId"]!, (int)saved.Data["count"]!, (long)saved.Data["averageBytes"]!));
         Assert.DoesNotContain(_log.Entries, entry => entry.Msg is "moonlightCoversMissing" or "moonlightListRowsSkipped" or "moonlightGamesReadFailed");
 
         Assert.Equal(2, _launches.Count);
@@ -103,6 +103,10 @@ public sealed class MoonlightListReaderTests : IDisposable
 
         Assert.Equal("\u200BTEST-GAME-2", Assert.Single(read.Games, game => game.Id == 1002).Title);
         Assert.Equal("\u200BTEST-GAME-2", Assert.Single(Remembered(), game => game.Id == 1002).Title);
+
+        // The known title sets the place: U+200B comes after the letters, and the `?` of the client before them.
+        Assert.Equal([1001, 1003, 1004, 1005, 1006, 1002], read.Games.Select(game => game.Id));
+        Assert.Equal([1001, 1003, 1004, 1005, 1006, 1002], Remembered().Select(game => game.Id));
     }
 
     // L4 and C1: the path has Polish letters and spaces, as they are or as %20.
@@ -111,8 +115,8 @@ public sealed class MoonlightListReaderTests : IDisposable
     {
         var folder = Path.Combine(_data, "zażółć gęś");
         Directory.CreateDirectory(folder);
-        File.WriteAllBytes(Path.Combine(folder, "1.png"), Png(1));
-        File.WriteAllBytes(Path.Combine(folder, "2.png"), Png(2));
+        File.WriteAllBytes(Path.Combine(folder, "1.png"), TestPng.Of(1));
+        File.WriteAllBytes(Path.Combine(folder, "2.png"), TestPng.Of(2));
         _output = Csv(
             Row(1, "TEST zażółć", Url(Path.Combine(folder, "1.png"))),
             Row(2, "TEST źdźbło", Url(Path.Combine(folder, "2.png")).Replace(" ", "%20", StringComparison.Ordinal)));
@@ -204,6 +208,54 @@ public sealed class MoonlightListReaderTests : IDisposable
         Assert.True(running.IsCancellationRequested, "the token of the process is not cancelled");
     }
 
+    // The process of the list also gets the end of MediaStation, which is no failed read.
+    [Fact]
+    public void The_end_of_MediaStation_cancels_a_running_list()
+    {
+        using var started = new ManualResetEventSlim();
+        var running = CancellationToken.None;
+        _run = token =>
+        {
+            running = token;
+            started.Set();
+            return new TaskCompletionSource<MoonlightListProcess.Output>().Task;
+        };
+        var catalog = Catalog();
+        catalog.ReadGames(new ReadMoonlightGames(++_cmdId, Host));
+        Assert.True(started.Wait(TestWait.HangGuard, TestContext.Current.CancellationToken));
+
+        catalog.Dispose();
+
+        Assert.Equal(MoonlightGamesStatus.Failed, Next<MoonlightGamesRead>().Status);
+        Assert.True(running.IsCancellationRequested, "the token of the process is not cancelled");
+        Assert.DoesNotContain(_log.Entries, entry => entry.Msg == "moonlightGamesReadFailed");
+    }
+
+    // As production makes the reader: the real check of the file and the real process, in the folder of the program and without the variables of MediaStation.
+    [Fact]
+    public async Task Without_a_given_run_the_reader_starts_the_program_with_its_arguments_folder_and_environment()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_data, "TEST MOONLIGHT")).FullName;
+        var program = Path.Combine(folder, "Moonlight.cmd");
+        var variable = "MEDIASTATION_TEST_" + Guid.NewGuid().ToString("N");
+        File.WriteAllText(Path.Combine(folder, "here.txt"), "");
+        File.WriteAllText(
+            program,
+            $"@echo off\r\nif not exist here.txt exit /b 8\r\nif defined {variable} exit /b 9\r\necho Name, ID\r\necho \"%*\",7\r\n");
+        Environment.SetEnvironmentVariable(variable, "1");
+        try
+        {
+            var games = await new MoonlightListReader(() => program, _log).ReadAsync(Uuid, TestContext.Current.CancellationToken);
+
+            var game = Assert.Single(games);
+            Assert.Equal((7, $"list {Uuid} --csv"), (game.Id, game.Title));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
     // L9
     [Theory]
     [InlineData(false, "clientNotFound")]
@@ -225,7 +277,7 @@ public sealed class MoonlightListReaderTests : IDisposable
     [Fact]
     public void A_cover_that_is_no_local_file_keeps_the_known_one_and_does_not_stop_the_next_covers()
     {
-        var good = Enumerable.Range(1, 6).Select(n => Url(Cover($"{n}.png", Png(n)))).ToList();
+        var good = Enumerable.Range(1, 6).Select(n => Url(Cover($"{n}.png", TestPng.Of((byte)n)))).ToList();
         string[] bad =
         [
             "qrc:/res/no_app_image.png",
@@ -281,14 +333,34 @@ public sealed class MoonlightListReaderTests : IDisposable
         Assert.Equal("TEST-é-ó", Assert.Single(games).Title);
     }
 
-    // C3 (DW-638)
+    // C3 (DW-638): the reader itself leaves a file over the limit, and the client can have the file open for its write.
+    [Fact]
+    public async Task A_file_over_the_limit_is_not_read_and_a_file_that_the_client_has_open_is()
+    {
+        var large = Cover("1.png", []);
+        using (var file = File.OpenWrite(large))
+        {
+            file.SetLength(MoonlightCovers.MaxBytes + 1L);
+        }
+
+        var open = Cover("2.png", TestPng.Of(2));
+        _output = Csv(Row(1, "TEST-GAME-1", Url(large)), Row(2, "TEST-GAME-2", Url(open)));
+        var games = await Reader(Ansi).ReadAsync(Uuid, TestContext.Current.CancellationToken);
+        using var client = new FileStream(open, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+
+        Assert.Null(await games[0].Cover!(TestContext.Current.CancellationToken));
+        Assert.Equal(TestPng.Of(2), await games[1].Cover!(TestContext.Current.CancellationToken));
+    }
+
+    // C3 (DW-638); "cut" is what a kill of the client during its write can leave.
     [Theory]
     [InlineData("page")]
     [InlineData("tooLarge")]
+    [InlineData("cut")]
     [InlineData("empty")]
     public void A_file_that_is_no_cover_is_not_written_and_the_known_cover_stays(string content)
     {
-        var file = Cover("1.png", Png(1));
+        var file = Cover("1.png", TestPng.Of(1));
         _output = Csv(Row(1, "TEST-GAME-1", Url(file)));
         var catalog = Catalog();
         var known = Assert.Single(Read(catalog).Games).Cover;
@@ -297,7 +369,8 @@ public sealed class MoonlightListReaderTests : IDisposable
         File.WriteAllBytes(file, content switch
         {
             "page" => Encoding.ASCII.GetBytes("<html><body>error</body></html>"),
-            "tooLarge" => Png(1, MoonlightCovers.MaxBytes + 1),
+            "tooLarge" => TestPng.OfLength(MoonlightCovers.MaxBytes + 1),
+            "cut" => TestPng.Of(1, 2, 3)[..^1],
             _ => [],
         });
 
@@ -310,7 +383,7 @@ public sealed class MoonlightListReaderTests : IDisposable
     [Fact]
     public void A_png_of_exactly_10_MB_and_a_jpeg_are_written()
     {
-        var png = Cover("1.png", Png(1, MoonlightCovers.MaxBytes));
+        var png = Cover("1.png", TestPng.OfLength(MoonlightCovers.MaxBytes));
         var jpeg = Cover("2.png", [0xFF, 0xD8, 0xFF, 0xE0, 1, 2]);
         _output = Csv(Row(1, "TEST-GAME-1", Url(png)), Row(2, "TEST-GAME-2", Url(jpeg)));
 
@@ -451,15 +524,6 @@ public sealed class MoonlightListReaderTests : IDisposable
         {
             Assert.All(texts, text => Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase));
         }
-    }
-
-    private static byte[] Png(int seed, int length = 9)
-    {
-        var bytes = new byte[length];
-        byte[] signature = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-        signature.CopyTo(bytes, 0);
-        bytes[^1] = (byte)seed;
-        return bytes;
     }
 
     private static string Url(string path) => "file:///" + path.Replace('\\', '/');

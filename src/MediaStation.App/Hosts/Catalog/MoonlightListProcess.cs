@@ -54,6 +54,10 @@ internal static class MoonlightListProcess
             // The killed process can end before the wait sees the cancel.
             cancel.ThrowIfCancellationRequested();
             ended = true;
+
+            // The process does not close a stream that its caller took.
+            process.StandardOutput.Dispose();
+            process.StandardError.Dispose();
             return new Output(process.ExitCode, bytes.ToArray());
         }
         finally
