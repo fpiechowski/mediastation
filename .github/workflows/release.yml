@@ -19,9 +19,9 @@ permissions:
 jobs:
   release:
     runs-on: windows-latest
-    # The same limit as the gate job of ci.yml: 2 times the sum of the steps of the gate on two cores plus 15 min for the setup, the package
+    # The same limit as the gate job of ci.yml: 2 times the sum of the estimated step times of the gate on two cores plus 15 min for the setup, the package
     # and the publication, rounded up to full 10 min (ticket 5.2, docs/release.md, "Gate time on two cores").
-    timeout-minutes: 350
+    timeout-minutes: 270
     defaults:
       run:
         shell: pwsh

@@ -34,10 +34,10 @@ permissions:
 jobs:
   gate:
     runs-on: windows-latest
-    # The limit comes from the gate on two cores, as on a runner of a private repository (docs/release.md, "Gate time on two cores"):
+    # The limit comes from the estimated time of the gate on two cores, as on a runner of a private repository (docs/release.md, "Gate time on two cores"):
     # 2 times the sum of the steps plus 15 min for the setup, rounded up to full 10 min (ticket 5.2). Each step of the gate has a time
-    # limit of its own (2 times its time, at least 5 min, tools/run-gates.ps1): a step that hangs is a FAIL with its name before this limit.
-    timeout-minutes: 350
+    # limit of its own (2 times its estimated time, at least 5 min, tools/run-gates.ps1): a step that hangs is a FAIL with its name before this limit.
+    timeout-minutes: 270
     defaults:
       run:
         shell: pwsh

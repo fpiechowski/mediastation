@@ -11,7 +11,7 @@
 
 .DESCRIPTION
     The script takes the mutex `Local\MediaStation.Gate` (it waits when another gate run holds it) and runs these steps in this order, each one as a
-    child process with its whole output in `<LogDir>\<step>.log` and a time limit (the column LimitMinutes of the tables, 5 to 120 min, and never more than -StepTimeoutMinutes; past it the script stops the process tree of
+    child process with its whole output in `<LogDir>\<step>.log` and a time limit (the column LimitMinutes of the tables, 5 to 115 min, and never more than -StepTimeoutMinutes; past it the script stops the process tree of
     its own child and the step is a FAIL with its name and the reason). The output of a step is written to <LogDir>\<step>.out.tmp and <step>.err.tmp while the step runs, and joined into the log when it ends (also past the limit),
     so a job that is cancelled in the middle of a step leaves the partial output. Every step runs, whatever the verdict of the steps before it, so one run gives the whole picture:
 
@@ -123,7 +123,7 @@
     such file and is not empty (`FAIL gate-logdir`).
 
 .PARAMETER StepTimeoutMinutes
-    The upper bound of the time limit of one step, in minutes (default 120, the largest limit of a row; the rule of AD-20 is the upper bound: at most the `timeout-minutes` of the job minus 30, that is 320 at the 350 min of ticket 5.2; a fraction is allowed). The limit of a step is the smaller of this value and the
+    The upper bound of the time limit of one step, in minutes (default 115, the largest limit of a row; the rule of AD-20 is the upper bound: at most the `timeout-minutes` of the job minus 30, that is 240 at the 270 min of ticket 5.2; a fraction is allowed). The limit of a step is the smaller of this value and the
     LimitMinutes of its row in the tables.
 
 .PARAMETER MutexName
@@ -160,7 +160,7 @@
 param(
     [string]$Ref = 'local',
     [string]$LogDir = '',
-    [ValidateRange(0.01, 600)][double]$StepTimeoutMinutes = 120,
+    [ValidateRange(0.01, 600)][double]$StepTimeoutMinutes = 115,
     [string]$MutexName = 'Local\MediaStation.Gate',
     [ValidateRange(0, 1440)][double]$MutexWaitMinutes = 120,
     [switch]$SelfTest,
@@ -185,19 +185,19 @@ $logDirMarker = '.gate-logdir'
 # The steps, in this order. Tool is the program ('dotnet', 'npm', 'shell' = the PowerShell host of this script, or a stub), Dir is 'repo' or 'web',
 # {trx} is the TRX folder, {tools} is <repo>\tools and {selftests} is the folder of the output files of the self-tests. The pure checks ($pureCheckTable) run after the row selftests,
 # so the last row, coverage-map (ticket 3.3), is the last step of the gate.
-# Backlog-37 (AD-20, "Czas bramki"), ticket 5.2: LimitMinutes is the time limit of the step: 2 times its time on two cores of ALDER, rounded up to full 5 min, at least 5 min. The times are the table of
+# Backlog-37 (AD-20, "Czas bramki"), ticket 5.2: LimitMinutes is the time limit of the step: 2 times its estimated time on two cores, rounded up to full 5 min, at least 5 min. The estimates are the table of
 # docs/release.md ("Gate time on two cores"); a pure check takes the slower of its two editions, and RunGatesScriptTests checks each limit against that table. The parameter -StepTimeoutMinutes (default:
 # the largest limit) is the upper bound. One hung step, or two, end the gate before the `timeout-minutes` of the job (2 times the sum of the steps plus 15 min). The same column is in $pureCheckTable.
 $stepTable = @(
-    [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module'; LimitMinutes = 30 }
+    [pscustomobject]@{ Name = 'dotnet-test'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --filter "Category!=Desktop" --report-xunit-trx --results-directory "{trx}" --results-directory-layout per-module'; LimitMinutes = 40 }
     [pscustomobject]@{ Name = 'dotnet-list-desktop'; Tool = 'dotnet'; Dir = 'repo'; Args = 'test MediaStation.slnx --no-build --list-tests --filter "Category=Desktop" --ignore-exit-code 8'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-ci'; Tool = 'npm'; Dir = 'web'; Args = 'ci'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-contracts'; Tool = 'npm'; Dir = 'web'; Args = 'run contracts'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-build-shell'; Tool = 'npm'; Dir = 'web'; Args = 'run build:shell'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-typecheck'; Tool = 'npm'; Dir = 'web'; Args = 'run typecheck'; LimitMinutes = 5 }
     [pscustomobject]@{ Name = 'npm-test'; Tool = 'npm'; Dir = 'web'; Args = 'test -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 5 }
-    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 35 }
-    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"'; LimitMinutes = 120 }
+    [pscustomobject]@{ Name = 'npm-test-edge'; Tool = 'npm'; Dir = 'web'; Args = 'run test:edge -- --reporter=default --reporter=json "--outputFile.json={vitestreport}"'; LimitMinutes = 40 }
+    [pscustomobject]@{ Name = 'selftests'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\run-all-check-selftests.ps1" -OutputDir "{selftests}"'; LimitMinutes = 115 }
     [pscustomobject]@{ Name = 'coverage-map'; Tool = 'shell'; Dir = 'repo'; Args = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{tools}\test-coverage-map.ps1" -InventoryDir "{inventory}"'; LimitMinutes = 5 }
 )
 

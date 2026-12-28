@@ -459,7 +459,7 @@ public class RunGatesScriptTests
         }
     }
 
-    // Ticket 5.2 (E05-REQ-09, AD-20 "Czas bramki"): the limits come from the times of the gate on two cores, in the table of docs/release.md ("Gate time on two cores").
+    // Ticket 5.2 (E05-REQ-09, AD-20 "Czas bramki"): the limits come from the times of the gate on two cores, in the table of docs/release.md ("Gate time on two cores"). The times of today are an estimate.
     // The table is the only source of the numbers: a limit of the script or of a workflow that does not follow from it is a red test.
     private const string TimeSection = "## Gate time on two cores";
 
@@ -495,14 +495,14 @@ public class RunGatesScriptTests
         foreach (var row in steps)
         {
             var name = RowOfTheScript(row.Step);
-            Assert.True(row.LimitMinutes == expected[name], $"docs/release.md gives {row.Step} a limit of {row.LimitMinutes} min; 2 times the time, rounded up to full 5 min (at least 5), is {expected[name]} min.");
+            Assert.True(row.LimitMinutes == expected[name], $"docs/release.md gives {row.Step} a limit of {row.LimitMinutes} min; 2 times the time of the table, rounded up to full 5 min (at least 5), is {expected[name]} min.");
         }
 
         var rows = ScriptLimits();
         Assert.Equal(expected.Keys.Order(StringComparer.Ordinal), rows.Keys.Order(StringComparer.Ordinal));
         foreach (var (name, limit) in rows)
         {
-            Assert.True(limit == expected[name], $"tools/run-gates.ps1 gives {name} a limit of {limit} min; the measurement gives {expected[name]} min.");
+            Assert.True(limit == expected[name], $"tools/run-gates.ps1 gives {name} a limit of {limit} min; the table of docs/release.md gives {expected[name]} min.");
         }
     }
 
@@ -526,11 +526,11 @@ public class RunGatesScriptTests
 
         Assert.True(Math.Abs(job.Seconds - steps.Sum(row => row.Seconds)) < 0.5, $"the row '{JobRow}' gives {job.Seconds} s; the sum of the steps is {steps.Sum(row => row.Seconds)} s.");
         Assert.True(job.LimitMinutes == expected, $"docs/release.md gives the job {job.LimitMinutes} min; 2 times the sum plus 15 min, rounded up to full 10, is {expected} min.");
-        Assert.True(expected <= 360, $"GitHub stops a job after 360 min; the measurement needs {expected} min.");
+        Assert.True(expected <= 360, $"GitHub stops a job after 360 min; the table of docs/release.md needs {expected} min.");
         foreach (var workflow in new[] { "ci.yml", "release.yml" })
         {
             var timeout = TimeoutMinutesOf(workflow);
-            Assert.True(timeout == expected, $"{workflow} has timeout-minutes {timeout}; the measurement gives {expected}.");
+            Assert.True(timeout == expected, $"{workflow} has timeout-minutes {timeout}; the table of docs/release.md gives {expected}.");
         }
     }
 

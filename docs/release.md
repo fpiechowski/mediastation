@@ -257,9 +257,24 @@ branch, wait for the green run and then push the tag: the release does not run t
 
 ## Gate time on two cores
 
-A runner of a private repository has 2 vCPU. The time limits of the steps of the gate and of the two jobs come from one run of
-the whole gate on two cores of ALDER. `RunGatesScriptTests` reads the table and checks the limits of `tools/run-gates.ps1`,
-`ci.yml` and `release.yml` against it.
+A runner of a private repository has 2 vCPU. **The times in this section are an estimate, not a measurement.** No run of the gate
+on two cores exists yet. `RunGatesScriptTests` reads the table and checks the limits of `tools/run-gates.ps1`, `ci.yml` and
+`release.yml` against it.
+
+The estimate:
+
+- **Base:** the longest time of each step in these runs:
+  - the `ci.yml` runs 49750872416 (2026-12-16), 51779111288 (2026-12-25), 51861799793 (2026-12-25), 52159626217 (2026-12-27, a
+    red run) and 52231283453 (2026-12-28), on the runners of the public repository (4 vCPU);
+  - the gates of the ticket merges on ALDER from 2026-12-26 to 2026-12-28 (20 logical processors). No step was longer there than
+    in the runs of `ci.yml`.
+- **Factor for 2 cores: 2.** A step that uses all the cores takes at most 2 times as long on half the cores, and work on one core
+  does not become slower. So 2 is the high end for the processor. The factor does not include the smaller memory of the private
+  runner (8 GB, not 16 GB).
+- **Margin:** the rules of the limits below give each step 2 times its estimate, which is 4 times the longest time seen.
+
+The first run of `ci.yml` in the private repository gives the real times. Then put these times in the table and calculate the
+limits again with the same rules.
 
 The rules of the limits:
 
@@ -269,45 +284,37 @@ The rules of the limits:
 - A job (`timeout-minutes` of `ci.yml` and `release.yml`): 2 times the sum of the steps plus 15 minutes, rounded up to full
   10 minutes. The 15 minutes are the setup, the package and the publication. GitHub stops a job after 360 minutes.
 
-Estimate, not measured yet.
+| Step | Time on two cores, estimate (s) | Limit (min) |
+|------|---------------------------------|-------------|
+| dotnet-test | 1167 | 40 |
+| dotnet-list-desktop | 6.8 | 5 |
+| npm-ci | 28.2 | 5 |
+| npm-contracts | 11 | 5 |
+| npm-build-shell | 18 | 5 |
+| npm-typecheck | 13 | 5 |
+| npm-test | 113.4 | 5 |
+| npm-test-edge | 1117 | 40 |
+| selftests | 3320.6 | 115 |
+| check-checks-module [5.1] | 480.4 | 20 |
+| check-checks-module [7] | 385.4 | 20 |
+| check-run-entries [5.1] | 84.2 | 5 |
+| check-run-entries [7] | 76.6 | 5 |
+| check-dpad-verdict [5.1] | 62.6 | 5 |
+| check-dpad-verdict [7] | 50.4 | 5 |
+| check-watch-keys-prompt [5.1] | 246.4 | 10 |
+| check-watch-keys-prompt [7] | 237.6 | 10 |
+| check-dpad-title-steps [5.1] | 13.2 | 5 |
+| check-dpad-title-steps [7] | 13.4 | 5 |
+| check-dpad-login-step [5.1] | 14.8 | 5 |
+| check-dpad-login-step [7] | 15.2 | 5 |
+| check-log-append [5.1] | 21.4 | 5 |
+| check-log-append [7] | 13 | 5 |
+| coverage-map | 17.8 | 5 |
+| job (sum of the steps) | 7527.4 | 270 |
 
-| Step | Time on two cores (s) | Limit (min) |
-|------|-----------------------|-------------|
-| dotnet-test | 900 | 30 |
-| dotnet-list-desktop | 150 | 5 |
-| npm-ci | 150 | 5 |
-| npm-contracts | 150 | 5 |
-| npm-build-shell | 150 | 5 |
-| npm-typecheck | 150 | 5 |
-| npm-test | 150 | 5 |
-| npm-test-edge | 1050 | 35 |
-| selftests | 3600 | 120 |
-| check-checks-module [5.1] | 600 | 20 |
-| check-checks-module [7] | 600 | 20 |
-| check-run-entries [5.1] | 150 | 5 |
-| check-run-entries [7] | 150 | 5 |
-| check-dpad-verdict [5.1] | 150 | 5 |
-| check-dpad-verdict [7] | 150 | 5 |
-| check-watch-keys-prompt [5.1] | 300 | 10 |
-| check-watch-keys-prompt [7] | 300 | 10 |
-| check-dpad-title-steps [5.1] | 150 | 5 |
-| check-dpad-title-steps [7] | 150 | 5 |
-| check-dpad-login-step [5.1] | 150 | 5 |
-| check-dpad-login-step [7] | 150 | 5 |
-| check-log-append [5.1] | 150 | 5 |
-| check-log-append [7] | 150 | 5 |
-| coverage-map | 150 | 5 |
-| job (sum of the steps) | 9900 | 350 |
-
-The measurement command, in a new `pwsh` process in a clean clone (the two cores are the logical processors 16 and 17 of
-ALDER, two efficiency cores; the child processes inherit them):
-
-```powershell
-$p = [Diagnostics.Process]::GetCurrentProcess(); $p.ProcessorAffinity = 0x30000
-$env:MSBUILDDISABLENODEREUSE = '1'; $env:UseSharedCompilation = 'false'
-Remove-Item Env:NO_COLOR, Env:__COMPAT_LAYER -ErrorAction SilentlyContinue
-./tools/run-gates.ps1 -Ref two-cores -MutexWaitMinutes 600
-```
+The job limit is 2 × 7527.4 s + 15 min = 265.9 min, rounded up to 270 min. With these estimates one `ci.yml` run takes about
+127 minutes (the sum of the steps and about 1 minute of setup). The 1200 Windows minutes of a month (AD-33) then hold about 9
+such runs.
 
 ## Publish without the workflow
 
