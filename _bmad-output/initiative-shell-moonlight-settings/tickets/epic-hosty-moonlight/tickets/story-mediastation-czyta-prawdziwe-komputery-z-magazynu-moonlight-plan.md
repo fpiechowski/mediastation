@@ -1,0 +1,181 @@
+---
+title: 'MediaStation czyta prawdziwe komputery z magazynu Moonlight'
+type: feature
+ticket: '10'
+created: '2026-12-28'
+status: ready-for-dev
+baseline_revision: ''
+route: full
+route_source: pinned
+risk: high
+review: ''
+review_source: ''
+lenses_ran: []
+review_loop_iteration: 0
+followup_review_recommended: false
+context:
+  - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
+  - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight.md
+  - _bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/um760-moonlight-probe-report.json
+warnings: []
+deferred: []
+---
+
+<intent-contract>
+
+## Intent
+
+**Traces:** E03-REQ-19, E03-REQ-03, E03-REQ-05, E03-REQ-06, OKR-2, INV-4, INV-5, INV-8
+
+**Problem:** Produkcja nie ma czytnika magazynu Moonlight (`reader: null`). Zakładka Game nie pokazuje więc prawdziwych komputerów ani ich gier.
+
+**Approach:** Nowy czytnik `IMoonlightStoreReader` czyta `HKCU\Software\Moonlight Game Streaming Project\Moonlight` tylko do odczytu i daje komputery, gry i parę klienta. `CompositionRoot` podaje go katalogowi. Bilet zamyka też DW-617 i DW-618, bo oba błędy działają dopiero z czytnikiem.
+
+## Boundaries & Constraints
+
+**Always:**
+- INV-4 (granie bez listy hostów), INV-5 i INV-8 (reszta kontraktu MVP). Obowiązuje AD-29 („Źródła”, „Fakty z sondy”, „Pamięć”, „Nieczytelny magazyn”).
+- Czytnik otwiera klucze tylko do odczytu, nie używa sieci i nie rzuca wyjątku.
+- Nieznany kształt i brak klucza Moonlight to `Unreadable`, nigdy pusta lista `Ok`. Pusta lista `Ok` usuwa wszystkie komputery z pamięci.
+- Log ma tylko kody, typy wyjątków i liczby. Nie ma nazwy, adresu, tytułu gry, certyfikatu, klucza ani tekstu wyjątku. Nowe wpisy nie mają też uuid; znany wpis `moonlightGameSource` zostaje ze swoim `appId` (`host-<uuid>`).
+- Certyfikat i klucz klienta są tylko w pamięci procesu.
+- Fixture ma nazwy i typy wartości z raportu oraz sztuczne wartości. Klucze i certyfikaty testów powstają w czasie biegu.
+- Testy rejestru używają prywatnego hive'a (`SetupHive`). Żaden test nie czyta ani nie zmienia prawdziwego klucza Moonlight.
+- Testy biegną z filtrem `Category!=Desktop`. `hitl` zostaje `false`.
+
+**Never:**
+- Zapis w danych Moonlight i parowanie.
+- `Moonlight.exe list --csv`, czytnik gier w produkcji i okładki (3.11). `games: null` zostaje.
+- Przypięte gry (3.9). Rozłączanie i kończenie gry (3.7, powstaje równolegle). `host` w logu dawnego wpisu (DW-670).
+- Magazyn wersji portable Moonlight.
+- Zmiana Core, portu `IMoonlightCatalog`, kontraktów, Shella, `web/`, `apps.json`, `input.json` i `settings.json`.
+- Test, który czyta plik z `_bmad-output` (reguła `Filter` w `CiWorkflowTests` daje wtedy czerwień).
+- Start aplikacji i Moonlight, żywe checki, sondy (poza `-SelfTest`), konto Netflix.
+
+## I/O & Edge-Case Matrix
+
+„Pusty” znaczy pusty tekst albo puste opakowanie `@ByteArray()`.
+
+| ID | Scenario | Input / State | Expected Output / Behavior | Error Handling |
+|----|----------|--------------|---------------------------|----------------|
+| R1 (E03-REQ-19) | Kształt z raportu | `hosts\size` = 1 `QWord`, puste `manualaddress` i `ipv6address`, `apps\size` = 6 `QWord` | `Ok`, jeden komputer: nazwa z `hostname`, `uuid`, dwa adresy z portami, `Paired`, PEM z `srvcert`, sześć gier z id, nazwą i ukryciem | — |
+| R2 (E03-REQ-19) | Licznik `DWord` | `size` jako `DWord` w `hosts` i `apps` | ten sam wynik co R1 | — |
+| R3 (E03-REQ-19) | Kodowanie Qt | `@ByteArray(PEM)`, zwykły PEM, `@@NAZWA`, `@String(...)` | PEM bez opakowania; nazwa z jednym `@`; tekst z opakowania | — |
+| R4 (E03-REQ-19) | Brak pary | pusty `srvcert` | `Paired = false`, `ServerCertificatePem = null` | — |
+| R5 (E03-REQ-19) | Port | brak portu albo 0 przy niepustym adresie | port 47989 | — |
+| R6 (E03-REQ-19) | Zły adres | adres, który nie jest nazwą ani IP, albo port ponad 65535 | adres pominięty, komputer zostaje | `warn moonlightStoreAddressSkipped {count}` |
+| R7 (E03-REQ-19) | Powtórzony adres | `localaddress` = `remoteaddress`, ten sam port | jeden adres | — |
+| R8 (E03-REQ-19) | Bez gier | brak klucza `apps` | komputer z pustą listą; katalog zostawia znane gry | — |
+| R9 (E03-REQ-19) | Zły kształt gier | `apps\1\id` jako `String` albo brak `name` | komputer z pustą listą gier, magazyn dalej `Ok` | — |
+| R10 (E03-REQ-19) | Para klienta | `certificate` i `key` jako `String` | `Client` z dwoma tekstami PEM, które przyjmuje kod z 3.3 | — |
+| R11 (E03-REQ-19) | Bez pary klienta | brak wartości, wartość pusta albo innego typu | `Ok` z komputerami, `Client = null` | HTTPS daje znany kod `noKey` |
+| U1 (E03-REQ-03) | Brak Moonlight w rejestrze | brak klucza korzenia | `Unreadable`, `UnknownFormat` | bez wyjątku |
+| U2 (E03-REQ-03) | Zły licznik | brak `size`, `size` jako `String` albo ujemny | `Unreadable`, `UnknownFormat` | bez wyjątku |
+| U3 (E03-REQ-03) | Zły komputer | brak klucza `hosts\n`; brak, pusta wartość albo zły typ `uuid` lub `hostname`; brak albo zły typ adresu lub `srvcert`; port jako `String` | cały magazyn `Unreadable`, `UnknownFormat` | bez wyjątku |
+| U4 (E03-REQ-03) | Brak prawa odczytu | ACL odmawia odczytu klucza | `Unreadable`, `AccessDenied`, bez ponowienia | bez wyjątku |
+| U5 (E03-REQ-03) | Inny błąd | `IOException` albo inny wyjątek w każdej próbie (w teście: zamknięty klucz korzenia) | `Unreadable`, `ReadFailed` | bez wyjątku |
+| E1 (E03-REQ-19) | Pusta lista | `hosts\size` = 0 | `Ok`, zero komputerów | — |
+| E2 (E03-REQ-19) | Świeży Moonlight | jest korzeń, nie ma `hosts` ani `hostsbackup`, pamięć pusta | `Ok`, zero komputerów | — |
+| E3 (INV-4) | Zniknęła tablica | jak E2, ale pamięć ma komputery | `Unreadable`, `UnknownFormat`; komputery w pamięci zostają | znany `warn moonlightStoreUnreadable` |
+| S1 (E03-REQ-19) | Zapis w toku | `hostsbackup\size` > 0 i częściowe `hosts` | komputery z `hostsbackup`, bez gier | — |
+| S2 (E03-REQ-19) | Chwilowo niepełny magazyn | pierwsza próba niepełna, druga pełna | wynik drugiej próby | najwyżej 3 próby co 200 ms |
+| M1 (DW-617) | Pamięć chwilowo zablokowana | plik zablokowany w pierwszej próbie `Load` | pamięć z pliku | najwyżej 3 próby co 100 ms, potem `warn` jak dziś |
+| M2 (DW-617) | Pamięć z innym `schemaVersion` | dobry odczyt magazynu chce zapisać plik | stary plik leży jako `moonlight-catalog.schema-<n>.json`, a nowy plik jest zapisany | gdy odłożenie się nie uda, zapisu nie ma: `moonlightCatalogWriteFailed`, następny odczyt próbuje znowu |
+| T1 (DW-618) | Czytnik zawisł | `Read()` nie wraca przez 5 s | `Unreadable`, `ReadFailed`; następny odczyt działa | `warn moonlightStoreReadFailed {reason: TimeoutException}` |
+| T2 (DW-618) | Spóźniony wynik | zawieszony `Read()` wraca po limicie | brak drugiej odpowiedzi, brak zmiany pamięci i kluczy | — |
+
+</intent-contract>
+
+## Code Map
+
+- `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- typy `StoredAddress` (`DefaultPort` 47989), `StoredClient`, `StoredComputer`, `StoreRead` i port. Komentarz portu mówi, że nie ma implementacji.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- `ReadStore` uruchamia `Read(cmdId)` w `Task.Run`; `Read` wysyła dokładnie jedną odpowiedź. `KeepKeys` i `Remember` działają tylko po dobrym odczycie. `Remember` usuwa komputery, których nie ma w odczycie, a pusta lista gier zostawia znane gry. `OverHttpsAsync` czeka na `_storeRead` w swoim limicie. Zegar to `_time`.
+- `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` -- `Load` (powody `schemaVersion`, `badJson`, `unreadable`) i `Save` (`AtomicFile.WriteAllBytes`, zwraca `false` po błędzie; katalog ma wtedy `_unsaved`).
+- `src/MediaStation.App/Hosts/Catalog/MoonlightClientKey.cs`, `TransientClientKey.cs`, `MoonlightHttps.cs` -- odbiorcy PEM. Oczekują certyfikatu i klucza RSA jako czystego tekstu PEM. Nie zmieniaj.
+- `src/MediaStation.App/CompositionRoot.cs:614-619` -- wywołanie konstruktora z `reader: null` i komentarz do zmiany. `Load` woła linia 336, przed pierwszym snapshotem.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` -- `OnMoonlightStoreRead`, `ReadStore`, `ListState`. Komputer ze znanymi grami ma listę gotową także bez czytnika gier (`NoReader when Known.Games.Count > 0 => Ready`), więc gry z magazynu widać przed 3.11. Tylko do odczytu.
+- `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightProgram.cs:176` -- odczyt magazynu po Home (zbudowany w 3.8). Tylko do odczytu.
+- `tests/MediaStation.Core.Tests/OrchestratorMoonlightTests.cs` -- zachowanie Core po odczycie magazynu: miejsce komputerów, wybór użytkownika, nieczytelny magazyn. To dowód dla INV-4 i INV-5; bez zmian, chyba że brakuje przypadku „pierwszy odczyt daje komputery, inne kafelki zostają” (wtedy dodaj go tutaj).
+- `src/MediaStation.Core/Moonlight/MoonlightGameList.cs` -- `Accept` odrzuca fałszywy wpis Vibepollo i powtórzenia; katalog już go używa. Czytnik daje gry bez filtra.
+- `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs:716-719` -- sprawdza dokładny tekst konstruktora katalogu.
+- `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` -- testy katalogu i pliku pamięci. `FakeTimeProvider` i `SteppedTime` są w projekcie. `PausingTimeProvider` w `PreferencesStoreTests.cs` to wzór pauzy bez czekania.
+- `tests/MediaStation.App.Tests/SetupSandbox.cs` -- `SetupHive.Root`, prywatny hive rejestru.
+- `tests/MediaStation.App.Tests/MoonlightHttpsCatalogTests.cs`, `FakeMoonlightHost.cs`, `MoonlightHttpsSpikeTests.cs` (`NewPair`, `NewKey`, `NewContainerName`) -- loopback HTTP i HTTPS, klucze z czasu biegu, `AssertNothingLeaked`.
+- `tests/MediaStation.App.Tests/MoonlightProgramPortTests.cs:188-212` -- wzór ACL `Deny` na kluczu rejestru.
+- `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj:46-54` -- linki plików katalogu. Nowy czytnik linkuj tylko tu: `MediaStation.Core.Tests` nie ma typów Windows (CA1416).
+- E03-REQ-19 „Nazwa produktu” jest już zbudowana: `MoonlightProgramPortTests.The_version_gives_the_state` (`6.2.0.0` → `Found`, `6.2.0`) i `MoonlightProgramTests.Only_the_product_Moonlight_is_Moonlight`. Bez zmiany kodu; dev podaje je jako dowód.
+
+## Tasks & Acceptance
+
+**Execution:**
+- [ ] `src/MediaStation.App/Hosts/Catalog/IMoonlightStoreReader.cs` -- dodaj do `StoreRead` znak `HasList` (domyślnie `true`); `false` znaczy: korzeń jest, tablicy komputerów nie ma. Popraw komentarz portu -- katalog rozróżnia E2 i E3.
+- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightStoreReader.cs` (nowy) -- czytnik według wierszy R, U, E i S oraz Design Notes. Konstruktor bierze korzeń rejestru (`RegistryKey`), `ILog` i `TimeProvider` dla pauz -- jedyne miejsce, które zna format.
+- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` -- wołaj czytnik z limitem 5 s na `_time` (T1, T2). Dla `Ok` bez `HasList` i z niepustą pamięcią daj `Unreadable`/`UnknownFormat` (E3) -- DW-618 i INV-4.
+- [ ] `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` -- ponawiaj odczyt zablokowanego pliku w `Load`; w `Save` najpierw odłóż plik z innym `schemaVersion` (M1, M2) -- DW-617.
+- [ ] `src/MediaStation.App/CompositionRoot.cs` -- podaj `new MoonlightStoreReader(Registry.CurrentUser, log, time)` w miejsce `reader: null` i popraw komentarz. Zmień tylko te linie -- start produkcji; plik zmienia też 3.7.
+- [ ] `tests/fixtures/moonlight/store/hosts.json` (nowy) i `tests/fixtures/moonlight/README.md` -- opis korzenia, `hosts\1` i sześciu gier: nazwa, typ i sztuczna wartość każdej wartości z raportu. Certyfikaty i klucz to znaczniki, które test zamienia na dane z czasu biegu -- E03-REQ-05.
+- [ ] `tests/MediaStation.App.Tests/MediaStation.App.Tests.csproj` -- link nowego czytnika.
+- [ ] `tests/MediaStation.App.Tests/MoonlightStoreReaderTests.cs` (nowy) -- wiersze R1–R11, U1–U5, E1, E2, S1, S2 na prywatnym hivie. Test „tylko odczyt”: ACL daje tylko prawo odczytu, czytnik daje `Ok`, a zawartość klucza jest ta sama przed odczytem i po nim. Test prywatności logu i `ToString()`. Test fixture: tylko dozwolone sztuczne wartości, brak bloków PEM.
+- [ ] `tests/MediaStation.App.Tests/MoonlightStoreCatalogTests.cs` (nowy) -- prawdziwy czytnik, `MoonlightCatalog` i komputer z loopbacku: komputer i gry w `MoonlightStoreRead`, potem odpowiedź z `source: https`. W pliku pamięci i w logu nie ma certyfikatu ani klucza. Wiersz E3.
+- [ ] `tests/MediaStation.Core.Tests/MoonlightCatalogTests.cs` -- wiersze M1, M2 (także nieudane odłożenie), T1 i T2.
+- [ ] `tests/MediaStation.Core.Tests/CompositionRootStartupOrderTests.cs` -- nowy tekst konstruktora z czytnikiem.
+- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz tylko znacznik `[zbudowane, ticket 3.10, <data> (auto)]` w AD-29: wiersz „komputery” w „Źródła” i „Kolejność” (porównanie `certificate` i `key`). Nie zmieniaj reguł -- wymaga tego bilet.
+- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- zamknij DW-617 i DW-618 z polem `resolution`.
+- [ ] Ten plan, `## Implementation Notes` -- porównaj raz fixture z raportem (nazwy i typy) i zapisz wynik. Testy nie czytają raportu.
+
+**Acceptance Criteria:**
+- E03-REQ-19: WHEN magazyn ma kształt z raportu, the system shall podać Orchestratorowi komputer i jego sześć gier przez port katalogu, bez pytania do sieci.
+- E03-REQ-19: WHEN katalog z prawdziwym czytnikiem pyta sparowany komputer, the system shall zapisać w logu `moonlightGameSource` z `source: https`.
+- E03-REQ-19: WHEN aplikacja startuje, `CompositionRoot` shall dać katalogowi `MoonlightStoreReader` dla `HKCU`.
+- E03-REQ-19: WHEN plik ma `ProductName` = `Moonlight` i wersję `6.2.0.0`, the system shall uznać program za znaleziony i aktualny.
+- E03-REQ-03, INV-4: IF magazyn jest nieczytelny, THEN the system shall zachować zapamiętane komputery i wysłać jedną odpowiedź `Unreadable`.
+- E03-REQ-06: WHEN użytkownik ma do klucza tylko prawo odczytu, the system shall przeczytać magazyn i zostawić go bez zmian.
+- E03-REQ-05: The system shall nie zapisywać w logu nazwy, adresu, tytułu, certyfikatu ani klucza.
+- E03-REQ-05: The system shall nie zapisywać certyfikatu ani klucza w `data\`.
+- INV-5: WHEN pierwszy odczyt magazynu daje komputery, the system shall zachować wszystkie inne kafelki i ich ustawienia użytkownika.
+- INV-8: The system shall zostawić `apps.json`, `input.json` i `settings.json` bez zmian.
+- OKR-2: WHEN użytkownik UM760 otwiera zakładkę Game, the system shall pokazać komputery z jego Moonlight (punkt żywy, niżej).
+
+## Implementation Notes
+
+## Plan Change Log
+
+## Review Triage Log
+
+## Design Notes
+
+Decyzje poniżej są `(auto)`, 2026-12-28. Fakty o formacie pochodzą ze źródeł moonlight-qt v6.2.0 i qtbase v6.8.0. Nikt nie sprawdził ich na żywym Moonlight.
+
+- **Kodowanie Qt.** `certificate`, `key` i `srvcert` to `QByteArray`, więc rejestr ma `@ByteArray(-----BEGIN ...)`. Raport podaje dla `certificate` i `key` tylko typ `String`. Kod z 3.3 nie przyjmie PEM z opakowaniem, więc czytnik zawsze je zdejmuje. Jeden dekoder obsługuje każdy tekst:
+
+  ```text
+  @ByteArray(abc) -> abc     @String(abc) -> abc
+  @@abc           -> @abc    abc          -> abc
+  ```
+- **Kolejność zapisu Moonlight.** Moonlight zapisuje `hostsbackup` (bez gier), usuwa `hosts`, zapisuje `hosts` z licznikiem na końcu i usuwa `hostsbackup`. Czytnik robi to samo co Moonlight przy starcie: gdy `hostsbackup\size` > 0, czyta kopię. Niepełny odczyt ponawia, bo MediaStation czyta także przy otwartym oknie Moonlight. Ponowienie dotyczy `UnknownFormat`, `ReadFailed` i braku tablicy. Ostatni wynik jest ważny.
+- **Jeden zły komputer psuje cały odczyt.** Pominięty komputer zniknąłby z pamięci i z ekranu. `Unreadable` zostawia stary stan i odsłania kafelek Moonlight (INV-4). Zły kształt gier nie psuje odczytu, bo katalog ma znane gry.
+- **Ścisłe są tylko pola, których używa MediaStation.** Czytnik nie sprawdza `mac`, `customname`, `nvidiasw` ani dodatkowych wartości i kluczy.
+- **Typy.** `GetValue` z `DoNotExpandEnvironmentNames` daje `string`, `int` albo `long`. `hidden` to tekst `true` albo `false`; inna wartość to zły kształt gier. `id` gry i port to `int` (`DWord`).
+- **Limit czytnika.** Katalog czeka 5 s i idzie dalej. Zawieszony wątek czytnika zostaje, bo odczytu rejestru nie da się przerwać. Limit obejmuje sam `Read()`, przed `KeepKeys` i `Remember`, więc spóźniony wynik niczego nie zmienia.
+- **Hive testu.** Znacznik w fixture ma postać `{{clientCertificate}}`, `{{clientKey}}` i `{{serverCertificate}}`. Adresy to `127.0.0.1` i adresy z zakresów dokumentacyjnych, nazwa to `TEST-PC-1`, gry to `TEST-GAME-<n>`, uuid to `00000000-0000-4000-8000-00000000000<n>`.
+
+## Verification
+
+Przebieg testów trzyma mutex `Local\MediaStation.Gate`, w jednym procesie PowerShell w tle, z limitem 90 min. Przed nim sprawdź `list_queued_prompts` i `C:\Users\fpiec\mediastation\.leads\gate-priority.md`. Pełny wynik zapisz do logu, który podaje brief. Pełna bramka biegnie tylko przy scaleniu i w CI.
+
+**Commands:**
+- `dotnet test --filter "Category!=Desktop"` -- expected: kod 0; zielone `MoonlightStoreReaderTests`, `MoonlightStoreCatalogTests`, `MoonlightCatalogTests`, `MoonlightCatalogGamesTests`, `MoonlightHttpsCatalogTests`, `MoonlightProgramPortTests`, `MoonlightProgramTests`, `MoonlightPrivacyTests`, `OrchestratorMoonlightTests`, `CompositionRootStartupOrderTests` i `CiWorkflowTests`.
+- `git diff --name-only <baza> HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- expected: pusty wynik.
+
+**Live (not-applicable: live checks off):**
+- Start MediaStation na UM760: komputery z Moonlight stoją na zakładce Game, a ekran komputera pokazuje jego gry. Best-effort, przy odbiorze epiki.
+- Log na UM760 ma `moonlightGameSource` z `source: https` dla komputera z Vibepollo. Best-effort, przy odbiorze epiki.
+- Gra uruchomiona z UM760 i rozłączona daje chip „W grze”. Best-effort, przy odbiorze epiki.
+- Chwila zapisu: w sekcji Moonlight wybierz „Dodaj komputer” i „Otwórz Moonlight”, dodaj komputer i naciśnij Home przy otwartym oknie. Komputer jest na liście. Potem zamknij okno i sprawdź listę jeszcze raz. Gdy komputer pojawia się dopiero po zamknięciu, wynik idzie do Initiative Leada, a AD-29 zmienia Winston.
+- Nazwa po zmianie w Moonlight i znak pary: lista pokazuje nową nazwę, a komputer bez pary ma stan niesparowany. Best-effort, przy odbiorze epiki.
+
+## Auto Run Result
+
+Status: ready-for-dev
+
+Etap planu na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, baza `34e5d716cc5bb7d163866061c33e98f51476c085`. Plan powstał z odczytu kodu, raportu sondy i publicznych źródeł Moonlight i Qt. Ten etap nie uruchomił buildu ani testów i nie zmienił kodu.
