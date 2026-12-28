@@ -285,6 +285,15 @@ Etap przeglądu, 2026-12-28 (auto), `bmad-review`, ran on ALDER (B760 Pro RS/D4)
 - Tabela w `docs/release.md`: każdy z 24 czasów to 2 razy najdłuższy czas z biegów `ci.yml` 49750872416, 51779111288, 51861799793, 52159626217 i 52231283453. Biegi `release.yml` 51785812459 i 51950868552 nie mają dłuższego kroku.
 - `tools/find-green-ci-run.ps1` z prawdziwym `gh api`: commity `dd67299a`, `e3d56852` i `105f5993` dały `run=<id>`, a `be7bc8c1` (czerwony bieg) dał brak wyjścia i „the gate runs”; kod 0 za każdym razem. Zapytanie działa więc na prawdziwych danych. Uprawnienie `actions: read` tokena workflowu, filtr ścieżek i `concurrency` dalej nie biegły na GitHubie.
 
+**Weryfikacja przeglądu** (pod mutexem bramki, ran on ALDER):
+- Bieg 1 na `89e761bf` (`%TEMP%\mediastation-briefs\5.2-review-test-1.log`): `dotnet test --filter "Category!=Desktop"` dał kod 2, 17 czerwonych z 8279, wszystkie w `CiWorkflowTests`. Przyczyna: dwa fałszywe zgłoszenia nowej reguły (zdanie, które zaczyna się od `docs/release.md`, i połączona lista danych testu). Poprawka: `8af523db`.
+- Ten sam bieg: `tools/run-gates.ps1 -SelfTest` w 5.1 i w 7 `SELFTEST PASS (55 cases)`, kod 0; `tools/cut-release.ps1 -SelfTest` w 5.1 i w 7 `SELFTEST PASS`, kod 0. Oba skrypty nie zmieniły się potem.
+- Scalenie `master` `197dde1e` (z 2.13) do gałęzi na polecenie Ticket Leada: `5399c491`. Jeden konflikt w `deferred-work.md`; zostały obie strony.
+- Bieg 2 na `5399c491` (`5.2-review-test-2.log`): `CiWorkflowTests` 98 z 98; `dotnet test --filter "Category!=Desktop"` 8279 testów, 0 czerwonych, 0 pominiętych, kod 0.
+- Testy `web/` i `node --test` nie biegły w przeglądzie: gałąź nie zmienia `web/` ani żadnego pliku `.mjs`. Na scalonym drzewie daje je bramka scalenia.
+- `tools/package.ps1` w czystym klonie: nie powtórzone; przegląd nie zmienia paczki.
+- Pełna bramka: nie biegła (reguła z 2026-12-28). Live: not-applicable, live checks off.
+
 ## Auto Run Result
 
 Status: built
