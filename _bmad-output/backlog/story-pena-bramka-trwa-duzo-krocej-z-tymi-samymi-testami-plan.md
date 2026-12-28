@@ -3,7 +3,7 @@ title: 'Pełna bramka trwa dużo krócej, z tymi samymi testami'
 type: refactor
 ticket: '67'
 created: '2026-12-28'
-status: in-review
+status: built
 baseline_revision: 'bdefa502d3cc0194f1c7b9b8448785f8f152ac4a'
 route: full
 route_source: pinned
@@ -12,7 +12,7 @@ review: thorough
 review_source: pinned
 lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
-followup_review_recommended: false
+followup_review_recommended: true
 context:
   - _bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami.md
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
@@ -26,6 +26,14 @@ deferred:
       DW-552: Krótkie limity i trzymania self-testu live-run (4-6 s) biegną teraz obok innych biegów w puli (unverified).
     evidence: |-
       Lens intent-alignment przeglądu backlog-67. Biegi tego etapu są w ## Verification; przypadki z wpisu nie były czerwone w żadnym biegu, który skończył się przed handoffem.
+  - summary: >-
+      DW-NEW-backlog-67-2: Progi zegarowe ring-back (1250 ms) i fetch-interceptor (check-checks-module) biegną teraz pod obciążeniem puli (unverified).
+    evidence: |-
+      Niezależny review backlog-67 (A9, A10). Trzy biegi czystych checków i trzy biegi self-testów w puli były zielone.
+  - summary: >-
+      DW-NEW-backlog-67-3: Self-test run-gates.ps1 wypisuje SELFTEST PASS, gdy błąd przerywa pętlę przypadków.
+    evidence: |-
+      Zdarzenie w biegu starego kodu REQ-10 (backlog-67-dev-test-19.log): 3 linie przypadków zamiast 10 i PASS z kodem 0. Klasa xUnit self-testu liczy linie, więc bramka to łapie.
 ---
 
 <intent-contract>
@@ -96,18 +104,18 @@ Strażnicy tekstu, które muszą zostać zielone bez edycji:
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `tools/process-pool.ps1` -- nowy plik samych funkcji, ładowany przez `.` z obu skryptów: `Get-ParallelLimit`, `Invoke-ProcessPool`, `Stop-OwnTree`, `Read-SharedText` i typ Job Object (D1, D2) -- jedna kopia kodu zamiast dwóch; pulę można wywołać bez bramki
-- [ ] `tools/run-gates.ps1` -- użyć funkcji puli i usunąć własne kopie; `Merge-StepLog` i każdy odczyt `ReadAllText` pliku kroku przez odczyt współdzielony; ocena kroku w `try/catch`, który daje `FAIL`; `Invoke-GateStep` przyjmuje gotowy bieg; nowa `Invoke-PureSteps` uruchamia 14 czystych checków w puli i raportuje w kolejności tabeli; mapa grup w osobnej tabeli `$pureCheckGroups`; nagłówek opisuje nowy przebieg (D3) -- REQ-01, REQ-05..REQ-08, REQ-10
-- [ ] `tools/run-gates.ps1` (self-test) -- dodać przypadki `step-timeout-orphan`, `step-output-held`, `pure-report-order`, `pure-fail-among-parallel` (z kontrolą, że logi się nie mieszają) i `pure-timeout`; dzieci self-testu dostają `MS_GATE_PARALLEL=2` -- pokrycie macierzy w 5.1 i 7
-- [ ] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases` z 55 na 60 -- strażnik liczby przypadków
-- [ ] `tools/run-all-check-selftests.ps1` -- użyć puli i usunąć własne kopie; start od końca tabeli, raport w kolejności tabeli; `FAIL`, gdy liczba wyników różni się od liczby biegów; nagłówek opisuje nowy przebieg (D4) -- REQ-01, REQ-02, REQ-07
-- [ ] `tools/run-pure-checks.ps1` -- nowy skrypt dla dev: ładuje funkcje i tabele z `run-gates.ps1` przez AST i uruchamia zawsze całe 14 czystych checków przez `Invoke-PureSteps` do `-OutputDir`; bez filtra; nagłówek mówi, że nie zastępuje bramki scalenia ani CI -- dowód REQ-02 i REQ-05 bez pełnej bramki
-- [ ] `tests/MediaStation.Core.Tests/ProcessPoolScriptTests.cs` -- nowa klasa, każdy przypadek w 5.1 i 7: wyliczenie limitu, najwyżej N biegów naraz, grupa nigdy razem, kolejność wyników przy odwróconym starcie, wyjścia osobno, limit czasu z sierotą, bieg, który nie startuje, kolejność linii `run-all-check-selftests.ps1` na folderze z atrapami oraz wyjątek w ocenie kroku (`Invoke-GateStep` wczytana przez AST, z podstawioną `Get-CaseRecords`, która rzuca błąd) -- testy jednostkowe puli i ostatni wiersz macierzy
-- [ ] `tools/check-netflix-dpad/helpers.ps1` -- dodać `New-HoldClock`, która zwraca `[System.Diagnostics.Stopwatch]::StartNew()` -- punkt podmiany zegara
-- [ ] `tools/check-netflix-dpad/steps-14-watch-keys.ps1` -- w :370 użyć `New-HoldClock`; wartości 1200 i 4000 ms zostają -- żywy krok działa jak dziś
-- [ ] `tools/check-watch-keys-prompt.ps1` -- zegar symulowany: `Start-Sleep` dodaje swój czas, a każdy odczyt `ElapsedMilliseconds` dodaje 1 ms -- ok. 100 s mniej w każdym z 4 biegów
-- [ ] `web/vitest.edge.config.ts` -- zamiast `fileParallelism: false` dać `maxWorkers: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))`; poprawić komentarz -- REQ-01, REQ-04
-- [ ] `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md` -- wpisać do `## Implementation Notes` zmierzone czasy obok oczekiwanych, wynik porównania nazw i dowód „czerwony na starym kodzie” dla obu przypadków REQ-10 -- REQ-09
+- [x] `tools/process-pool.ps1` -- nowy plik samych funkcji, ładowany przez `.` z obu skryptów: `Get-ParallelLimit`, `Invoke-ProcessPool`, `Stop-OwnTree`, `Read-SharedText` i typ Job Object (D1, D2) -- jedna kopia kodu zamiast dwóch; pulę można wywołać bez bramki
+- [x] `tools/run-gates.ps1` -- użyć funkcji puli i usunąć własne kopie; `Merge-StepLog` i każdy odczyt `ReadAllText` pliku kroku przez odczyt współdzielony; ocena kroku w `try/catch`, który daje `FAIL`; `Invoke-GateStep` przyjmuje gotowy bieg; nowa `Invoke-PureSteps` uruchamia 14 czystych checków w puli i raportuje w kolejności tabeli; mapa grup w osobnej tabeli `$pureCheckGroups`; nagłówek opisuje nowy przebieg (D3) -- REQ-01, REQ-05..REQ-08, REQ-10
+- [x] `tools/run-gates.ps1` (self-test) -- dodać przypadki `step-timeout-orphan`, `step-output-held`, `pure-report-order`, `pure-fail-among-parallel` (z kontrolą, że logi się nie mieszają) i `pure-timeout`; dzieci self-testu dostają `MS_GATE_PARALLEL=2` -- pokrycie macierzy w 5.1 i 7
+- [x] `tests/MediaStation.Core.Tests/RunGatesSelfTestTests.cs` -- `MinimumCases` z 55 na 60 -- strażnik liczby przypadków
+- [x] `tools/run-all-check-selftests.ps1` -- użyć puli i usunąć własne kopie; start od końca tabeli, raport w kolejności tabeli; `FAIL`, gdy liczba wyników różni się od liczby biegów; nagłówek opisuje nowy przebieg (D4) -- REQ-01, REQ-02, REQ-07
+- [x] `tools/run-pure-checks.ps1` -- nowy skrypt dla dev: ładuje funkcje i tabele z `run-gates.ps1` przez AST i uruchamia zawsze całe 14 czystych checków przez `Invoke-PureSteps` do `-OutputDir`; bez filtra; nagłówek mówi, że nie zastępuje bramki scalenia ani CI -- dowód REQ-02 i REQ-05 bez pełnej bramki
+- [x] `tests/MediaStation.Core.Tests/ProcessPoolScriptTests.cs` -- nowa klasa, każdy przypadek w 5.1 i 7: wyliczenie limitu, najwyżej N biegów naraz, grupa nigdy razem, kolejność wyników przy odwróconym starcie, wyjścia osobno, limit czasu z sierotą, bieg, który nie startuje, kolejność linii `run-all-check-selftests.ps1` na folderze z atrapami oraz wyjątek w ocenie kroku (`Invoke-GateStep` wczytana przez AST, z podstawioną `Get-CaseRecords`, która rzuca błąd) -- testy jednostkowe puli i ostatni wiersz macierzy
+- [x] `tools/check-netflix-dpad/helpers.ps1` -- dodać `New-HoldClock`, która zwraca `[System.Diagnostics.Stopwatch]::StartNew()` -- punkt podmiany zegara
+- [x] `tools/check-netflix-dpad/steps-14-watch-keys.ps1` -- w :370 użyć `New-HoldClock`; wartości 1200 i 4000 ms zostają -- żywy krok działa jak dziś
+- [x] `tools/check-watch-keys-prompt.ps1` -- zegar symulowany: `Start-Sleep` dodaje swój czas, a każdy odczyt `ElapsedMilliseconds` dodaje 1 ms -- ok. 100 s mniej w każdym z 4 biegów
+- [x] `web/vitest.edge.config.ts` -- zamiast `fileParallelism: false` dać `maxWorkers: Math.max(1, Math.min(6, Math.floor(availableParallelism() / 3)))`; poprawić komentarz -- REQ-01, REQ-04
+- [x] `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md` -- wpisać do `## Implementation Notes` zmierzone czasy obok oczekiwanych, wynik porównania nazw i dowód „czerwony na starym kodzie” dla obu przypadków REQ-10 -- REQ-09
 
 **Acceptance Criteria:**
 - REQ-01: WHEN pełna bramka biegnie na ALDER bez innej bramki, `run-gates.ps1` shall skończyć najwyżej po 20 min od startu do linii `GATE` (dowodzi bramka scalenia).
@@ -134,6 +142,50 @@ Poprawki z niezależnego review, część 1 (`%TEMP%\mediastation-briefs\backlog
 - P7: dwa testy z limitem mają większy zapas (30 s zamiast 15 s). Wspólnego semafora z częściami self-testu nie ma, bo test czekałby na część, która trwa do 180 s. Testy czekające na limit są w klasie zagnieżdżonej `Limits`, żeby biegły równolegle i nie wydłużały `dotnet-test`.
 - P8-P11: nowe testy `run-pure-checks.ps1` i drogi bez Job Object; linia `ended` ma wynik `PASS|FAIL` i test sprawdza jej moment; przypadek `no-host` sprawdza kolejność linii.
 - Decyzje Leada: D1 limity zmienia tylko 5.2, który wchodzi przed tym ticketem; D2 i D3 to defer, jeżeli biegi są zielone; D4 przyjęte.
+
+### Zmierzone czasy i wynik (2026-12-28, ALDER)
+
+Czas biegu to czas trzymania mutexu przez jeden proces. „Przed” to bramka scalenia backlog-65.
+
+| Krok | Przed [s] | Po [s] | Bieg |
+| --- | --- | --- | --- |
+| `dotnet-test` | 185 | 223 | 1 pełny bieg, 8309/8309 |
+| `npm-test-edge` | 406 | 130, 125, 131 | 3 razy, 198/198 |
+| `selftests` | 1345 | 277, 275, 280 | 3 razy, `SELFTESTS PASS` |
+| 14 czystych checków (czas ściany) | ok. 656 | 201, 191, 210 | 3 razy, `PURE PASS` |
+
+Szacunek całej bramki z tych czasów i z pozostałych kroków (ok. 40 s): ok. 870 s, czyli ok. 15 min zamiast ok. 42 min. Czas całej bramki i `GATE PASS` dowodzi bramka scalenia. `dotnet-test` jest dłuższy o ok. 40 s, bo ma nowe testy.
+
+Mały limit (`MS_GATE_PARALLEL=2`, `VITEST_MAX_WORKERS=1` dla L3): self-testy 552 s, czyste checki 258 s, L3 496 s; wszystko zielone. Czas runnera CI będzie znany dopiero po wypchnięciu.
+
+### REQ-10: co pokazał stary kod
+
+Kopia `run-gates.ps1` i `process-pool.ps1` ze starymi `Stop-OwnTree`, `Read-LogText` i `Merge-StepLog` (`%TEMP%\mediastation-briefs\backlog-67-dev-work\oldcode\`).
+
+- `step-output-held`: **czerwony** w obu edycjach (kod wyjścia 1; `backlog-67-dev-test-20.log` w 5.1, `-22.log` w 7). Stary odczyt rzuca `IOException`, a w raporcie nie ma `FAIL npm-test` ani `GATE FAIL`. Na nowym kodzie przypadek jest zielony w obu edycjach.
+- `step-timeout-orphan`: **nie jest pokazany jako czerwony na starym kodzie**. W pierwszym biegu (`-19.log`, `-21.log`) kopia miała też stary `Read-LogText`, którego używa sam harness self-testu. Harness nie mógł odczytać pliku wyjścia swojego dziecka, bo trzymał go inny proces, przerwał pętlę na tym przypadku i mimo to wypisał `SELFTEST PASS` z kodem 0. To nie jest dowód. Powtórka z nowym odczytem w harnessie (logi 40 i 41) czekała na mutex i została zatrzymana na polecenie Leada (16:32) przed startem. Osobna sonda planu (`backlog-67-plan-work\job-probe.ps1`, D2) pokazała w obu edycjach, że sam odczyt drzewa nie zatrzymuje sieroty; to nie jest bieg tego przypadku. Na nowym kodzie przypadek jest zielony w obu edycjach.
+
+### Porównanie nazw przypadków z bramką backlog-65
+
+`names.mjs`; zbiór „po” w `backlog-67-dev-work\after\`.
+
+| Runner | Przed | Po | Brakuje |
+| --- | --- | --- | --- |
+| selftest 5.1 / 7 | 2794 / 2794 | 2795 / 2795 | 0 |
+| check 5.1 / 7 | 1042 / 1042 | 1043 / 1043 | 0 |
+| node | 427 | 427 | 0 |
+| vitest | 2869 | 2935 | 0 |
+| vitest-edge | 187 | 198 | 0 |
+| cztery skrypty spoza inwentarza, 5.1 / 7 | 561 / 561 | 561 / 561 | 0 |
+| dotnet | 4868 | 4893 | 7 |
+
+Siedem brakujących nazw `dotnet` (`RunGatesScriptTests` 4, `CiWorkflowTests` 2, `ReleaseWorkflowTests` 1) nie ma też na `master`: usunął je lub przemianował ticket 5.2. Ten ticket nie usuwa żadnego testu.
+
+### Odstępstwa i zdarzenia
+
+- Czasy biegów w puli bywały ujemne (`ExitTime` równe 1601, gdy proces nie skończył się jeszcze w pełni). Dotyczyło to sum w biegach `backlog-67-dev-test-6/7/8.log` i 4 wpisów w logach czystych checków; werdykty i kody wyjścia były dobre. Naprawione w `fd70bee1` z testem; po poprawce żaden log nie ma ujemnego czasu. Tych biegów nie powtarzano (decyzja Leada, 13:31).
+- Ok. 08:39 dev uruchomił przez pomyłkę pełną bramkę (`-SelfTestList` bez `-SelfTest`). Czekała tylko na mutex i została zatrzymana po ok. 5 min; żaden krok nie biegł.
+- Dodane testy poza planem: `web/page/edge/edge-workers.test.ts` (liczba workerów L3), testy z obu review w `ProcessPoolScriptTests.cs`, przypadek `hold-clock-of-the-helpers`.
 
 ## Plan Change Log
 
@@ -295,8 +347,53 @@ Zbiory „przed” (liczba nazw): dotnet 4868, vitest 2869, vitest-edge 184, nod
 **Live (not-applicable: live checks off):**
 - krok 14f `tools/check-netflix-dpad.ps1` na prawdziwym odtwarzaniu: przytrzymanie prawej trwa 1200 ms, a seria odczytów kończy się po 4000 ms, jak przed zmianą -- `not-applicable`, powód `live checks off`
 
+### Biegi (maszyna ALDER)
+
+Komenda każdego biegu jest w `%TEMP%\mediastation-briefs\backlog-67-dev-work\runs.txt`; logi w `%TEMP%\mediastation-briefs\`. Bieg przed scaleniem `master`: `dotnet test` na `1fc9dd60`, 09:11, kod 0, 222 s, 8222/8222 (`backlog-67-dev-test-1.log`). Czerwone biegi w tabeli to tylko stary kod (REQ-10); żaden test na nowym kodzie nie był czerwony. Live: `not-applicable`, `live checks off`.
+
+| Start | Commit | Kod | s | Bieg | Log |
+| --- | --- | --- | --- | --- | --- |
+| 11:25:05 | 2fc0e1eb | 0 | 186 | run-gates -SelfTest [5.1] 1/2 | `backlog-67-dev-test-2.log` |
+| 11:28:11 | 2fc0e1eb | 0 | 166 | run-gates -SelfTest [5.1] 2/2 | `backlog-67-dev-test-3.log` |
+| 11:30:57 | 2fc0e1eb | 0 | 211 | run-gates -SelfTest [7] 1/2 | `backlog-67-dev-test-4.log` |
+| 11:34:28 | 2fc0e1eb | 0 | 183 | run-gates -SelfTest [7] 2/2 | `backlog-67-dev-test-5.log` |
+| 11:37:31 | 2fc0e1eb | 0 | 237 | dotnet test (after review patches) | `backlog-67-dev-test-23.log` |
+| 12:24:54 | 2fc0e1eb | 0 | 277 | run-all-check-selftests 1/3 | `backlog-67-dev-test-6.log` |
+| 12:29:31 | 2fc0e1eb | 0 | 275 | run-all-check-selftests 2/3 | `backlog-67-dev-test-7.log` |
+| 12:34:06 | 2fc0e1eb | 0 | 280 | run-all-check-selftests 3/3 | `backlog-67-dev-test-8.log` |
+| 12:38:46 | 2fc0e1eb | 0 | 201 | run-pure-checks 1/3 | `backlog-67-dev-test-9.log` |
+| 12:42:07 | 2fc0e1eb | 0 | 191 | run-pure-checks 2/3 | `backlog-67-dev-test-10.log` |
+| 13:28:45 | 2fc0e1eb | 0 | 210 | run-pure-checks 3/3 | `backlog-67-dev-test-11.log` |
+| 13:48:39 | fd70bee1 | 0 | 201 | dotnet test ProcessPoolScriptTests (time repair) | `backlog-67-dev-test-31.log` |
+| 14:48:30 | fd70bee1 | 0 | 552 | run-all-check-selftests MS_GATE_PARALLEL=2 | `backlog-67-dev-test-12.log` |
+| 14:57:57 | fd70bee1 | 0 | 258 | run-pure-checks MS_GATE_PARALLEL=2 | `backlog-67-dev-test-13.log` |
+| 15:02:15 | fd70bee1 | 0 | 26 | web contracts, typecheck, test | `backlog-67-dev-test-14.log` |
+| 15:14:02 | fd70bee1 | 0 | 130 | npm run test:edge 1/3 | `backlog-67-dev-test-15.log` |
+| 15:26:46 | fd70bee1 | 0 | 125 | npm run test:edge 2/3 | `backlog-67-dev-test-16.log` |
+| 15:38:27 | fd70bee1 | 0 | 131 | npm run test:edge 3/3 | `backlog-67-dev-test-17.log` |
+| 15:42:50 | fd70bee1 | 0 | 496 | npm run test:edge VITEST_MAX_WORKERS=1 | `backlog-67-dev-test-18.log` |
+| 15:51:06 | fd70bee1 | 0 | 35 | old code of REQ-10 [5.1] part 5 | `backlog-67-dev-test-19.log` |
+| 15:51:42 | fd70bee1 | 1 | 62 | old code of REQ-10 [5.1] part 6 | `backlog-67-dev-test-20.log` |
+| 15:52:43 | fd70bee1 | 0 | 37 | old code of REQ-10 [7] part 5 | `backlog-67-dev-test-21.log` |
+| 15:53:20 | fd70bee1 | 1 | 71 | old code of REQ-10 [7] part 6 | `backlog-67-dev-test-22.log` |
+
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-Etap planu skończony 2026-12-28 na ALDER. Kod nie jest zmieniony. Gałąź ma `master` do `bdefa502`, a plan obejmuje REQ-10. Pomiary planu są w `## Design Notes`; biegu wszystkich zmian razem nie ma, więc czasy z podstawą „szacunek” potwierdza dopiero dev, a czas całej bramki dopiero bramka scalenia.
+**Zmiana.** Bramka i runner self-testów uruchamiają swoje dzieci w puli (`tools/process-pool.ps1`), 14 czystych checków i self-testy biegną równolegle, L3 ma do 6 workerów, a limit czasu kroku zawsze kończy się raportem (Job Object, odczyt współdzielony). Gałąź ma `master` do `cfabc55f` (z 5.2: jego limity i testy).
+
+**Pliki.**
+- `tools/process-pool.ps1` — nowy: pula, zatrzymanie drzewa, odczyt współdzielony.
+- `tools/run-gates.ps1` — pula, `Invoke-PureSteps`, nowe przypadki self-testu.
+- `tools/run-all-check-selftests.ps1` — pula, linie `ended`.
+- `tools/run-pure-checks.ps1` — nowy: czyste checki bez pełnej bramki.
+- `tools/check-watch-keys-prompt.ps1`, `tools/check-netflix-dpad/helpers.ps1`, `steps-14-watch-keys.ps1` — zegar podmienialny w teście.
+- `web/vitest.edge.config.ts`, `web/page/edge/edge-workers.test.ts` — workery L3.
+- `tests/MediaStation.Core.Tests/ProcessPoolScriptTests.cs`, `RunGatesSelfTestTests.cs` — testy.
+
+**Review.** Review w przebiegu: 29 ustaleń, 15 patch, 2 defer, 12 reject (`## Review Triage Log`). Niezależny review, część 1: P1-P11 zastosowane (`## Implementation Notes`). `followup_review_recommended: true`: poprawki o średniej wadze dotykają zatrzymania procesów i raportu przy błędzie, a ich część 2 jest osobnym review.
+
+**Ryzyka pozostałe.** Czas całej bramki i runner CI nie są zmierzone. `step-timeout-orphan` nie jest pokazany jako czerwony na starym kodzie. Progi zegarowe pod obciążeniem puli (DW-552, DW-NEW-backlog-67-2).
+
+`bmad-build-auto` jest przestarzały na rzecz `bmad-agent-dev` w trybie auto.

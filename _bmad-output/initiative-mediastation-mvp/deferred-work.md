@@ -6119,6 +6119,7 @@ evidence: trzy lensy przeglądu wskazały, że margines między czasem startu `p
 reason: nie wiadomo, czy któryś przypadek pada pod obciążeniem bramki (ok. 60 osieroconych `pwsh` z `humming-spire` też je zniekształca). Rozstrzygnięcie: kolejne bramki z `live-run [5.1]` i `[7]` w raporcie; przy pierwszym `CASE FAIL` jednego z tych przypadków bez zmiany kodu podnieść limit do 0.15 min i trzymania o 2-4 s (koszt ok. 10-15 s na edycję).
 owner: backlog
 status: open
+Update 2026-12-28 (auto), Dev backlog-67, ran on ALDER: self-testy biegną teraz w puli obok siebie, więc obciążenie obok `live-run` jest większe. Trzy biegi z rzędu w puli i bieg z limitem 2 były zielone. Status bez zmian.
 
 ### DW-567: seed ścieżki i znaczników strony urządzeń oraz reguła `occupiesScreen` niesprawdzone na żywym Netflixie (unverified)
 origin: Dev 7.9 (bmad-build-auto), 2026-12-23 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6860,6 +6861,7 @@ severity: medium
 reason: To te same błędy, które ticket poprawił w `probe-tiles.ps1`. `probe-moonlight.ps1` czyta listę procesów raz, z `-ErrorAction SilentlyContinue`. Gdy odczyt zawiedzie albo nie ma w nim dziecka, dziecko żyje dalej i nic tego nie mówi. Atrapa w self-teście liczy dzieci tylko po `ParentProcessId`, więc po ponownym użyciu pid może policzyć obcy, starszy proces i dać czerwony przypadek. `run-gates.ps1` też zatrzymuje drzewo z jednego odczytu (błąd odczytu przerywa tam skrypt, więc zostaje tylko lista bez dziecka). Brak czasu startu w atrapie daje czerwień w reprodukcji na `probe-tiles.ps1`: 5 razy na 1738 iteracji, z obcymi procesami `msedge`, `chrome` i MSBuild. Objaw jest taki sam jak w czerwonej bramce ticketu backlog-66, ale log bramki nie podaje procesu, więc przyczyna tamtej czerwieni jest wnioskiem. Naprawa: wzór z `Stop-ProbeTree` i `Start-ProbeStandIn` w `tools/probe-tiles.ps1`.
 owner: backlog
 status: open
+Update 2026-12-28 (auto), Dev backlog-67, ran on ALDER: część `tools/run-gates.ps1` jest naprawiona (zatrzymanie drzewa przez Job Object w `tools/process-pool.ps1`). Zostaje `tools/probe-moonlight.ps1`.
 
 ### DW-640: strona limitu po kliknięciu na bramie może wyjść jako `left-paths` zamiast `limit`
 origin: przegląd backlog-65 (bmad-build-auto, edge-case-hunter), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -6949,5 +6951,25 @@ source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-sam
 severity: medium
 evidence: `tools/process-pool.ps1` to nowy wspólny plik bramki i runnera self-testów. Reguła `tools/` nie wymienia go: nie jest checkiem, skryptem z `-SelfTest` ani modułem importowanym przez checki, więc zmiana tylko tego pliku nie wymaga w dev ani review żadnego biegu poza `dotnet test`, gdy ten jest wymagany. Żadna reguła nie prowadzi też do `tools/run-pure-checks.ps1`. `AGENTS.md` podaje ok. 2700 s kroków i czas sumy kroków; po tym tickecie czyste checki i self-testy biegną w puli i czasy są inne.
 reason: to pliki kontekstu agentów; zmienia je tylko Process Lead. Naprawa: reguła dla `tools/process-pool.ps1` (`run-gates.ps1 -SelfTest`, `run-all-check-selftests.ps1`, `run-pure-checks.ps1`), wzmianka o `run-pure-checks.ps1` i nowy czas bramki w `AGENTS.md` po pierwszej bramce scalenia z pulą.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-67-2: progi zegarowe `ring-back` i `fetch-interceptor` biegną pod obciążeniem puli (unverified)
+origin: niezależny przegląd backlog-67 (A9, A10), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/check-dpad-title-steps.ps1` (`ring-back`, `$elapsed -lt $RingGapMs`), `tools/check-checks-module.ps1` (przypadki `fetch-interceptor-live-*`)
+source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
+severity: medium (unverified)
+evidence: od backlog-67 czyste checki biegną w bramce równolegle. Progi 1250 ms i 9 s nie mają zmierzonego zapasu pod tym obciążeniem. Trzy biegi czystych checków w puli były zielone.
+reason: czerwień nie wystąpiła. Przy pierwszej czerwieni tych przypadków bez zmiany kodu: dać checkowi własną grupę w `$pureCheckGroups` albo zwiększyć próg.
+owner: backlog
+status: open
+
+### DW-NEW-backlog-67-3: self-test `run-gates.ps1` wypisuje `SELFTEST PASS`, gdy błąd przerywa pętlę przypadków
+origin: Dev backlog-67 (bmad-build-auto), bieg starego kodu REQ-10, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `tools/run-gates.ps1` (`Invoke-SelfTest`, pętla po przypadkach i linia `SELFTEST`)
+source_spec: `_bmad-output/backlog/story-pena-bramka-trwa-duzo-krocej-z-tymi-samymi-testami-plan.md`
+severity: low
+evidence: błąd kończący instrukcję w pętli (`IOException` z odczytu pliku) przerywa pętlę; skrypt wypisuje `SELFTEST PASS (10 cases)` po 3 przypadkach i kończy się kodem 0. Ta sama budowa pętli jest na `master` sprzed ticketu. Klasy xUnit `RunGatesSelfTestPart*Tests` liczą linie `PASS selftest`, więc `dotnet-test` to łapie; ręczny `-SelfTest` nie.
+reason: wada sprzed ticketu, poza jego celem. Naprawa: liczyć wykonane przypadki i dać `SELFTEST FAIL`, gdy liczba różni się od liczby przypadków.
 owner: backlog
 status: open
