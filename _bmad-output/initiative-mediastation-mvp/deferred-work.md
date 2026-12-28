@@ -6850,7 +6850,7 @@ severity: medium
 reason: Adapter pobiera okładki jedną po drugiej, zawsze od pierwszej gry, w jednym terminie 30 s razem z listą. Odpowiedź wysyła dopiero po ostatniej okładce. Gdy okładka nie przychodzi, pierwsze wczytanie trwa do 30 s, choć lista jest już znana, a następne gry nie dostają okładki przy żadnym odczycie. EXPERIENCE („Bez okładki”) mówi, że okładka pojawia się później bez ruchu siatki. Produkcja nie ma dziś czytnika gier, więc użytkownik tego jeszcze nie widzi. Naprawa zależy od tego, skąd czytnik bierze okładki: krótki termin jednej okładki, najpierw gry bez znanej okładki, małe zrównoleglenie albo lista przed okładkami (to zmienia regułę „dokładnie jedna odpowiedź”).
 owner: 3.11
 status: done 2026-12-28
-resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`. Sam klient pobiera brakujące okładki przed końcem `list`. Pierwszy odczyt dużej biblioteki może więc przekroczyć 30 s, a siatka zostaje wtedy z magazynu (ryzyko w planie 3.11).
+resolution: Ticket 3.11: czytnik `MoonlightListReader` czyta okładkę tylko z lokalnego pliku z `Boxart URL`, a adres `qrc:`, `http:` albo UNC i brak pliku dają grę bez nowej okładki od razu. Żadna okładka nie czeka więc na sieć. Gra bez nowej okładki zachowuje znaną, a log ma `moonlightCoversMissing`. Klient 6.2.0 pobiera brakujące okładki przed końcem `list` (następna wersja już nie, DW-NEW-3.11-3). Pierwszy odczyt dużej biblioteki może więc przekroczyć 30 s, a siatka zostaje wtedy z magazynu (ryzyko w planie 3.11).
 
 ### DW-638: okładka z komputera nie ma kontroli formatu, rozmiaru ani kosztu dużej biblioteki
 origin: niezależny przegląd 3.4 (bmad-review), 2026-12-27 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
@@ -7203,5 +7203,23 @@ location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`KeepGames`,
 source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
 severity: medium
 reason: `list --csv` pisze w stronie kodowej ANSI, więc gubi znaki spoza niej, na przykład niewidoczny znak do sortowania. Katalog odzyskuje tytuł tylko dla gry, którą już zna. Nowa gra, której magazyn Moonlight nie ma, dostaje tytuł z `?`. Siatka stawia ją na początku, a `stream` z tym tytułem jej nie uruchomi. Następny odczyt magazynu poprawia tytuł. Nikt nie sprawdził na żywym Moonlight, czy samo `list` zapisuje listę gier do magazynu. Naprawa: po `list` przeczytać magazyn jeszcze raz i wziąć z niego tytuł gry z `?`, albo najpierw sprawdzić przy odbiorze na UM760, czy problem występuje.
+owner: backlog
+status: open
+
+### DW-NEW-3.11-2: otwarcie ekranu komputera może obudzić uśpiony komputer
+origin: niezależny przegląd 3.11 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs` (`PlanGames`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
+severity: medium
+reason: `Moonlight.exe list` wysyła do znanego komputera pakiet Wake-on-LAN, zanim zacznie go szukać (źródła 6.2.0, `backend/computerseeker.cpp`, konstruktor `ComputerSeeker`; nikt nie sprawdził tego na żywo). `PlanGames` nie prosi o gry tylko wtedy, gdy ostatnia odpowiedź mówi „wyłączony”. Gdy stanu jeszcze nie ma, na przykład zaraz po starcie MediaStation, otwarcie ekranu uruchamia `list` i może obudzić komputer. AD-29 nic o tym nie mówi. Naprawa: `PlanGames` czeka na pierwszą dobrą odpowiedź (`Answered == true`), albo AD-29 zapisuje budzenie jako zamierzone. Najpierw sprawdzić przy odbiorze na UM760, czy uśpiony komputer się budzi.
+owner: backlog
+status: open
+
+### DW-NEW-3.11-3: następna wersja klienta podwaja cudzysłów w tytule i pobiera mniej okładek w czasie `list`
+origin: niezależny przegląd 3.11 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs` (`RowOf`), `src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs` (`Merged`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-prawdziwa-lista-gier-i-wasciwy-argument-hosta-w-poleceniach-plan.md`
+severity: medium
+reason: Gałąź `master` moonlight-qt (odczyt 2026-12-28) różni się od 6.2.0 w dwóch miejscach. `cli/listapps.cpp` podwaja cudzysłów w tytule i w adresie okładki. Tytuł `A "B"` przyjdzie wtedy jako `A ""B""`, zastąpi znany tytuł, a `stream` nie znajdzie gry do następnego odczytu magazynu. `backend/boxartmanager.cpp` przy końcu procesu porzuca okładki, które czekają na pobranie, więc jeden `list` pobierze ich tylko kilka. MediaStation przyjmuje każdą wersję od 6.2.0, więc problem zacznie się po aktualizacji Moonlight. Naprawa: dla nowszej wersji rozebrać podwojony cudzysłów (parser nie zna dziś wersji klienta) i sprawdzić, skąd brać brakujące okładki.
 owner: backlog
 status: open

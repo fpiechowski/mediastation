@@ -26,6 +26,20 @@ deferred:
     location: >-
       src/MediaStation.App/Hosts/Catalog/MoonlightCatalog.cs (KeepGames, Merged)
     severity: medium
+  - summary: >-
+      Otwarcie ekranu komputera bez znanego stanu może obudzić uśpiony komputer (DW-NEW-3.11-2).
+    evidence: |-
+      `ComputerSeeker` klienta 6.2.0 wysyła Wake-on-LAN do znanego komputera, a `PlanGames` pyta o gry także wtedy, gdy `Answered` to `null`.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.Moonlight.cs (PlanGames)
+    severity: medium
+  - summary: >-
+      Następna wersja klienta podwaja cudzysłów w tytule i pobiera mniej okładek w czasie `list` (DW-NEW-3.11-3).
+    evidence: |-
+      Gałąź `master` moonlight-qt: `printAppCSV` podwaja cudzysłów, a `BoxArtManager` porzuca czekające pobrania przy końcu procesu.
+    location: >-
+      src/MediaStation.App/Hosts/Catalog/MoonlightListCsv.cs (RowOf), MoonlightCatalog.cs (Merged)
+    severity: medium
 ---
 
 <intent-contract>
@@ -195,6 +209,47 @@ Decyzje `(auto)`, 2026-12-28:
   - `[medium]` `[defer]` Intencja a tytuły spoza ANSI dla nieznanych gier — Grupa „tytuł nowej gry spoza ANSI”: odłożone jako DW-NEW-3.11-1, bo stronę kodową ustala klient, a źródło `list --csv` ustala intencja (AD-29).
   - `[low]` `[reject]` Pierwsze otwarcie dużej biblioteki może przekroczyć 30 s — Termin 30 s ustala intencja. Następny odczyt ma już pobrane okładki. Ryzyko stoi w planie.
   - `[false]` `[reject]` DW-637 i DW-638 zamknięte z otwartymi częściami — Intencja przenosi leniwe ładowanie na odbiór UM760. Czytnik bierze okładki z dysku, więc kolejna pętla nie czeka na sieć.
+
+## Independent review
+
+2026-12-28 (auto), sesja `Review 3.11` (`bmad-review`), ran on ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home). Zakres: `3c4789d6..21540bd4`. Lensy: adversarial (15 uwag), edge-case-hunter (6), verification-gap (4). Lensy redakcyjne nie biegły, bo treść to kod. Razem 25 uwag: 12 patch, 3 defer, 10 reject. Commit poprawek: `c1c530cd`.
+
+Fakty o kliencie przegląd sprawdził w źródłach moonlight-qt v6.2.0 i `master` (`cli/listapps.cpp`, `backend/computerseeker.cpp`, `backend/boxartmanager.cpp`), nie na żywym Moonlight.
+
+**Patch:**
+
+- `[medium]` Ucięta okładka (adversarial 1, edge-case 2, 3 i 6). Klient 6.2.0 zapisuje PNG od razu do pliku docelowego i nigdy nie pobiera ponownie niepustego pliku. MediaStation zabija `list` po 30 s, więc sama może zostawić ucięty PNG, który zastąpi znaną okładkę. To zmienia odrzucenie tej uwagi w `## Review Triage Log`: przerwanie zapisu nie wymaga cudzego błędu. `MoonlightCovers` wymaga teraz końcowego bloku `IEND` w PNG. JPEG zostaje przy samej sygnaturze, bo klient zapisuje tylko PNG.
+- `[low]` Wiersz z pustym tytułem dawał grę, której `stream` nie uruchomi (adversarial 6). Parser liczy go jako zły wiersz.
+- `[low]` Potoki procesu zostawały otwarte do finalizacji (adversarial 8). `MoonlightListProcess` zamyka je po dobrym końcu.
+- `[medium]` Zamknięcie MediaStation w czasie `list` nie miało testu (adversarial 14, verification-gap 1). Nowy test: `The_end_of_MediaStation_cancels_a_running_list`.
+- `[medium]` Domyślne uruchomienie czytnika, folder roboczy i usunięte zmienne nie miały testu (adversarial 15, verification-gap 2). Nowy test uruchamia czytnik tak jak produkcja, z prawdziwym procesem `Moonlight.cmd`. Wywołanie w `CompositionRoot.StartRun` dalej sprawdza tylko test tekstu.
+- `[low]` Kolejność według scalonego tytułu nie miała testu (verification-gap 3). Test M3 sprawdza też kolejność.
+- `[low]` Limit rozmiaru w czytniku i plik otwarty przez klienta nie miały testu (verification-gap 4). Dodany jeden test.
+
+**Defer:**
+
+- `[medium]` `list` budzi uśpiony komputer (edge-case 4): DW-NEW-3.11-2. Naprawa zmienia Core, czego intencja zabrania.
+- `[medium]` Następna wersja klienta podwaja cudzysłów i pobiera mniej okładek (edge-case 1 i 5): DW-NEW-3.11-3. Bilet dotyczy 6.2.0. Opis w `resolution` DW-637 mówi teraz o 6.2.0.
+
+**Reject:**
+
+- `[low]` Zabicie `list` w czasie zapisu magazynu Moonlight (adversarial 2). Intencja każe zabić proces po terminie, a klient ma na ten przypadek kopię `hostsbackup`.
+- `[low]` `list` biegnie obok startu gry (adversarial 3). `list` trwa ok. 0,3 s (raport sondy), a intencja nie każe go przerywać.
+- `[low]` Zły wiersz usuwa znaną grę (adversarial 4). Bilet każe pominąć wiersz i zostawić resztę listy. Następny odczyt magazynu przywraca grę i jej ukrycie.
+- `[false]` Spacje po przecinkach w wierszach (adversarial 5). `printAppCSV` w 6.2.0 pisze pola wierszy bez spacji.
+- `[low]` Zamiana litery na podobną ukrywa zmianę tytułu (adversarial 7). Wymaga zmiany tytułu tylko o znak diakrytyczny spoza strony kodowej. Następny odczyt magazynu ją poprawia.
+- `[low]` Wyjście bez limitu rozmiaru (adversarial 9). Wymaga zepsutego programu na tym komputerze.
+- `[low]` Każda okładka jest czytana i liczona dwa razy (adversarial 10). To koszt, nie błąd. Płynność i rozmiar mierzy odbiór na UM760.
+- `[low]` Ścieżka profilu spoza strony kodowej (adversarial 11). Powód jak w `## Review Triage Log`.
+- `[low]` `moonlightCoversMissing` nie rozdziela przyczyn (adversarial 12). Intencja ustala pola tego wpisu.
+- `[low]` Testy M3 zależą od strony ANSI maszyny (adversarial 13). Powód jak w `## Review Triage Log`.
+
+**Dowody:**
+
+- `git merge-base --is-ancestor 3c4789d6 HEAD` -- kod 0, commit `21540bd4`.
+- `dotnet test --filter "Category!=Desktop"` -- kod 0, commit `c1c530cd`: 9291 testów, 0 czerwonych, 0 pominiętych (7 nowych przypadków). Log: `%TEMP%\mediastation-briefs\3.11-review-test-1.log`.
+- `git diff --name-only 3c4789d6704aa9db47a147a1e267368273832da9 HEAD -- apps.json input.json settings.json src/MediaStation.Core web tools` -- kod 0, commit `c1c530cd`, pusty wynik.
+- Testy web nie biegły, bo gałąź nie zmienia `web/` ani typów kontraktu. Punkty żywe i testy Desktop: `not-applicable`, `live checks off`. Pełna bramka biegnie przy scaleniu.
 
 ## Design Notes
 
