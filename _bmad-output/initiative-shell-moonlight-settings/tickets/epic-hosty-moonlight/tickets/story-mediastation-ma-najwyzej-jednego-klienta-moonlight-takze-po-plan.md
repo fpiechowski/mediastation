@@ -3,20 +3,50 @@ title: 'MediaStation ma najwyżej jednego klienta Moonlight, także po restarcie
 type: feature
 ticket: '12'
 created: '2026-12-28'
-status: ready-for-dev
-baseline_revision: ''
+status: built
+baseline_revision: '3ca6f0cf3aa6b2d72d7aa222aa706d2d9704b38d'
 route: full
 route_source: pinned
 risk: high
-review: ''
-review_source: ''
-lenses_ran: []
+review: thorough
+review_source: pinned
+lenses_ran: [blind-hunter, edge-case-hunter, verification-gap, intent-alignment]
 review_loop_iteration: 0
 followup_review_recommended: false
 context:
   - _bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md
 warnings: []
-deferred: []
+deferred:
+  - summary: >-
+      Start kafelka programu z `Moonlight.exe` po restarcie nie zamyka klienta, którego nie przejął żaden wpis.
+    evidence: |-
+      Obcego klienta zamyka tylko MoonlightHost przy swoim `StartApp`; kafelek programu startuje przez NativeAppHost. Dotyczy klienta z linią spoza
+      katalogu, z komputera ukrytego albo bez okna strumienia. Intencja i macierz (H1) mówią o `StartApp` wpisu `moonlight`.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs
+    severity: low
+  - summary: >-
+      Ogólne bloki `catch` hostów zapisują w logu cały wyjątek, nie tylko jego typ.
+    evidence: |-
+      `LogSearchFailed`, `moonlightProbeFailed`, `moonlightWatchFailed` i `Fail(command, ex)` były przed 3.12. Nie znaleziono drogi, którą tekst takiego
+      wyjątku ma ścieżkę programu; wyjątek startu procesu ma już tylko typ.
+    location: >-
+      src/MediaStation.App/Hosts/ProcessAppHost.cs
+    severity: low
+  - summary: >-
+      Druga gra wybrana, gdy pierwsza czeka na koniec klienta, dostaje `Busy` zamiast ją zastąpić.
+    evidence: |-
+      Reguła z 3.6 (`_request is not null` daje `Busy`) jest bez zmian; nowsza decyzja o kafelku anuluje czekającą grę.
+    location: >-
+      src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs
+    severity: low
+  - summary: >-
+      Host `native` zapisuje w logu pełną ścieżkę programu, także kafelka programu Moonlight.
+    evidence: |-
+      DW-NEW-3.12-1 w `deferred-work.md`; reguła DW-660 obejmuje w 3.12 tylko MoonlightHost.
+    location: >-
+      src/MediaStation.App/Hosts/Native
+    severity: low
 ---
 
 <intent-contract>
@@ -108,18 +138,18 @@ Narzędzia: `tools/check-moonlight-host.ps1` (`Get-NoClientProblems` i jego self
 ## Tasks & Acceptance
 
 **Execution:**
-- [ ] `src/MediaStation.Core/Contracts/AppCommands.cs`, `Messages.cs` -- dodaj `StopApp.Disconnect` (domyślnie `false`), `ProbeExisting.Games` (`[JsonIgnore]`, `hostId`, `gameId`, uuid, tytuł; `ToString()` bez tytułu) i `AppWindowAttached.Game` (`{ hostId, gameId }`, domyślnie `null`) -- host nie zna katalogu, a Core nie zna procesów.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs` (nowy) -- jedno miejsce reguły: kto jest klientem, kto ma żywego klienta, zamknięcie pozostałych, czekający start kafelka i jego krok `Settle` -- wszystkie drogi startu mają jedną regułę.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.MoonlightProgram.cs` -- start kafelka i restart idą przez tę regułę; ukrycie i usunięcie anulują czekający start; nieudane „Otwórz Moonlight” ustawia `_openFailure` -- M3–M6, T1–T5.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- `OnStartAnswer` i `SettleGame` czekają na koniec wszystkich klientów, nie tylko sesji -- M1, M2, T1.
-- [ ] `src/MediaStation.Core/Orchestrator/Orchestrator.Startup.cs`, `Orchestrator.Attach.cs` -- sonda sesji z grami nieukrytych komputerów (bez gier brak sondy), cel sesji z `Game`, wyrównanie `_entries`, powrót bez `origin`, druga adopcja zamykana -- A1–A5.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs`, `MoonlightHost.cs`, `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- adopcja sesji po grach z sondy, sprawdzenie celu przejętej sesji przy starcie, zamknięcie obcych klientów przed startem, `Disconnect` bez `quit` -- A1, A2, A5, H1–H4, M5.
-- [ ] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs`, `MoonlightCli.cs`, `src/MediaStation.App/CompositionRoot.cs` -- log bez ścieżki programu (tabela w Design Notes) -- DW-660.
-- [ ] `tests/MediaStation.Core.Tests/OrchestratorMoonlightClientTests.cs` (nowy) i istniejące testy Orchestratora -- każdy wiersz M, K, T i A po stronie Core; w tym test „kafelek programu z tym plikiem i gra” (note 12 z 3.8).
-- [ ] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs` -- wiersze A, H i L; test, że żadna droga zamknięcia poprzedniego klienta nie daje `QuitStarts`; nowe pola w obie strony. Testy, które dziś wymagają drugiego `stream` obok klienta bez okna, pełnej ścieżki albo braku drugiego odczytu procesów, opisują nową regułę.
-- [ ] `tools/check-moonlight-host.ps1`, `tools/check-home-s10.ps1`, `tools/coverage-map.json` -- pola logu po DW-660 i nowa nazwa testu M3 -- check nie może czytać pola, którego nie ma.
-- [ ] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.12, <data> (auto)]` w AD-30 („Po restarcie MediaStation”, „Jeden klient naraz”, „Kafelek programu z `Moonlight.exe`”) i w AD-5 („Zmiana w initiative-shell-moonlight-settings”) -- tylko znaczniki, bez zmiany reguł.
-- [ ] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-308 i DW-660: rozstrzygnięcie i `status: done <data>`; nowy `DW-NEW-3.12-1` (low, owner `backlog`): host `native` zapisuje pełną ścieżkę programu.
+- [x] `src/MediaStation.Core/Contracts/AppCommands.cs`, `Messages.cs` -- dodaj `StopApp.Disconnect` (domyślnie `false`), `ProbeExisting.Games` (`[JsonIgnore]`, `hostId`, `gameId`, uuid, tytuł; `ToString()` bez tytułu) i `AppWindowAttached.Game` (`{ hostId, gameId }`, domyślnie `null`) -- host nie zna katalogu, a Core nie zna procesów.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightClient.cs` (nowy) -- jedno miejsce reguły: kto jest klientem, kto ma żywego klienta, zamknięcie pozostałych, czekający start kafelka i jego krok `Settle` -- wszystkie drogi startu mają jedną regułę.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.cs`, `Orchestrator.Settings.cs`, `Orchestrator.MoonlightProgram.cs` -- start kafelka i restart idą przez tę regułę; ukrycie i usunięcie anulują czekający start; nieudane „Otwórz Moonlight” ustawia `_openFailure` -- M3–M6, T1–T5.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.MoonlightSession.cs` -- `OnStartAnswer` i `SettleGame` czekają na koniec wszystkich klientów, nie tylko sesji -- M1, M2, T1.
+- [x] `src/MediaStation.Core/Orchestrator/Orchestrator.Startup.cs`, `Orchestrator.Attach.cs` -- sonda sesji z grami nieukrytych komputerów (bez gier brak sondy), cel sesji z `Game`, wyrównanie `_entries`, powrót bez `origin`, druga adopcja zamykana -- A1–A5.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightCli.cs`, `MoonlightHost.cs`, `src/MediaStation.App/Hosts/ProcessAppHost.cs` -- adopcja sesji po grach z sondy, sprawdzenie celu przejętej sesji przy starcie, zamknięcie obcych klientów przed startem, `Disconnect` bez `quit` -- A1, A2, A5, H1–H4, M5.
+- [x] `src/MediaStation.App/Hosts/Moonlight/MoonlightHost.cs`, `MoonlightCli.cs`, `src/MediaStation.App/CompositionRoot.cs` -- log bez ścieżki programu (tabela w Design Notes) -- DW-660.
+- [x] `tests/MediaStation.Core.Tests/OrchestratorMoonlightClientTests.cs` (nowy) i istniejące testy Orchestratora -- każdy wiersz M, K, T i A po stronie Core; w tym test „kafelek programu z tym plikiem i gra” (note 12 z 3.8).
+- [x] `tests/MediaStation.Core.Tests/MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs` -- wiersze A, H i L; test, że żadna droga zamknięcia poprzedniego klienta nie daje `QuitStarts`; nowe pola w obie strony. Testy, które dziś wymagają drugiego `stream` obok klienta bez okna, pełnej ścieżki albo braku drugiego odczytu procesów, opisują nową regułę.
+- [x] `tools/check-moonlight-host.ps1`, `tools/check-home-s10.ps1`, `tools/coverage-map.json` -- pola logu po DW-660 i nowa nazwa testu M3 -- check nie może czytać pola, którego nie ma.
+- [x] `_bmad-output/initiative-mediastation-mvp/architecture-mediastation/architecture-mediastation.md` -- dopisz `[zbudowane, ticket 3.12, <data> (auto)]` w AD-30 („Po restarcie MediaStation”, „Jeden klient naraz”, „Kafelek programu z `Moonlight.exe`”) i w AD-5 („Zmiana w initiative-shell-moonlight-settings”) -- tylko znaczniki, bez zmiany reguł.
+- [x] `_bmad-output/initiative-mediastation-mvp/deferred-work.md` -- DW-308 i DW-660: rozstrzygnięcie i `status: done <data>`; nowy `DW-NEW-3.12-1` (low, owner `backlog`): host `native` zapisuje pełną ścieżkę programu.
 
 **Acceptance Criteria:**
 - E03-REQ-15: WHEN użytkownik uruchamia dowolny wpis z klientem Moonlight, a inny wpis ma żywego klienta, Orchestrator shall wysłać `StartApp` dopiero po `ProcessExited` każdego takiego wpisu.
@@ -132,9 +162,80 @@ Narzędzia: `tools/check-moonlight-host.ps1` (`Get-NoClientProblems` i jego self
 
 ## Implementation Notes
 
+Etap dev na ALDER (`B760 Pro RS/D4`), 2026-12-28, bez subagentów implementacji (bieg `full`).
+
+**Pliki.** Nowe: `Orchestrator.MoonlightClient.cs`, `tests/MediaStation.Core.Tests/OrchestratorMoonlightClientTests.cs`. Zmienione w Core: `AppCommands.cs`, `Messages.cs`, `Orchestrator.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.MoonlightSession.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Startup.cs`. W App: `ProcessAppHost.cs`, `MoonlightHost.cs`, `MoonlightCli.cs`, `CompositionRoot.cs`.
+
+**Decyzje (auto).**
+- `Orchestrator.Settings.cs` i `Orchestrator.MoonlightProgram.cs` zostają bez zmian. Czekający start ocenia jeden krok `SettleClientStart` po każdym komunikacie, więc widzi też ukrycie, usunięcie i zmianę programu.
+- Core pomija adopcję sesji bez `Game` albo z grą, której nie ma w katalogu: bez celu sesji nie ma czego pokazać.
+- `restartApp` wpisu z klientem czeka na innego klienta tak jak `launchApp`; nowsza decyzja albo nowy restart go zastępuje.
+- `MoonlightCli.HostEnabledFields` dostaje wybór użytkownika i `moonlightExe` osobno, bo `programSource` je rozróżnia.
+- `appLaunch.commandLine` ma samą nazwę pliku z argumentami; `workingDirectory` znika z `appLaunch` i `moonlightQuit`.
+- Dawny wpis dalej zapisuje `host` z `apps.json` w logu jak dziś.
+
+**Zaskoczenia.** `appWindowAttached` ma w JSON nowe pole `game`; test kontraktu z dokładnym JSON opisuje teraz ten kształt. `stopApp` pisze `disconnect` tylko przy `true`, więc test regresji stron zostaje bez zmian. Host czyta okna przed zamknięciem obcego klienta tylko wtedy, gdy jest co przejąć albo zamknąć, bo inaczej odczyt okien przy przejęciu przestaje być pierwszy (testy `HostSessionRaceTests`).
+
+**Po przeglądzie.** Sonda może przejąć klienta w czasie, gdy start zamyka obcych. Host czyta więc sesję wpisu przed procesami sesji i nie zabija klienta, który w międzyczasie stał się sesją. `moonlightStartFailed` z `previousStillRuns` ma `pid`.
+
+
 ## Plan Change Log
 
 ## Review Triage Log
+
+### 2026-12-28 — Review pass
+- verdicts: 50 findings — high 0, medium 2, low 44, false 4, maybe-false 0
+- findings:
+  - `[medium]` `[patch]` B1: wolna sonda przejmuje starego klienta w czasie jego zamykania przez start i start nowej gry pada — potwierdził to czerwony `A_probe_racing_a_start_gives_one_session_and_no_process_start`; host czyta sesję wpisu przed procesami sesji i nie zabija klienta, który w międzyczasie stał się sesją
+  - `[low]` `[reject]` B2: dwie gry o tym samym tytule, start drugiej przed faktem adopcji kończy się terminem — dwie gry o tym samym tytule na jednym komputerze są rzadkie i sam Moonlight ich nie rozróżnia; naprawa wymaga porównania tytułów w Core
+  - `[low]` `[defer]` B3: kafelek programu po restarcie działa obok klienta, którego nikt nie przejął — wpis 1 w `deferred`
+  - `[low]` `[reject]` B4: przed pierwszym wyszukiwaniem Core nie zna folderu domyślnego — tylko sekundy po starcie, bez `moonlightExe` i wyboru; decyzja planu; naprawa dodaje Core drugą drogę do ścieżki
+  - `[low]` `[reject]` B5: klient, którego nie da się otworzyć, jest pomijany bez wpisu — WMI nie zwraca linii procesu bez praw, więc żywy klient z listy otwiera się; naprawa wymaga drugiego odczytu procesów
+  - `[low]` `[patch]` B6: obcy klient, który przeżył zabicie, nie ma diagnozy — `moonlightStartFailed` z `previousStillRuns` ma teraz `pid`; test H2 go sprawdza
+  - `[low]` `[reject]` B7: powód `unknownLine` myli przy klientach ze znaną linią — tylko etykieta w logu; nowe wartości to nowe gałęzie
+  - `[low]` `[reject]` B8: który klient zostaje po restarcie, zależy od kolejności sond — dwóch klientów przy restarcie jest tylko po ręcznym starcie; plan A4 mówi, że drugi dostaje `StopApp`
+  - `[low]` `[reject]` B9: adopcja zależy od gier w pamięci przy starcie — plan A1: grę zna katalog, a jego pamięć trwa między uruchomieniami
+  - `[low]` `[reject]` B10: czekający start kafelka nie ma sygnału na ekranie — decyzja planu: kafelek zostaje `NotRunning`, aby termin `Starting` nie biegł; czekanie trwa zwykle około sekundy
+  - `[low]` `[reject]` B11: restart znika bez `IgnoredIntent`; restart dawnego wpisu wysyła `quit` — nowsza decyzja wygrywa; `quit` przy „Uruchom ponownie” to intencja („Never”)
+  - `[low]` `[reject]` B12: każdy start płaci odczyt procesów i dzieli termin okna — decyzja planu: jeden odczyt na `StartApp`; zamknięcie mieści się w `HostStopBudget`
+  - `[low]` `[defer]` B13: tekst wyjątku dalej trafia do logu w ogólnych blokach — wpis 2 w `deferred`
+  - `[low]` `[patch]` B14: kontrola ścieżki w M3 rozróżnia wielkość liter — `IndexOf` z `OrdinalIgnoreCase`
+  - `[low]` `[patch]` B15: podwójny znacznik w AD-30; nowe pola kontraktów poza architekturą — znacznik scalony; pola kontraktów idą w `Open` handoffu, bo plan pozwala tylko na znaczniki
+  - `[low]` `[reject]` B16: plan nie pokazuje weryfikacji — dotyczy pliku planu w trakcie biegu, bez wady w kodzie
+  - `[medium]` `[patch]` E1: sonda sesji rejestruje starego klienta w czasie zamykania — jak B1
+  - `[low]` `[reject]` E2: `OpenCandidate` zwraca `null` dla żywego klienta — jak B5
+  - `[low]` `[reject]` E3: Core odrzuca przejętą sesję, a host ją trzyma — tylko gdy katalog zmieni się w sekundach między startem a sondą; `StopApp` z sondy łamie A2
+  - `[low]` `[reject]` E4: komputer ukryty między sondą a faktem adopcji — okno to sekundy po starcie, bez użytkownika w ustawieniach
+  - `[low]` `[reject]` E5: brak folderu domyślnego przed wyszukiwaniem — jak B4
+  - `[low]` `[reject]` E6: dwie gry o tym samym tytule, adopcja bierze pierwszą — jak B2; plan mówi „pierwsza z listy”
+  - `[low]` `[defer]` E7: kafelek programu nie zamyka obcego klienta — jak B3
+  - `[low]` `[defer]` E8: `launchGame` w czasie czekania gry dostaje `Busy` — wpis 3 w `deferred`
+  - `[low]` `[defer]` E9: tekst wyjątku w ogólnych blokach — jak B13
+  - `[low]` `[patch]` V1: brak testu „Otwórz Moonlight” z ukrytym kafelkiem — test `Open_Moonlight_works_while_the_tile_of_the_whole_app_is_hidden`
+  - `[low]` `[patch]` V2: brak testu restartu zastąpionego nowszym wyborem — test `A_newer_choice_during_a_restart_takes_the_place_of_the_restart`
+  - `[low]` `[patch]` V3: brak testu adopcji w drugiej kolejności — test `A_second_client_that_is_adopted_after_the_session_is_disconnected`
+  - `[low]` `[patch]` V4: brak asercji `UnmuteProcessTree` przed zamknięciem — asercja kolejności w `Every_client_closes_before_the_next_one_starts_with_no_quit`
+  - `[low]` `[patch]` V5: brak testu klienta `Failed` z żywym procesem — test `A_failed_client_with_a_live_process_ends_before_the_next_start`
+  - `[low]` `[patch]` V6: brak testu ponownej próby po nieudanym zamknięciu — test `A_new_choice_after_a_failed_close_tries_the_close_again`
+  - `[low]` `[patch]` V7: brak testu startu kafelka w czasie oceny końca sesji — test `A_tile_start_while_the_end_of_the_session_is_asked_about_waits_for_its_exit_and_gives_no_outcome`
+  - `[low]` `[patch]` V8: brak testu fokusu po grze otwartej po adopcji — test `After_a_game_that_the_user_opened_the_focus_goes_to_that_game_again`
+  - `[low]` `[patch]` V9: brak testu klienta z programu znalezionego przez wyszukiwanie — test `The_program_that_the_search_found_makes_its_tile_a_client`
+  - `[low]` `[patch]` V10: brak testu tego samego tytułu na innym komputerze — trzeci wiersz `A_session_start_takes_over_the_adopted_client_of_its_own_game_only`
+  - `[low]` `[patch]` V11: A5 sprawdzone tylko w połowie — test `A_start_takes_the_adopted_window_of_its_own_game_only`
+  - `[low]` `[patch]` V12: brak testu dwóch klientów jednego wpisu — test `A_start_takes_over_one_of_two_clients_of_the_entry_and_closes_the_other`
+  - `[low]` `[defer]` I1: host `native` zapisuje ścieżkę programu Moonlight — wpis 4 w `deferred`, DW-NEW-3.12-1
+  - `[false]` `[reject]` I2: log dawnego wpisu ma `host` i tytuł — pochodzą z `apps.json`, nie z katalogu, a kryterium DW-660 mówi o katalogu; tytuł sesji jest dalej ukryty
+  - `[low]` `[defer]` I3: tekst wyjątku w ogólnych blokach — jak B13
+  - `[low]` `[reject]` I4: test prywatności sprawdza tylko folder — ukrycie tytułu sesji sprawdzają testy z 3.6, a nowy kod nie zapisuje nazw komputerów
+  - `[false]` `[reject]` I5: sonda przy starcie prowadzi do zamknięcia — sonda niczego nie zamyka; zamyka Orchestrator według A4
+  - `[low]` `[reject]` I6: zależność od kolejności sond — jak B8
+  - `[false]` `[reject]` I7: host zamyka więcej niż „klienta spoza wpisów” — klient, którego nie trzyma żadna sesja i którego ten start nie przejmuje, nie jest klientem żadnego wpisu; znane zamyka wcześniej Orchestrator
+  - `[low]` `[defer]` I8: obcy klient między restartem a startem kafelka programu — jak B3
+  - `[low]` `[reject]` I9: adopcja zależy od pamięci katalogu — jak B9
+  - `[low]` `[reject]` I10: `alder` w fixture'ach — zastępcza nazwa istniejącego riga sprzed 3.12
+  - `[low]` `[reject]` I11: czekający kafelek bez migawki — jak B10
+  - `[false]` `[reject]` I12: DW-660 zamknięte mimo hosta `native` — `resolution` mówi, że `native` nie jest objęty, i wskazuje DW-NEW-3.12-1
+  - `[low]` `[reject]` I13: brak testu od restartu do liczby procesów — wymaga żywego Moonlight; punkt żywy przy odbiorze epiki na UM760
 
 ## Design Notes
 
@@ -192,8 +293,42 @@ Każdy przebieg testów (także `npm run contracts` i self-testy) trzyma mutex `
 
 ## Auto Run Result
 
-Status: ready-for-dev
+Status: built
 
-- Etap planu na ALDER (płyta `B760 Pro RS/D4`), 2026-12-28, baza `8eb04151dd021c0de3cfe841aa367119db10c22f`.
-- Nie uruchomiono testów, buildu ani self-testów. Etap zmienił tylko ten plik.
-- Ryzyka: kilka kroków Core i hosta zmienia się razem; prawdziwego klienta i restartu nie sprawdza żaden test, tylko odbiór na UM760. Wyjątek WMI przy starcie dalej pozwala na drugiego klienta (H4, jak dziś).
+Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, baza `3ca6f0cf3aa6b2d72d7aa222aa706d2d9704b38d`.
+
+**Zmiana.** MediaStation ma najwyżej jednego klienta Moonlight. Orchestrator zamyka poprzedniego klienta bez `quit` i wysyła `StartApp` dopiero po jego `ProcessExited`. Po restarcie przejmuje klienta `stream <uuid> <gra>` jako sesję w tle, a MoonlightHost zamyka obcego klienta przed startem. Log hosta nie ma ścieżki programu (DW-660).
+
+**Pliki.**
+- `Orchestrator.MoonlightClient.cs` (nowy) -- reguła jednego klienta i czekający start.
+- `AppCommands.cs`, `Messages.cs` -- `StopApp.Disconnect`, `ProbeExisting.Games`, `AppWindowAttached.Game`.
+- `Orchestrator.cs`, `Orchestrator.Launch.cs`, `Orchestrator.Stop.cs`, `Orchestrator.MoonlightSession.cs`, `Orchestrator.Attach.cs`, `Orchestrator.Startup.cs` -- wszystkie drogi startu, adopcja sesji i drugiej kopii.
+- `MoonlightHost.cs`, `MoonlightCli.cs`, `ProcessAppHost.cs`, `CompositionRoot.cs` -- adopcja po grach, obcy klient, `Disconnect`, log bez ścieżki.
+- `OrchestratorMoonlightClientTests.cs` (nowy), `MoonlightHostTests.cs`, `MoonlightCliTests.cs`, `MoonlightPrivacyTests.cs`, `CoreMessageContractTests.cs` -- macierz M, K, T, A, H, L.
+- `check-moonlight-host.ps1`, `check-home-s10.ps1`, `coverage-map.json` -- pola logu po DW-660.
+- `architecture-mediastation.md` (tylko znaczniki), `deferred-work.md` (DW-308 i DW-660 zamknięte, nowy DW-NEW-3.12-1).
+
+**Przegląd (thorough, 4 soczewki, 50 znalezisk).**
+- Poprawione: 1 `medium` (wyścig sondy i startu, B1 i E1), 15 `low` (`pid` w `previousStillRuns`, kontrola ścieżki w M3, podwójny znacznik w AD-30, 12 luk w testach).
+- Odłożone: 4 wpisy `low` w `deferred` (kafelek programu i obcy klient; całe wyjątki w ogólnych blokach `catch`; `Busy` dla drugiej gry w czasie czekania; ścieżka w logu hosta `native`).
+- Odrzucone: pozostałe znaleziska; powód każdego jest w `## Review Triage Log`.
+
+**Przegląd uzupełniający:** `followup_review_recommended: false` (poprawki: `high` 0, `medium` 1, `low` 15).
+
+**Weryfikacja** (mutex `Local\MediaStation.Gate`; logi w `%TEMP%\mediastation-briefs\`).
+- `3.12-dev-test-1.log`: błąd kompilacji (`CS7036`, `MoonlightHostTests.cs` 942 i 949); żaden test nie ruszył.
+- `3.12-dev-test-2.log`: 8 czerwonych z 8300 (projekt Core): `Start_after_an_adoption_whose_window_is_gone_starts_a_new_stream_and_closes_the_old_client`, `A_stop_during_a_start_that_adopts_fails_the_start_and_starts_nothing(moonlight)`, `A_stop_during_a_start_that_adopts_starts_nothing_when_the_window_read_fails(moonlight)`, `Without_own_websites_the_netflix_session_is_the_one_from_before_ticket_2_1` (2 warianty), `Start_after_an_adopting_probe_reports_the_same_window_without_a_second_search`, `A_probe_racing_a_start_gives_one_session_and_no_process_start`, `Start_whose_reuse_of_an_adopted_session_throws_logs_the_error_and_starts_a_new_stream`.
+- `3.12-dev-test-3.log`: 1 czerwony z 9006: `A_probe_racing_a_start_gives_one_session_and_no_process_start` (wyścig, poprawiony).
+- `3.12-dev-test-4.log` (`npm test`): 3043 z 3043. `3.12-dev-test-5.log` (`npm run test:edge`): 206 z 206.
+- `3.12-dev-test-6.log`: 1 czerwony z 9021: `A_failed_client_with_a_live_process_ends_before_the_next_start` (błąd ustawienia nowego testu, poprawiony).
+- `3.12-dev-test-7.log`: `dotnet test --filter "Category!=Desktop"` 9021 z 9021, kod 0.
+- `npm ci`, `npm run contracts`, `npm run typecheck`, `npm run build:shell`: kod 0.
+- `check-moonlight-host.ps1 -SelfTest`, `check-home-s10.ps1 -SelfTest`: kod 0.
+- `test-coverage-map.ps1` bez `-InventoryDir`: kod 1, tylko 64 linie `no inventory for runner`, jak w planie.
+- `git diff --name-only` dla `apps.json`, `input.json`, `settings.json`: pusty.
+- Punkty żywe: `not-applicable` (`live checks off`).
+
+**Ryzyka.**
+- Prawdziwego klienta Moonlight i restartu nie sprawdza żaden test; zostaje odbiór na UM760.
+- Sonda, która przejmie klienta w trakcie jego zabijania (po ostatnim sprawdzeniu), dalej może dać błąd startu. Okno jest małe i tylko w pierwszych sekundach po starcie MediaStation.
+- Wyjątek WMI przy starcie dalej pozwala na drugiego klienta (H4, jak dziś).
