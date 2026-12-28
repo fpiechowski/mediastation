@@ -31,6 +31,13 @@ deferred:
       tests/MediaStation.Core.Tests/InstallScriptTests.cs:375
     severity: medium
   - summary: >-
+      DW-NEW-2.13-2: obserwator fokusu nie słyszy zmiany fokusu w roocie dodanym po fokusie i w roocie, który zatrzymuje zdarzenia.
+    evidence: |-
+      Headless Edge, ALDER: niezależny przegląd 2.13; przed ticketem te przypadki też nie działały.
+    location: >-
+      web/page/runtime/text-focus.ts (listen, onFocusIn)
+    severity: low
+  - summary: >-
       DW-NEW-2.13-3: strona, która w blur pola przenosi fokus na inne zwykłe pole, dostaje na końcu fałszywe textFocus false.
     evidence: |-
       Headless Edge, ALDER: [true, true, false] przy polu z fokusem, tak samo na bc39de1c; niezależny przegląd 2.13.
