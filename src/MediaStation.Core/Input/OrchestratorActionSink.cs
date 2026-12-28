@@ -38,6 +38,14 @@ public sealed class OrchestratorActionSink : IActionSink, IInputHubErrorSink
         _post(action);
     }
 
+    /// <summary>Puts a button of a learning step in the queue of the Orchestrator, with no log entry (AD-28, E04-REQ-09).</summary>
+    public void Observe(RawButtonObserved button)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+
+        _post(button);
+    }
+
     /// <summary>Loguje porażkę huba; nie wkłada nic do kolejki Orchestratora.</summary>
     public void Report(InputHubError error) => _log.Report(error);
 }

@@ -78,6 +78,9 @@ export const TILES = [
   tile('pc', 'game', 'moonlightGame', 'SALON-PC'),
 ];
 
+/** The eight functions of the remote; Home and Keyboard are learned. */
+export const REMOTE = ['ok', 'back', 'home', 'keyboard', 'up', 'down', 'left', 'right'].map((fn) => ({ function: fn, learned: fn === 'home' || fn === 'keyboard' }));
+
 export const settings = (rev: number, language: Language, tiles: object[] = TILES, userName = 'Ola', extra: object = {}) => ({
   rev,
   language,
@@ -87,6 +90,7 @@ export const settings = (rev: number, language: Language, tiles: object[] = TILE
   autostart: { enabled: true, problem: null },
   tiles,
   userName,
+  remote: REMOTE,
   ...extra,
 });
 
@@ -208,11 +212,11 @@ export const OUTSIDE = `[...document.querySelectorAll('.header, .clock, .setting
   .map((element) => element.className + ': ' + JSON.stringify(element.getBoundingClientRect()))`;
 
 /** Saves the screenshot of the page and checks its size: the window times the scale. */
-export async function shoot(current: EdgeRun, name: string, size: (typeof SCALES)[number]): Promise<void> {
+export async function shoot(current: EdgeRun, name: string, size: (typeof SCALES)[number], dir: string = SHOTS_DIR): Promise<void> {
   expect(await evaluate(current, OUTSIDE), name).toEqual([]);
   const reply = await current.cdp.send('Page.captureScreenshot', { format: 'png' }, { timeoutMs: SETTLE_LIMIT_MS });
   const png = Buffer.from(reply.data as string, 'base64');
-  writeFileSync(join(SHOTS_DIR, `${name}.png`), png);
+  writeFileSync(join(dir, `${name}.png`), png);
   // The header chunk of a PNG: the width and the height are at bytes 16 and 20.
   expect([png.readUInt32BE(16), png.readUInt32BE(20)], name).toEqual([size.width * size.scale, size.height * size.scale]);
 }

@@ -86,7 +86,8 @@ public sealed record ShellSettings(
     ClockFormat Clock,
     AutostartSettings Autostart,
     IReadOnlyList<SettingsTile> Tiles,
-    string UserName)
+    string UserName,
+    IReadOnlyList<RemoteButtonState> Remote)
 {
     // The typed texts are in no ToString() (E01-REQ-12).
     public override string ToString() =>
@@ -105,7 +106,11 @@ public sealed record ShellSettings(
 [JsonDerivedType(typeof(RemoveTile), "removeTile")]
 [JsonDerivedType(typeof(AddProgram), "addProgram")]
 [JsonDerivedType(typeof(SetProgram), "setProgram")]
+[JsonDerivedType(typeof(ResetRemote), "resetRemote")]
 public abstract record SettingChange;
+
+/// <summary>Remove all learned buttons (E04-REQ-07); the Shell asks after its dialog.</summary>
+public sealed record ResetRemote : SettingChange;
 
 /// <summary>Hide or show a tile. A running application is closed before it is hidden (AD-25).</summary>
 public sealed record SetTileHidden(string AppId, bool Hidden) : SettingChange;

@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using MediaStation.Core.Config;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 using MediaStation.Core.Logging;
 
 namespace MediaStation.App.Config;
@@ -14,6 +15,9 @@ internal sealed record ConfigLoad(ConfigResult Result, bool HasTechnicalFile, IR
 {
     /// <summary>The language choice of a readable <c>preferences.json</c>, also when another file has an error; <c>auto</c> without one (E04-REQ-20).</summary>
     public UiLanguage FileLanguage { get; init; } = UiLanguage.Auto;
+
+    /// <summary>The learned buttons of a readable <c>preferences.json</c>, also when another file has an error: they work on the config error screen too (AD-28).</summary>
+    public IReadOnlyList<LearnedButton> FileLearned { get; init; } = [];
 }
 
 /// <summary>
@@ -47,6 +51,7 @@ internal static class ConfigLoader
         }
 
         var fileLanguage = UiLanguage.Auto;
+        IReadOnlyList<LearnedButton> fileLearned = [];
         if (!calibration)
         {
             var preferences = Read(configDir, Preferences.FileName, bytes);
@@ -56,6 +61,7 @@ internal static class ConfigLoader
             if (preferences is ConfigFileState.Present && startup.Preferences is { } read)
             {
                 fileLanguage = read.Language;
+                fileLearned = read.Learned;
             }
 
             result = WithPreferences(result, startup, log);
@@ -89,7 +95,7 @@ internal static class ConfigLoader
             result = result with { Config = withIcons };
         }
 
-        return new ConfigLoad(result, hasTechnicalFile, result.Config is null ? [] : bytes) { FileLanguage = fileLanguage };
+        return new ConfigLoad(result, hasTechnicalFile, result.Config is null ? [] : bytes) { FileLanguage = fileLanguage, FileLearned = fileLearned };
     }
 
     private static ConfigResult WithPreferences(ConfigResult result, StartupResult startup, ILog log)
@@ -126,6 +132,7 @@ internal static class ConfigLoader
 
         LogOverriddenOrder(registry.Apps, startup.Preferences!, log);
         LogOverriddenTitles(registry.Apps, startup.Preferences!, log);
+        LogOverriddenLearned(config.Input, startup.Preferences!, log);
         return result with { Config = config with { Apps = registry, Preferences = startup.Preferences!, InitialPreferences = startup.Initial, InternalMoonlightAppId = internalMoonlightId } };
     }
 
@@ -150,6 +157,15 @@ internal static class ConfigLoader
             {
                 log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = $"tiles.{app.Id}.title" });
             }
+        }
+    }
+
+    // A learned button changes what input.json says only for a usage that the file gives one device (E04-REQ-06). One entry, with no code.
+    private static void LogOverriddenLearned(InputConfig input, Preferences preferences, ILog log)
+    {
+        if (preferences.Learned.Any(button => InputMap.Overrides(input, button)))
+        {
+            log.Info(Src, "settingOverridden", new Dictionary<string, object?> { ["key"] = "remote.learned" });
         }
     }
 

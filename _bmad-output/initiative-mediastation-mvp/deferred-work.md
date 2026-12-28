@@ -7028,3 +7028,22 @@ severity: low
 reason: krok `check-checks-module [5.1]` był czerwony: `CASE FAIL idle-facts-reads-after-window`, `InputIdleS 0 s, idle before the call 78 ms`. Ten sam przypadek w edycji 7 tego samego przebiegu przeszedł, a gałąź 2.12 nie zmienia `tools/`. Przypadek uznaje wejście w czasie wywołania tylko wtedy, gdy czas bezczynności po wywołaniu jest krótszy niż przed nim. Gdy ostatnie wejście było 78 ms przed wywołaniem, następne wejście w czasie okna 2 s zwykle nie spełnia tego warunku, więc wynik to `FAIL`, a nie `inconclusive`. Wniosek jest z kodu i z logu; nikt nie odtworzył tego celowo. Naprawa: uznać wejście w czasie wywołania, gdy czas po wywołaniu jest krótszy niż czas przed nim plus czas trwania wywołania.
 owner: backlog
 status: open
+
+### DW-NEW-4.1-1: usage HID czytany z surowych bajtów, więc pilot z innym formatem raportu daje złą naukę albo brak odpowiedzi
+origin: niezależny przegląd 4.1 (bmad-review), 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Platform/Input/RawInputBody.cs` (`TryReadHidUsage`), `src/MediaStation.Core/Input/InputPolicy.cs` (`OnHidConsumer`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
+severity: medium (unverified)
+reason: Czytnik zakłada, że raport Consumer to 16-bitowy usage: dwa bajty bez report ID albo bajty 1–2 po report ID. Do biletu 4.1 usage liczył się tylko dla urządzenia `remote` z `input.json`. Od 4.1 liczy się dla każdego urządzenia. Są dwa inne formaty. (1) Raport to mapa bitów, częsta w klawiaturach. Wtedy maska bitów staje się „usage”: można ją nauczyć jako przycisk, a bit głośności albo zasilania omija listę systemową AD-28. (2) Raport ma dwa bajty z report ID. Wtedy zwolnienie nigdy nie daje usage 0, więc krok nauki nie dostaje odpowiedzi i kończy się ciszą. Wniosek jest z kodu; nikt nie zmierzył takiego urządzenia. Naprawa: czytać usage przez `HidP_GetUsages` z danymi `RIDI_PREPARSEDDATA` urządzenia, a urządzenie bez tych danych pomijać w nauce. Dowód: testy na zapisanych raportach obu formatów i prawdziwy pilot na UM760.
+breaks: E04-REQ-01, E04-REQ-02 (epic-pilot-wersja-i-naprawa)
+owner: backlog
+status: open
+
+### DW-NEW-4.1-2: test `page-error.test.ts` „30 s liczy się od pierwszego wideo” pada na limicie 5 s przy obciążonej maszynie
+origin: bieg Dev i niezależny przegląd 4.1, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `web/page/drivers/netflix/page-error.test.ts:243`
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-pilot-wersja-i-naprawa/tickets/story-uzytkownik-uczy-jeden-przycisk-pilota-i-potwierdza-go-w-prob-plan.md`
+severity: low
+reason: `npm test` o 07:11 dał 1 czerwony z 2899: `Test timed out in 5000ms` w „nowy dokument po reloadzie > 30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza” (`%TEMP%\mediastation-briefs\4.1-dev-test-7.log`). O 08:50 ten sam plik był zielony (2899 z 2899, `4.1-review-test-2.log`). Bilet 4.1 nie zmienia tego testu ani jego kodu. Test przesuwa sztuczny zegar o około 2 minuty krokami timerów, więc jego prawdziwy czas zależy od obciążenia. [ZAŁOŻENIE: przyczyną jest obciążenie przez równoległe sesje; nikt tego nie zmierzył.] Naprawa: własny limit czasu tego testu albo krótsze przesuwanie zegara.
+owner: backlog
+status: open

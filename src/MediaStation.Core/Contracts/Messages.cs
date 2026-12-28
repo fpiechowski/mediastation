@@ -56,6 +56,43 @@ public sealed record InstallUpdate : Intent;
 public sealed record ConfigRecovery(ConfigRecoveryAction Action) : Intent;
 
 /// <summary>
+/// Teach one function of the remote (AD-28, E04-REQ-01): the Orchestrator accepts it in the <c>shell</c> mode, outside the config error screen and while
+/// no learning runs. The step is shown with the <c>learning</c> message.
+/// </summary>
+public sealed record StartLearning(ActionKind Function) : Intent;
+
+/// <summary>"Zostaw" or "Cofnij" on the trial screen (E04-REQ-04); only for the trial of <see cref="LearnId"/>, once.</summary>
+public sealed record DecideLearning(long LearnId, bool Keep) : Intent;
+
+/// <summary>The source of a button that the learning sees.</summary>
+public enum ButtonSource
+{
+    Key,
+    Hid,
+}
+
+/// <summary>A button released, or a Back held long (600 ms).</summary>
+public enum ButtonPress
+{
+    Short,
+    Long,
+}
+
+/// <summary>
+/// One button in a step of the learning (AD-28): the InputHub sends it instead of an Action. <see cref="KnownFunction"/> is the function that the map gives
+/// it on this device, and <see cref="System"/> says that Windows or a text field needs it; the event then has no code. A hold of B on a pad has no source.
+/// <see cref="Code"/> stays in the process (E04-REQ-09).
+/// </summary>
+public sealed record RawButtonObserved(long LearnId, ButtonSource? Source, ActionKind? KnownFunction, ButtonPress Press, bool System) : Event
+{
+    [JsonIgnore]
+    public int? Code { get; init; }
+
+    public override string ToString() =>
+        $"RawButtonObserved {{ LearnId = {LearnId}, Source = {Source}, KnownFunction = {KnownFunction}, Press = {Press}, System = {System} }}";
+}
+
+/// <summary>
 /// The user changed one value on a settings screen (AD-26). The Orchestrator answers with one <see cref="SettingResult"/> of the same
 /// <see cref="ChangeId"/>, at once or after the close and the write. A request that a later one for the same tile replaces or cancels before the answer
 /// gets none. The values that the Shell shows come only from <see cref="ShellSettings"/>.

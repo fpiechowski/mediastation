@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Config;
+using MediaStation.Core.Input;
 
 namespace MediaStation.Core.Contracts;
 
@@ -22,6 +23,23 @@ public sealed record SetAppRegistry(long CmdId) : Command(CmdId)
 
     // The entries hold addresses and names (E02-REQ-10).
     public override string ToString() => $"SetAppRegistry {{ CmdId = {CmdId}, Entries = {Entries.Count} }}";
+}
+
+/// <summary>
+/// A new learned layer of the input map (AD-25, AD-28): the InputHub replaces its map between two events. The start map goes in the constructor of the
+/// map, so no command comes at the start. <see cref="Learned"/> stays in the process: no message, log or <c>ToString()</c> has a code (E04-REQ-09).
+/// Fire-and-forget.
+/// </summary>
+public sealed record SetInputMap(long CmdId) : Command(CmdId)
+{
+    [JsonIgnore]
+    public IReadOnlyList<LearnedButton> Learned { get; init; } = [];
+
+    public bool Equals(SetInputMap? other) => other is not null && CmdId == other.CmdId && Learned.SequenceEqual(other.Learned);
+
+    public override int GetHashCode() => HashCode.Combine(CmdId, Learned.Count);
+
+    public override string ToString() => $"SetInputMap {{ CmdId = {CmdId}, Learned = {Learned.Count} }}";
 }
 
 /// <summary>

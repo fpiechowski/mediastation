@@ -428,7 +428,7 @@ internal sealed unsafe class InputHub : IDisposable
             unchecked((long)data.dwExtraInfo));
 
         var decision = _target.OnKey(stroke);
-        Enqueue(decision.Actions);
+        Enqueue(decision);
         ArmTimer();
 
         return decision.Swallow;
@@ -483,7 +483,7 @@ internal sealed unsafe class InputHub : IDisposable
         // ClickClip, not Clip: the clip engages only with the cursor inside the window, and a press outside an unengaged window must not
         // reach the page (ticket 8.23, AD-8).
         var decision = _target.OnPointer(pointer, _pointer.ClickClip);
-        Enqueue(decision.Actions);
+        Enqueue(decision);
         return decision.Swallow;
     }
 
@@ -504,14 +504,14 @@ internal sealed unsafe class InputHub : IDisposable
 
     /// <summary>
     /// Timer progu long-press albo końca kalibracji: <see cref="IInputTarget.OnTimer"/> sam sprawdza termin
-    /// i nigdy nie połyka.
+    /// i nigdy nie połyka. Internal as a seam: the hub of a test has no window, so no timer calls it.
     /// </summary>
-    private void OnTimer()
+    internal void OnTimer()
     {
         try
         {
             var decision = _target.OnTimer(_time.GetUtcNow());
-            Enqueue(decision.Actions);
+            Enqueue(decision);
             ArmTimer();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -529,7 +529,7 @@ internal sealed unsafe class InputHub : IDisposable
         try
         {
             var decision = _target.OnGamepad(new GamepadSnapshot(timeMs, buttons, available));
-            Enqueue(decision.Actions);
+            Enqueue(decision);
             ArmTimer();
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -538,11 +538,18 @@ internal sealed unsafe class InputHub : IDisposable
         }
     }
 
-    private void Enqueue(IReadOnlyList<ActionMessage> actions)
+    // The Actions, then the button of a learning step (AD-28), on one queue, so their order stays.
+    private void Enqueue(InputDecision decision)
     {
+        var actions = decision.Actions;
         for (var i = 0; i < actions.Count; i++)
         {
             _queue.Enqueue(actions[i]);
+        }
+
+        if (decision.Button is { } button)
+        {
+            _queue.Enqueue(button);
         }
     }
 

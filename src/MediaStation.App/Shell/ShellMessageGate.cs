@@ -19,7 +19,7 @@ public abstract record ShellMessage
 
 /// <summary>
 /// Walidacja wiadomości UI → host (AD-16), bez typów WebView2/WPF, żeby dała się testować. Przyjmuje wyłącznie
-/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13), <c>requestPrograms</c> (payload <c>{}</c>, ticket 2.6) i <c>changeSetting</c> (ticket 1.5), <c>viewChanged</c> (ticket 3.2), <c>refreshHosts</c> i <c>openMoonlight</c> (ticket 3.4), <c>configRecovery</c> (ticket 4.4) oraz <c>openTextField</c>, <c>commitText</c>, <c>cancelText</c> i <c>textTyped</c> (ticket 1.7), i to tylko z origin shella;
+/// <c>ready</c> oraz Intents <c>launchApp</c>/<c>restartApp</c>/<c>closeApp</c>, <c>installUpdate</c> (payload <c>{}</c>, ticket 11.13), <c>requestPrograms</c> (payload <c>{}</c>, ticket 2.6) i <c>changeSetting</c> (ticket 1.5), <c>viewChanged</c> (ticket 3.2), <c>refreshHosts</c> i <c>openMoonlight</c> (ticket 3.4), <c>configRecovery</c> (ticket 4.4) oraz <c>openTextField</c>, <c>commitText</c>, <c>cancelText</c> i <c>textTyped</c> (ticket 1.7) and <c>startLearning</c>/<c>decideLearning</c> (AD-28), i to tylko z origin shella;
 /// <c>snapshot</c>, <c>action</c> i nieznane typy od Shell są odrzucane.
 /// </summary>
 public sealed class ShellMessageGate
@@ -81,6 +81,8 @@ public sealed class ShellMessageGate
             "viewChanged" => ParseIntent<ViewChanged>(envelope, static intent => intent.View == ShellView.Computer ? intent.HostId : intent.View.ToString(), "computer view with no hostId"),
             "refreshHosts" => ParseIntent<RefreshHosts>(envelope, static intent => intent.HostId, "empty hostId"),
             "openMoonlight" => ParseIntent<OpenMoonlight>(envelope, static _ => "-"),
+            "startLearning" => ParseIntent<StartLearning>(envelope, static intent => intent.Function.ToString()),
+            "decideLearning" => ParseIntent<DecideLearning>(envelope, static intent => intent.LearnId.ToString(CultureInfo.InvariantCulture)),
             _ => new ShellMessage.Rejected(envelope.V, envelope.Type, "nieobsługiwany typ komunikatu od Shell"),
         };
     }

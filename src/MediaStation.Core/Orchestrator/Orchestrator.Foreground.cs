@@ -31,6 +31,13 @@ public sealed partial class Orchestrator
 
         var observation = ForegroundOwnerResolver.Resolve(changed.Hwnd, changed.Pid, _foreground?.ShellHwnd ?? 0, apps);
         _observation = observation;
+
+        // Another window covers the screen of the learning, also a foreign one, which changes no mode (AD-28). SettleLearning does the rest.
+        if (observation.Owner != ForegroundOwner.Shell)
+        {
+            Apply(_learning.LoseForeground());
+        }
+
         if (IsHardBlocked())
         {
             _reportNeeded = true;

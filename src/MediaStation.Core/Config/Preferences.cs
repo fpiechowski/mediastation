@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
 using MediaStation.Core.Contracts;
+using MediaStation.Core.Input;
 
 namespace MediaStation.Core.Config;
 
@@ -64,6 +65,9 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     // Before NewInstall for the same reason.
     private static readonly IReadOnlyList<string> NoRemovedProfiles = [];
 
+    // Before NewInstall for the same reason.
+    private static readonly IReadOnlyList<LearnedButton> NoLearned = [];
+
     /// <summary>The choices of an empty <c>config\</c>.</summary>
     public static Preferences NewInstall { get; } = new(UiLanguage.Auto, string.Empty, WizardPreference.Start);
 
@@ -87,6 +91,13 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
     [JsonIgnore]
     public IReadOnlyList<string> RemovedProfiles { get; init; } = NoRemovedProfiles;
 
+    /// <summary>
+    /// The <c>remote.learned</c> field: the buttons the user taught (AD-28), in the order of the file. No message carries them, because a code of a button
+    /// is only in the file and in memory (E04-REQ-09).
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyList<LearnedButton> Learned { get; init; } = NoLearned;
+
     /// <summary>The choice of the user for the tile, or <paramref name="byDefault"/> without one.</summary>
     public bool IsHidden(string appId, bool byDefault = false) => Tiles.TryGetValue(appId, out var tile) && tile.Hidden is { } hidden ? hidden : byDefault;
 
@@ -108,13 +119,14 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
         && Order.Count == other.Order.Count
         && Order.All(pair => other.Order.TryGetValue(pair.Key, out var list) && list.SequenceEqual(pair.Value, StringComparer.Ordinal))
         && OwnApps.SequenceEqual(other.OwnApps)
-        && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal);
+        && RemovedProfiles.SequenceEqual(other.RemovedProfiles, StringComparer.Ordinal)
+        && Learned.SequenceEqual(other.Learned);
 
-    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count);
+    public override int GetHashCode() => HashCode.Combine(Language, UserName, Wizard, Tiles.Count, Order.Count, OwnApps.Count, RemovedProfiles.Count, Learned.Count);
 
-    // The typed texts are in no ToString() (E01-REQ-12).
+    // The typed texts are in no ToString() (E01-REQ-12), and no code of a button (E04-REQ-09).
     public override string ToString() =>
-        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count} }}";
+        $"Preferences {{ Language = {Language}, UserNameLength = {UserName.Length}, Wizard = {Wizard}, Tiles = {Tiles.Count}, Order = {Order.Count}, OwnApps = {OwnApps.Count}, RemovedProfiles = {RemovedProfiles.Count}, Learned = {Learned.Count} }}";
 }
 
 /// <summary>One change of <c>preferences.json</c> (AD-24). Each later settings ticket adds its own record.</summary>
@@ -132,7 +144,28 @@ public sealed record Preferences(UiLanguage Language, string UserName, WizardPre
 [JsonDerivedType(typeof(OwnProgramPreference), "addProgram")]
 [JsonDerivedType(typeof(ProgramPreference), "setProgram")]
 [JsonDerivedType(typeof(TileElevatedPreference), "setTileElevated")]
+[JsonDerivedType(typeof(LearnButtonPreference), "learnButton")]
+[JsonDerivedType(typeof(RemoteResetPreference), "resetRemote")]
 public abstract record PreferenceChange;
+
+/// <summary>
+/// Adds the buttons of one confirmed learning to <c>remote.learned</c> (AD-28). An entry with the same source and code goes first, and the other fields of
+/// <c>remote</c> stay.
+/// </summary>
+public sealed record LearnButtonPreference : PreferenceChange
+{
+    [JsonIgnore]
+    public IReadOnlyList<LearnedButton> Buttons { get; init; } = [];
+
+    public bool Equals(LearnButtonPreference? other) => other is not null && Buttons.SequenceEqual(other.Buttons);
+
+    public override int GetHashCode() => Buttons.Count;
+
+    public override string ToString() => $"LearnButtonPreference {{ Buttons = {Buttons.Count} }}";
+}
+
+/// <summary>Removes <c>remote.learned</c> (E04-REQ-07); the other fields of <c>remote</c> stay.</summary>
+public sealed record RemoteResetPreference : PreferenceChange;
 
 /// <summary>Writes the start values of the startup table into the fields that the file does not have yet.</summary>
 public sealed record InitializePreferences(Preferences Preferences) : PreferenceChange;

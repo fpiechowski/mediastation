@@ -698,6 +698,7 @@ public class OrchestratorSettingsTests
             new RemoveTile("netflix"),
             new AddProgram("k"),
             new SetProgram("plex", "k"),
+            new ResetRemote(),
         };
         var declared = typeof(SettingChange).GetCustomAttributes<JsonDerivedTypeAttribute>().Select(attribute => attribute.DerivedType);
         Assert.Equal(declared, samples.Select(sample => sample.GetType()));
