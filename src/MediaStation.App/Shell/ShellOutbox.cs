@@ -15,6 +15,9 @@ public abstract record ShellDelivery
     /// <summary>The state of the learning of the remote to send, after the settings (latest wins, AD-28).</summary>
     public sealed record LearningDelivery(ShellLearning Learning) : ShellDelivery;
 
+    /// <summary>The computers of Moonlight and their games (latest wins), after the settings (AD-26, AD-29).</summary>
+    public sealed record MoonlightDelivery(ShellMoonlight Moonlight) : ShellDelivery;
+
     /// <summary>The program list to send, after the settings and before the setting results (AD-26).</summary>
     public sealed record ProgramsDelivery(ShellPrograms Programs) : ShellDelivery;
 
@@ -71,6 +74,8 @@ public sealed class ShellOutbox
     private ShellLearning? _learning;
     private bool _learningPending;
     private ShellPrograms? _programs;
+    private ShellMoonlight? _moonlight;
+    private bool _moonlightPending;
 
     // One flag for the settings, the program list, the results, the text messages and the Actions: at most one planned Drain for them.
     private bool _flushScheduled;
@@ -158,6 +163,31 @@ public sealed class ShellOutbox
         }
     }
 
+    /// <summary>The latest content of the screen of a computer, or <c>null</c> before the first; the answer to <c>ready</c> together with the snapshot.</summary>
+    public ShellMoonlight? LatestMoonlight
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _moonlight;
+            }
+        }
+    }
+
+    /// <summary>Keeps the latest content of the screen of a computer; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
+    public bool PublishMoonlight(ShellMoonlight moonlight)
+    {
+        ArgumentNullException.ThrowIfNull(moonlight);
+
+        lock (_gate)
+        {
+            _moonlight = moonlight;
+            _moonlightPending = true;
+            return ScheduleLocked();
+        }
+    }
+
     /// <summary>Keeps the newest program list; <c>true</c> when the caller must plan a <see cref="Drain"/>.</summary>
     public bool PublishPrograms(ShellPrograms programs)
     {
@@ -218,6 +248,7 @@ public sealed class ShellOutbox
             _ready = true;
             _settingsPending = false;
             _learningPending = false;
+            _moonlightPending = false;
             _slot.TakePending();
             return _slot.Latest;
         }
@@ -232,7 +263,7 @@ public sealed class ShellOutbox
         }
     }
 
-    /// <summary>Takes all that waits: the snapshot, the settings, the program list, the setting results, the text messages and then the Actions, each in the order of publication (AD-26).</summary>
+    /// <summary>Takes all that waits: the snapshot, the settings, the computers of Moonlight, the program list, the setting results, the text messages and then the Actions, each in the order of publication (AD-26).</summary>
     public IReadOnlyList<ShellDelivery> Drain()
     {
         // Kolejność jest istotna: Orchestrator publikuje snapshot kroku przed jego Action, więc Actions zabrane
@@ -247,6 +278,7 @@ public sealed class ShellOutbox
         bool ready;
         ShellSettings? settings = null;
         ShellLearning? learning = null;
+        ShellMoonlight? moonlight = null;
         ShellSnapshot? snapshot = null;
         ShellPrograms? programs;
         lock (_gate)
@@ -275,6 +307,12 @@ public sealed class ShellOutbox
                     _learningPending = false;
                 }
 
+                if (_moonlightPending)
+                {
+                    moonlight = _moonlight;
+                    _moonlightPending = false;
+                }
+
                 snapshot = _slot.TakePending();
             }
         }
@@ -293,6 +331,11 @@ public sealed class ShellOutbox
         if (learning is not null)
         {
             deliveries.Add(new ShellDelivery.LearningDelivery(learning));
+        }
+
+        if (moonlight is not null)
+        {
+            deliveries.Add(new ShellDelivery.MoonlightDelivery(moonlight));
         }
 
         if (programs is not null)

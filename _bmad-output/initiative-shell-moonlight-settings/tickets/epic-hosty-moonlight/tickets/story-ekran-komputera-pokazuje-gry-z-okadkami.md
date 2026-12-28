@@ -16,7 +16,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
 tracker_id: "MED-209"
 remote: "nimbalyst://MED-209"
-tracker_status: in-progress
+tracker_status: done
 ---
 
 # Ekran komputera pokazuje gry z okładkami

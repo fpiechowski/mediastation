@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
 import { afterEach, expect } from 'vitest';
 import { BINDING_NAME, SHELL_DIR, launchEdge, type EdgeRun } from './harness';
 
@@ -111,6 +112,32 @@ export function bridgeScript(language: Language, tiles?: object[], extra?: objec
     },
   } };
 })();`;
+}
+
+// --- the images -----------------------------------------------------------------------------------------------------------------------------
+
+/** A PNG of `width`×`height`; `colorAt` gives the opaque colour of a pixel, or `null` for a clear one. */
+export function png(width: number, height: number, colorAt: (x: number, y: number) => readonly [number, number, number] | null): Buffer {
+  const rows = Buffer.alloc(height * (width * 4 + 1));
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const colour = colorAt(x, y);
+      if (colour !== null) rows.set([...colour, 255], y * (width * 4 + 1) + 1 + x * 4);
+    }
+  }
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const frame = Buffer.alloc(body.length + 8);
+    frame.writeUInt32BE(data.length, 0);
+    body.copy(frame, 4);
+    frame.writeUInt32BE(crc32(body), body.length + 4);
+    return frame;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 6, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]);
 }
 
 // --- the page -------------------------------------------------------------------------------------------------------------------------------

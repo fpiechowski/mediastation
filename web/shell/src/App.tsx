@@ -3,9 +3,10 @@ import type { ShellSettings } from '../../contracts/generated/shell-settings';
 import type { ConfigRecoveryAction, ShellSnapshot } from '../../contracts/generated/shell-snapshot';
 import { connectBridge, sendFocusIntent, sendIntent } from './bridge';
 import type { ShellLearning } from '../../contracts/generated/shell-learning';
+import { ComputerScreen } from './ComputerScreen';
 import { applyConfigErrorAction, applyConfigErrorClick, type ConfigErrorStep } from './configErrorNav';
 import { ConfigErrorScreen } from './ConfigErrorScreen';
-import { applyAction, applyClick, applySnapshot, initialFocusState, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
+import { applyAction, applyClick, applyMoonlight, applySnapshot, initialFocusState, shownComputer, viewOf, type ActionResult, type ClickTarget, type FocusState } from './focus';
 import { learningArrived } from './learningNav';
 import { LearningScreen } from './LearningScreen';
 import { Placeholder } from './Placeholder';
@@ -86,7 +87,7 @@ export function App() {
           if (current?.screen === 'configError') {
             runConfigError(applyConfigErrorAction(errorFocusRef.current, current.configRecovery, action));
           } else {
-            run(applyAction(focusRef.current, appsRef.current, action, updateRef.current, settingsRef.current));
+            run(applyAction(focusRef.current, appsRef.current, action, updateRef.current, settingsRef.current, performance.now()));
           }
         },
         (next) => {
@@ -101,6 +102,8 @@ export function App() {
           forgetFailedImages();
           show({ ...focusRef.current, settings: programsArrived(focusRef.current.settings, programs) });
         },
+        // No `forgetFailedImages` here: a cover without a file is asked once (AD-29).
+        (moonlight) => show(applyMoonlight(focusRef.current, moonlight, appsRef.current, performance.now())),
         (message: ShellLearning) => {
           const { nav, ended } = learningArrived(focusRef.current.learning, message);
           const settingsNav = focusRef.current.settings;
@@ -112,10 +115,10 @@ export function App() {
 
   // The host asks the computers of Moonlight only while they are on the screen (AD-29): the view goes once after the first snapshot and then at each change.
   const shown = snapshot !== null;
-  const { view, tab } = viewOf(focus);
+  const { view, tab, hostId } = viewOf(focus);
   useEffect(() => {
-    if (shown) sendIntent('viewChanged', tab === undefined ? { view } : { view, tab });
-  }, [shown, view, tab]);
+    if (shown) sendIntent('viewChanged', { view, ...(tab != null && { tab }), ...(hostId != null && { hostId }) });
+  }, [shown, view, tab, hostId]);
 
   // One timer for each line "saved": an older timer does not remove a newer line.
   const notice = focus.settings.notice;
@@ -128,7 +131,7 @@ export function App() {
 
   const click = useCallback(
     (target: ClickTarget) =>
-      run(applyClick(focusRef.current, appsRef.current, target, updateRef.current, settingsRef.current, shellOskRef.current)),
+      run(applyClick(focusRef.current, appsRef.current, target, updateRef.current, settingsRef.current, shellOskRef.current, performance.now())),
     [run],
   );
 
@@ -164,8 +167,21 @@ export function App() {
       />
     );
   }
+  const computer = shownComputer(focus);
   switch (snapshot.screen) {
     case 'placeholder':
+      if (focus.computer !== null && computer !== undefined) {
+        return (
+          <ComputerScreen
+            language={language}
+            clock={settings?.clock}
+            computer={computer}
+            nav={focus.computer}
+            shellOsk={snapshot.shellOsk}
+            onClick={click}
+          />
+        );
+      }
       return focus.settings.open ? (
         <SettingsScreen
           language={language}

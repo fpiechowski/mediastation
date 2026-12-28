@@ -31,6 +31,8 @@ public static class MessageTypes
         typeof(DecideLearning),
         typeof(SetInputMap),
         typeof(RawButtonObserved),
+        typeof(RefreshHosts),
+        typeof(OpenMoonlight),
         typeof(ReadPrograms),
         typeof(ProgramsRead),
         typeof(SetInputRouting),
@@ -58,6 +60,7 @@ public static class MessageTypes
         typeof(CheckAvailability),
         typeof(ReadMoonlightStore),
         typeof(AskMoonlightComputers),
+        typeof(ReadMoonlightGames),
         typeof(ActivateWindow),
         typeof(MinimizeWindow),
         typeof(ShowShell),
@@ -88,6 +91,7 @@ public static class MessageTypes
         typeof(AvailabilityRead),
         typeof(MoonlightStoreRead),
         typeof(MoonlightComputerRead),
+        typeof(MoonlightGamesRead),
         typeof(DisplayStateChanged),
         typeof(AppWindowAttached),
         typeof(ProcessExited),
@@ -134,7 +138,7 @@ public static class MessageTypes
         foreach (var type in types)
         {
             var name = JsonNamingPolicy.CamelCase.ConvertName(type.Name);
-            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType or Envelope.ProgramsType or Envelope.LearningType || textFieldNames.Contains(name))
+            if (name is Envelope.SnapshotType or Envelope.ReadyType or Envelope.SettingsType or Envelope.SettingResultType or Envelope.ProgramsType or Envelope.MoonlightType or Envelope.LearningType || textFieldNames.Contains(name))
             {
                 throw new InvalidOperationException(
                     $"Nazwa '{name}' jest zarezerwowana dla koperty mostu i nie może być w {nameof(MessageTypes)}.");

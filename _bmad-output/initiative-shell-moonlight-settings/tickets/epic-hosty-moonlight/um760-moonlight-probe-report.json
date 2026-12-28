@@ -1,0 +1,885 @@
+{
+    "schemaVersion":  1,
+    "machine":  {
+                    "board":  "F7BSI",
+                    "model":  "EliteMini Series",
+                    "windows":  "10.0.26300"
+                },
+    "client":  {
+                   "pathKind":  "default",
+                   "portable":  false,
+                   "version":  {
+                                   "ProductName":  "Moonlight",
+                                   "FileDescription":  "Moonlight Game Streaming Client",
+                                   "CompanyName":  "Moonlight Game Streaming Project",
+                                   "OriginalFilename":  "Moonlight.exe",
+                                   "InternalName":  "",
+                                   "FileVersion":  "6.2.0.0",
+                                   "ProductVersion":  "6.2.0.0"
+                               }
+               },
+    "store":  {
+                  "present":  true,
+                  "hostCount":  1,
+                  "entries":  [
+                                  {
+                                      "path":  "",
+                                      "name":  "abstouchmode",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "audiocfg",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "autoadjustbitrate",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "backgroundgamepad",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "bitrate",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "capturesyskeys",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "certificate",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "confwarnings",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "connwarnings",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "defaultver",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "detectnetblocking",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "fps",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "framepacing",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "gameopts",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "gamepadmouse",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "hdr",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "height",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "hostaudio",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "keepawake",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "key",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "language",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "latestsupportedversion-v1",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "mdns",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "mouseacceleration",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "multicontroller",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "muteonfocusloss",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "packetsize",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "quitAppAfter",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "renderer",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "reversescroll",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "richpresence",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "showperfoverlay",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "swapfacebuttons",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "swapmousebuttons",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "uidisplaymode",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "uniqueid",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "unlockbitrate",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "videocfg",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "videodec",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "vsync",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "width",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "windowmode",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "",
+                                      "name":  "yuv444",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "gcmapping",
+                                      "name":  "size",
+                                      "kinds":  [
+                                                    "QWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts",
+                                      "name":  "size",
+                                      "kinds":  [
+                                                    "QWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "customname",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "hostname",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "ipv6address",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "empty"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "ipv6port",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "localaddress",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "localport",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "mac",
+                                      "kinds":  [
+                                                    "Binary"
+                                                ],
+                                      "encoding":  [
+                                                       "binary"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "manualaddress",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "empty"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "manualport",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "nvidiasw",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "remoteaddress",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "remoteport",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "srvcert",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "byteArrayText"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#",
+                                      "name":  "uuid",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "encoding":  [
+                                                       "plain"
+                                                   ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps",
+                                      "name":  "size",
+                                      "kinds":  [
+                                                    "QWord"
+                                                ],
+                                      "count":  1
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "appcollector",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  6
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "directlaunch",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  6
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "hdr",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  6
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "hidden",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  6
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "id",
+                                      "kinds":  [
+                                                    "DWord"
+                                                ],
+                                      "count":  6
+                                  },
+                                  {
+                                      "path":  "hosts\\#\\apps\\#",
+                                      "name":  "name",
+                                      "kinds":  [
+                                                    "String"
+                                                ],
+                                      "count":  6
+                                  }
+                              ]
+              },
+    "hosts":  [
+                  {
+                      "name":  "<host-1>",
+                      "customname":  "false",
+                      "uuid":  "<uuid-1>",
+                      "mac":  "<mac-1>",
+                      "srvcert":  "<cert-1>",
+                      "localaddress":  "<address-1>",
+                      "localport":  47989,
+                      "manualport":  0,
+                      "remoteaddress":  "<address-2>",
+                      "remoteport":  47989,
+                      "ipv6port":  0
+                  }
+              ],
+    "host":  {
+                 "name":  "<host-1>",
+                 "uuid":  "<uuid-1>",
+                 "address":  "<address-1>",
+                 "port":  47989
+             },
+    "serverinfo":  {
+                       "answered":  true,
+                       "parsed":  true,
+                       "statusCode":  "200",
+                       "fields":  [
+                                      "hostname",
+                                      "HostPlatform",
+                                      "appversion",
+                                      "GfeVersion",
+                                      "uniqueid",
+                                      "HttpsPort",
+                                      "HardwareMetricsVersion",
+                                      "ExternalPort",
+                                      "FrameLimiterSupported",
+                                      "FrameLimiterEnabled",
+                                      "VirtualDisplayFrameLimiterEnabled",
+                                      "FrameLimiterFpsLimitMilliHz",
+                                      "VirtualDisplayCapable",
+                                      "VirtualDisplayDriverReady",
+                                      "VirtualDisplayHDRCapable",
+                                      "mac",
+                                      "Permission",
+                                      "LocalIP",
+                                      "MaxLumaPixelsHEVC",
+                                      "ServerCodecModeSupport",
+                                      "PairStatus",
+                                      "currentgame",
+                                      "currentgameuuid",
+                                      "state"
+                                  ],
+                       "values":  {
+                                      "appversion":  "7.1.431.-1",
+                                      "GfeVersion":  "3.23.0.74",
+                                      "HttpsPort":  47984,
+                                      "ExternalPort":  47989,
+                                      "MaxLumaPixelsHEVC":  1869449984,
+                                      "ServerCodecModeSupport":  127861505,
+                                      "PairStatus":  0,
+                                      "currentgame":  0,
+                                      "state":  "SUNSHINE_SERVER_FREE"
+                                  }
+                   },
+    "list":  {
+                 "byName":  [
+                                {
+                                    "exitCode":  0,
+                                    "timedOut":  false,
+                                    "seconds":  0.3,
+                                    "encoding":  "ansi",
+                                    "stderr":  "none",
+                                    "csv":  [
+                                                "Name, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL",
+                                                "\"<game-1>\",1001,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1001.png\"",
+                                                "\"<game-2>\",1002,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1002.png\"",
+                                                "\"<game-3>\",1003,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1003.png\"",
+                                                "\"<game-4>\",1004,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1004.png\"",
+                                                "\"<game-5>\",1005,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1005.png\"",
+                                                "\"<game-6>\",1006,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1006.png\""
+                                            ]
+                                }
+                            ],
+                 "byUuid":  {
+                                "exitCode":  0,
+                                "timedOut":  false,
+                                "seconds":  0.2,
+                                "encoding":  "ansi",
+                                "stderr":  "none",
+                                "csv":  [
+                                            "Name, ID, HDR Support, App Collection Game, Hidden, Direct Launch, Boxart URL",
+                                            "\"<game-1>\",1001,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1001.png\"",
+                                            "\"<game-2>\",1002,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1002.png\"",
+                                            "\"<game-3>\",1003,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1003.png\"",
+                                            "\"<game-4>\",1004,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1004.png\"",
+                                            "\"<game-5>\",1005,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1005.png\"",
+                                            "\"<game-6>\",1006,true,false,false,false,\"file:///<user>/AppData/Local/Moonlight Game Streaming Project/Moonlight/cache/boxart/<uuid-1>/1006.png\""
+                                        ]
+                            },
+                 "uuidAccepted":  true
+             },
+    "games":  [
+                  {
+                      "game":  "<game-1>",
+                      "id":  1001,
+                      "name":  {
+                                   "length":  7,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  },
+                  {
+                      "game":  "<game-2>",
+                      "id":  1002,
+                      "name":  {
+                                   "length":  21,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  },
+                  {
+                      "game":  "<game-3>",
+                      "id":  1003,
+                      "name":  {
+                                   "length":  17,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  },
+                  {
+                      "game":  "<game-4>",
+                      "id":  1004,
+                      "name":  {
+                                   "length":  15,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  },
+                  {
+                      "game":  "<game-5>",
+                      "id":  1005,
+                      "name":  {
+                                   "length":  12,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  },
+                  {
+                      "game":  "<game-6>",
+                      "id":  1006,
+                      "name":  {
+                                   "length":  14,
+                                   "quotes":  0,
+                                   "commas":  0,
+                                   "nonAscii":  0,
+                                   "invisible":  [
+
+                                                 ]
+                               }
+                  }
+              ],
+    "selectedGame":  "<game-2>",
+    "starts":  [
+                   {
+                       "n":  1,
+                       "hostArgument":  "uuid",
+                       "ending":  "disconnect",
+                       "userSaid":  "disconnected",
+                       "windowSeen":  true,
+                       "windowSeenMs":  8342,
+                       "windowGoneMs":  58485,
+                       "exitedMs":  58704,
+                       "exitCode":  0,
+                       "stoppedByProbe":  false,
+                       "currentGameDuring":  {
+                                                 "currentgame":  0,
+                                                 "state":  "SUNSHINE_SERVER_FREE"
+                                             },
+                       "currentGameAfter":  {
+                                                "currentgame":  0,
+                                                "state":  "SUNSHINE_SERVER_FREE"
+                                            }
+                   },
+                   {
+                       "n":  2,
+                       "hostArgument":  "uuid",
+                       "ending":  "disconnect",
+                       "userSaid":  "disconnected",
+                       "windowSeen":  true,
+                       "windowSeenMs":  2377,
+                       "windowGoneMs":  48176,
+                       "exitedMs":  48406,
+                       "exitCode":  0,
+                       "stoppedByProbe":  false,
+                       "currentGameDuring":  {
+                                                 "currentgame":  0,
+                                                 "state":  "SUNSHINE_SERVER_FREE"
+                                             },
+                       "currentGameAfter":  {
+                                                "currentgame":  0,
+                                                "state":  "SUNSHINE_SERVER_FREE"
+                                            }
+                   },
+                   {
+                       "n":  3,
+                       "hostArgument":  "uuid",
+                       "ending":  "quitInGame",
+                       "userSaid":  "quitInGame",
+                       "windowSeen":  true,
+                       "windowSeenMs":  2478,
+                       "windowGoneMs":  43060,
+                       "exitedMs":  43282,
+                       "exitCode":  0,
+                       "stoppedByProbe":  false,
+                       "currentGameDuring":  {
+                                                 "currentgame":  0,
+                                                 "state":  "SUNSHINE_SERVER_FREE"
+                                             },
+                       "currentGameAfter":  {
+                                                "currentgame":  0,
+                                                "state":  "SUNSHINE_SERVER_FREE"
+                                            }
+                   },
+                   {
+                       "n":  4,
+                       "hostArgument":  "uuid",
+                       "ending":  "disconnect",
+                       "userSaid":  "disconnected",
+                       "windowSeen":  true,
+                       "windowSeenMs":  7474,
+                       "windowGoneMs":  68978,
+                       "exitedMs":  69191,
+                       "exitCode":  0,
+                       "stoppedByProbe":  false,
+                       "currentGameDuring":  {
+                                                 "currentgame":  0,
+                                                 "state":  "SUNSHINE_SERVER_FREE"
+                                             },
+                       "currentGameAfter":  {
+                                                "currentgame":  0,
+                                                "state":  "SUNSHINE_SERVER_FREE"
+                                            }
+                   },
+                   {
+                       "n":  5,
+                       "hostArgument":  "uuid",
+                       "ending":  "quitInGame",
+                       "userSaid":  "quitInGame",
+                       "windowSeen":  true,
+                       "windowSeenMs":  2339,
+                       "windowGoneMs":  38791,
+                       "exitedMs":  39118,
+                       "exitCode":  0,
+                       "stoppedByProbe":  false,
+                       "currentGameDuring":  {
+                                                 "currentgame":  0,
+                                                 "state":  "SUNSHINE_SERVER_FREE"
+                                             },
+                       "currentGameAfter":  {
+                                                "currentgame":  0,
+                                                "state":  "SUNSHINE_SERVER_FREE"
+                                            }
+                   }
+               ],
+    "steps":  {
+                  "version":  "PASS",
+                  "store":  "PASS",
+                  "serverinfo":  "PASS",
+                  "list-name":  "PASS",
+                  "list-uuid":  "PASS",
+                  "starts":  "PASS"
+              }
+}

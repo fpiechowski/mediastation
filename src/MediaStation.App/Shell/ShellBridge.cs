@@ -141,6 +141,15 @@ public sealed class ShellBridge : IShellTextSink
         }
     }
 
+    /// <summary>Keeps the latest content of the screen of a computer (AD-29) and plans one flush; never waits for the UI.</summary>
+    public void PublishMoonlight(ShellMoonlight moonlight)
+    {
+        if (_outbox.PublishMoonlight(moonlight))
+        {
+            ScheduleFlush();
+        }
+    }
+
     /// <summary>Keeps the newest program list (AD-26) and plans a flush; before <c>ready</c> it is dropped with a log entry.</summary>
     public void PublishPrograms(ShellPrograms programs)
     {
@@ -220,6 +229,11 @@ public sealed class ShellBridge : IShellTextSink
                     TrySend(ContractJson.Serialize(Envelope.Learning(learning)), Envelope.LearningType, learning.Rev, null);
                 }
 
+                if (_outbox.LatestMoonlight is { } moonlight)
+                {
+                    TrySend(ContractJson.Serialize(Envelope.Moonlight(moonlight)), Envelope.MoonlightType, moonlight.Rev, null);
+                }
+
                 break;
             case ShellMessage.IntentAccepted accepted:
                 _postIntent(accepted.Intent);
@@ -249,6 +263,9 @@ public sealed class ShellBridge : IShellTextSink
                     break;
                 case ShellDelivery.LearningDelivery { Learning: var state }:
                     TrySend(ContractJson.Serialize(Envelope.Learning(state)), Envelope.LearningType, state.Rev, null);
+                    break;
+                case ShellDelivery.MoonlightDelivery { Moonlight: var computers }:
+                    TrySend(ContractJson.Serialize(Envelope.Moonlight(computers)), Envelope.MoonlightType, computers.Rev, null);
                     break;
                 case ShellDelivery.ProgramsDelivery { Programs: var list }:
                     TrySend(ContractJson.Serialize(Envelope.Programs(list)), Envelope.ProgramsType, null, null);

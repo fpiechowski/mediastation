@@ -439,7 +439,7 @@ public class OrchestratorBackTests
         Assert.Equal(timerId, Assert.IsType<CancelTimer>(home.Commands[^1]).TimerId);
         Assert.Single(home.Commands.OfType<ShowShell>());
         Assert.Single(home.Commands.OfType<SendPagePause>());
-        Assert.Equal([press], home.Actions);
+        Assert.Equal([press with { FromAppId = "netflix" }], home.Actions);
         Assert.Equal(AppLifecycleState.Background, StateOf(home.Snapshot!, "netflix"));
         Assert.Null(home.BackResolved);
 

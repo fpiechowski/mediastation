@@ -560,7 +560,7 @@ describe('learning (AD-28)', () => {
     const stub = stubWebview();
     const onLearning = vi.fn();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
+    connectBridge(() => {}, () => {}, () => {}, () => {}, () => {}, () => {}, () => {}, onLearning);
     return { ...stub, onLearning, send: (payload: unknown) => stub.emit({ v: 1, type: 'learning', payload }) };
   };
 
@@ -593,5 +593,76 @@ describe('learning (AD-28)', () => {
       { v: 1, type: 'startLearning', payload: { function: 'up' } },
       { v: 1, type: 'decideLearning', payload: { learnId: 3, keep: true } },
     ]);
+  });
+});
+
+describe('the computers of Moonlight and their games (AD-29)', () => {
+  const game = { gameId: 1, title: 'TEST-GAME-1', cover: { host: 'images', file: 'a.png' } };
+  const computer = { hostId: 'host-1', name: 'TEST-PC-1', state: 'on', listState: 'ready', games: [game, { ...game, gameId: 2, cover: null }] };
+  const moonlight = (rev: number, part: object = {}, payload: object = {}) => ({
+    v: 1,
+    type: 'moonlight',
+    payload: { rev, moonlightAppId: 'moonlight', computers: [{ ...computer, ...part }], ...payload },
+  });
+
+  const connect = () => {
+    const { emit, postMessage } = stubWebview();
+    const onMoonlight = vi.fn();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, () => {}, undefined, undefined, undefined, undefined, onMoonlight);
+    return { emit, postMessage, onMoonlight, warn };
+  };
+
+  it('takes the message and drops an older rev', () => {
+    const { emit, onMoonlight } = connect();
+
+    emit(moonlight(2));
+    emit(moonlight(1));
+    emit(moonlight(3, {}, { moonlightAppId: null }));
+
+    expect(onMoonlight.mock.calls.map(([message]) => message.rev)).toEqual([2, 3]);
+  });
+
+  it.each([
+    ['an image without a host', { games: [{ ...game, cover: { file: 'a.png' } }] }],
+    ['an image of an unknown host', { games: [{ ...game, cover: { host: 'covers', file: 'a.png' } }] }],
+    ['a game without its cover member', { games: [{ gameId: 1, title: 'TEST-GAME-1' }] }],
+    ['an unknown state', { state: 'asleep' }],
+    ['an unknown list state', { listState: 'old' }],
+    ['a computer without games', { games: undefined }],
+    ['a computer without a name', { name: undefined }],
+  ])('drops a message with %s and logs no name', (_, part) => {
+    const { emit, onMoonlight, warn } = connect();
+
+    emit(moonlight(1, part));
+
+    expect(onMoonlight).not.toHaveBeenCalled();
+    expect(warn.mock.calls).toEqual([['bridge: invalid moonlight']]);
+  });
+
+  it('sends refreshHosts and openMoonlight', () => {
+    const { postMessage } = stubWebview();
+
+    sendFocusIntent({ type: 'refreshHosts', hostId: 'host-1' });
+    sendFocusIntent({ type: 'openMoonlight' });
+
+    expect(postMessage.mock.calls.map(([envelope]) => [envelope.type, envelope.payload])).toStrictEqual([
+      ['refreshHosts', { hostId: 'host-1' }],
+      ['openMoonlight', {}],
+    ]);
+  });
+
+  it('takes an action with the app that Home left, and drops one with a wrong value', () => {
+    const { emit } = stubWebview();
+    const onAction = vi.fn();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    connectBridge(() => {}, onAction);
+    const home = { kind: 'home', phase: 'press', source: 'keyboard', tsMono: 1 };
+
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: 'moonlight' } });
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: null } });
+    emit({ v: 1, type: 'action', payload: { ...home, fromAppId: 5 } });
+
+    expect(onAction).toHaveBeenCalledTimes(2);
   });
 });

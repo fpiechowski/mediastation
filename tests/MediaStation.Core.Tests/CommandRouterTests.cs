@@ -739,16 +739,18 @@ public class CommandRouterTests
             moonlight: moonlight);
         var read = new ReadMoonlightStore(3);
         var ask = new AskMoonlightComputers(4, ["host-00000000-0000-4000-8000-000000000001"]);
+        var games = new ReadMoonlightGames(5, "host-00000000-0000-4000-8000-000000000001");
 
-        Router(catalog).Dispatch([read, ask]);
+        Router(catalog).Dispatch([read, ask, games]);
 
+        Assert.Equal([games], catalog.GameReads);
         Assert.Equal([read], catalog.StoreReads);
         Assert.Same(ask, Assert.Single(catalog.Asked));
         Assert.Empty(log.Entries);
 
-        Router(null).Dispatch([read, ask]);
+        Router(null).Dispatch([read, ask, games]);
 
-        Assert.Equal(["ReadMoonlightStore", "AskMoonlightComputers"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
+        Assert.Equal(["ReadMoonlightStore", "AskMoonlightComputers", "ReadMoonlightGames"], log.Entries.Select(entry => (string)entry.Data!["type"]!).ToArray());
         Assert.All(log.Entries, entry => Assert.Equal("commandWithoutPort", entry.Msg));
     }
 
@@ -761,6 +763,10 @@ public class CommandRouterTests
         public void ReadStore(ReadMoonlightStore command) => StoreReads.Add(command);
 
         public void Ask(AskMoonlightComputers command) => Asked.Add(command);
+
+        public List<ReadMoonlightGames> GameReads { get; } = [];
+
+        public void ReadGames(ReadMoonlightGames command) => GameReads.Add(command);
     }
 
     private sealed class FakeAvailabilityPort : IAvailabilityPort

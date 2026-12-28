@@ -11,7 +11,7 @@ All 2026-12-06, Process Lead (Smithy). The first three are the user's; the other
 - (user) Parallel by default: a ticket of the queue starts beside a running one under the conditions of `{core}/references/ticket-builds.md` ("How many at once"). A one-at-a-time mode is a switch (`{workflow.program_queue.mode}`).
 - (user) The user can tell the Program Lead "build this ticket next". The Program Lead pins it. A pin never stops a ticket that is in build: it applies to the next start.
 - (user) Execution stays with the Epic and Backlog Leads: they launch the Ticket Leads, merge, send the tracker pushes and run the retro and the acceptance. The Program Lead launches no Ticket Lead.
-- (auto) The queue is a file, `{workflow.briefs_folder}/program-queue.md`, not a message protocol. Only the Program Lead writes it. It is outside the repository, as the state files are, so a Lead in any worktree reads the same file and no commit is needed.
+- (auto) The queue is a file, `{workflow.briefs_folder}/program-queue.md`, not a message protocol. Only the Program Lead writes it. Git does not track it, so a Lead in any worktree reads the same file and no commit is needed.
 - (auto) The file holds the rules and the pins, not a list of tickets. `{core}/scripts/program_queue.py` computes the order from the tree each time, because the Program Lead is not woken by each merge and a list it wrote would soon be old.
 - (auto) Only a Lead whose brief or state file has the `Program queue:` line uses an open queue, so a Lead the user started works as before.
 - (auto) Urgent: a bug with `severity: P0` or `P1` in its leaf file (the script reads it, so a new P1 bug moves up with no Program Lead turn), or a ticket under `## Urgent`.
@@ -45,7 +45,7 @@ updated: 2026-12-06 12:40
 
 ## The order
 
-`program_queue.py` ranks the `ready_to_start` rows of `next`: pins first, then urgent tickets, then the rest, with every `backlog_every`-th start from the backlog (its docstring has the rule). `next` lists only tickets whose `after` is met, and each Lead checks the file overlap with the running builds itself. To answer "what is next", run `next` with no folder through the wrapper (`{core}/references/tickets.md`), write its JSON to `{workflow.briefs_folder}/program-next.json`, then `uv run {core}/scripts/program_queue.py --queue <queue file> --next <that file> --project-root {project-root} --output-folder <core.output_folder>`.
+`program_queue.py` ranks the `ready_to_start` rows of `next`: pins first, then urgent tickets, then the rest, with every `backlog_every`-th start from the backlog (its docstring has the rule). `next` lists only tickets whose `after` is met, and each Lead checks the file overlap with the running builds itself. To answer "what is next", run `next` with no folder through the wrapper (`{core}/references/tickets.md`), write its JSON to `{workflow.briefs_folder}/program-next.json`, then `uv run {core}/scripts/program_queue.py --queue <queue file> --next <that file> --project-root {project-root} --output-folder <core.output_folder> --state-folder "{workflow.state_folder}"`.
 
 ## Opening the queue
 

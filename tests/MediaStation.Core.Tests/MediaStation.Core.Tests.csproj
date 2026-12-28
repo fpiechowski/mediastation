@@ -134,6 +134,8 @@
     <Compile Include="..\..\src\MediaStation.App\Hosts\Programs\ProgramListPort.cs" Link="App\ProgramListPort.cs" />
     <!-- Ticket 3.2: the Moonlight catalog with a fake store reader and fake computers on the loopback. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightStoreReader.cs" Link="App\IMoonlightStoreReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightGamesReader.cs" Link="App\IMoonlightGamesReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCovers.cs" Link="App\MoonlightCovers.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />
     <!-- Ticket 3.3: only the interface of the question over HTTPS; the key containers of Windows are in MediaStation.App.Tests. -->

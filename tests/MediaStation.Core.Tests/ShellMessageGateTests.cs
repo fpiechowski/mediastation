@@ -159,9 +159,32 @@ public class ShellMessageGateTests
     [InlineData("{\"view\":\"computer\"}")]
     [InlineData("{\"view\":0}")]
     [InlineData("{\"view\":\"home\",\"tab\":\"computers\"}")]
+    [InlineData("{\"view\":\"computer\",\"hostId\":\"\"}")]
     public void Bad_view_changed_payload_is_rejected(string payload)
     {
         Assert.Equal("viewChanged", Rejected(Message("viewChanged", payload)).Type);
+    }
+
+    [Fact]
+    public void The_intents_of_the_screen_of_a_computer_are_accepted()
+    {
+        var screen = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("viewChanged", "{\"view\":\"computer\",\"hostId\":\"host-a\"}"), Origin));
+        var refresh = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("refreshHosts", "{\"hostId\":\"host-a\"}"), Origin));
+        var open = Assert.IsType<ShellMessage.IntentAccepted>(Gate.Evaluate(Message("openMoonlight", "{}"), Origin));
+
+        Assert.Equal(new ViewChanged(ShellView.Computer, HostId: "host-a"), screen.Intent);
+        Assert.Equal(new RefreshHosts("host-a"), refresh.Intent);
+        Assert.Equal(new OpenMoonlight(), open.Intent);
+    }
+
+    // The refreshHosts of every computer is ticket 3.8: here it needs its computer.
+    [Theory]
+    [InlineData("refreshHosts", "{}")]
+    [InlineData("refreshHosts", "{\"hostId\":\"\"}")]
+    [InlineData("openMoonlight", "null")]
+    public void Bad_intents_of_the_screen_of_a_computer_are_rejected(string type, string payload)
+    {
+        Assert.Equal(type, Rejected(Message(type, payload)).Type);
     }
 
     [Theory]

@@ -1,7 +1,7 @@
 # Wpisy epiki epic-instalator. Kolejność tabel = kolejność budowy.
 # Cięcie: 2026-12-27 (auto), Sofia, ran on ALDER. Tracer bullet: ticket 1 (spike Inno Setup, AD-32).
 # Tickety 1 i 2 nie czekają na nic i mogą iść obok siebie. Żaden ticket nie czeka na krok użytkownika.
-# Ticket 4 czeka na tekst Sally (`unknown`). Kroki użytkownika po budowie stoją w Notes epiki.
+# Kroki użytkownika po budowie stoją w Notes epiki.
 
 [[entry]]
 id = 1
@@ -35,7 +35,7 @@ id = 3
 type = "story"
 title = "Tryb odinstalowania usuwa wszystko, co dodała MediaStation, a dane tylko na życzenie"
 description = "`MediaStation.exe --unregister` zamyka aplikację, jej Edge i Moonlight i usuwa zadanie, skrót, kontener klucza, logi i `staging\\`. Z `--delete-data` usuwa też znane dane. Zamyka DW-611."
-verify = "Testy L1 na folderze tymczasowym z junction i obcymi plikami, na zaślepce zadania i na kontenerze o testowej nazwie: z danymi i bez, plik zablokowany (kod 23), data root równy profilowi użytkownika (odmowa)."
+verify = "Testy L1 na folderze tymczasowym z junction i obcymi plikami, na zaślepce zadania i na kontenerze o testowej nazwie: z danymi i bez, plik zablokowany (kod 23), data root równy profilowi użytkownika (odmowa, z danymi i bez), fakty w pliku wyniku i kod 21 bez usuwania."
 covers = ["E06-REQ-06", "E06-REQ-07", "E06-REQ-08"]
 invariants = ["INV-7", "INV-8"]
 after = [2]
@@ -48,7 +48,7 @@ id = 4
 type = "story"
 title = "MediaStation-Setup.exe instaluje, naprawia, cofa błąd i odinstalowuje po polsku i po angielsku"
 description = "`tools/package.ps1` buduje instalator Inno ze sprawdzeniami komputera, naprawą, cofnięciem po błędzie i pytaniem o dane przy odinstalowaniu. Teksty i stałe idą z Core."
-verify = "Testowa kompilacja z zaślepką zamiast aplikacji, z osobnym AppId, folderem i zadaniem, w trybie cichym: instalacja, naprawa, nowsza wersja, błąd w krokach 3 do 5, brak WebView2 i odinstalowanie. Testy L1 stałych i słowników."
+verify = "Testowa kompilacja z zaślepką zamiast aplikacji, z osobnym AppId, folderem i zadaniem, w trybie cichym: instalacja, naprawa, nowsza wersja, błąd w krokach 3 do 5, brak WebView2 i odinstalowanie z akapitami ostatniej strony dla kodów 0, 23 i 21. Testy L1 stałych i słowników."
 covers = ["E06-REQ-02", "E06-REQ-04", "E06-REQ-09", "E06-REQ-10", "E06-REQ-11", "E06-REQ-12", "E06-REQ-13"]
 okrs = ["OKR-3", "OKR-4"]
 invariants = ["INV-5", "INV-7", "INV-8"]
@@ -56,7 +56,6 @@ after = [1, 2, 3]
 hitl = false
 risk = "high"
 refine = true
-unknown = "Jaki tekst ma ostatnie okno odinstalowania dla kodu 23 bez folderu? Pisze go Sally w następnej partii UX; po dopisaniu do EXPERIENCE usuń to pole."
 
 [[entry]]
 id = 5
@@ -67,7 +66,7 @@ verify = "Testy workflowów jako listy dozwolonych elementów, testy publikacji 
 covers = ["E06-REQ-14", "E06-REQ-15"]
 okrs = ["OKR-3"]
 invariants = ["INV-5", "INV-8"]
-after = [4]
+after = [4, "5.4"]
 hitl = false
 risk = "medium"
 refine = true

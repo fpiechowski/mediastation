@@ -2,8 +2,8 @@
 // UI → host: `ready` after the start and the Intents (`launchApp` …, `changeSetting`, `openTextField` …). Host → UI: `snapshot` with the full
 // state (an older `rev` is dropped), `learning` with the screen of the learning of the remote (an older `rev` is dropped, AD-28),
 // `action` (a logical key of the remote or the keyboard, in the shell mode only), `settings` with the values
-// of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26) and the messages of a text field
-// (`textOpen` …, AD-27).
+// of the settings (an older `rev` is dropped), `settingResult`, the program list (`programs`, AD-26), the computers of Moonlight with their games
+// (`moonlight`, an older `rev` is dropped, AD-29) and the messages of a text field (`textOpen` …, AD-27).
 // The guard also checks `apps[]` and `focusRequest`, because the UI keys the focus by `appId`, not by index.
 import type { Action } from '../../contracts/generated/action';
 import type { ChangeSetting } from '../../contracts/generated/change-setting';
@@ -35,6 +35,9 @@ import type { RequestPrograms } from '../../contracts/generated/request-programs
 import type { LearningNoteKind, LearningResult, LearningStage, ShellLearning } from '../../contracts/generated/shell-learning';
 import type { StartLearning } from '../../contracts/generated/start-learning';
 import type { DecideLearning } from '../../contracts/generated/decide-learning';
+import type { ComputerListState, ShellMoonlight } from '../../contracts/generated/shell-moonlight';
+import type { RefreshHosts } from '../../contracts/generated/refresh-hosts';
+import type { OpenMoonlight } from '../../contracts/generated/open-moonlight';
 import type { TextMessage } from './settingsNav';
 
 export const PROTOCOL_VERSION = 1;
@@ -183,7 +186,8 @@ function isAction(value: unknown): value is Action {
     typeof a.phase === 'string' &&
     Object.hasOwn(ACTION_PHASES, a.phase) &&
     typeof a.source === 'string' &&
-    typeof a.tsMono === 'number'
+    typeof a.tsMono === 'number' &&
+    isOptionalString(a.fromAppId)
   );
 }
 
@@ -354,6 +358,40 @@ function isPrograms(value: unknown): value is ShellPrograms {
   return Array.isArray(programs) && programs.every(isProgram);
 }
 
+const LIST_STATES: Record<ComputerListState, true> = { none: true, reading: true, ready: true, failed: true, listDenied: true };
+
+function isGame(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const game = value as Record<string, unknown>;
+  return typeof game.gameId === 'number' && typeof game.title === 'string' && isImageRef(game.cover);
+}
+
+function isMoonlightComputer(value: unknown): boolean {
+  if (typeof value !== 'object' || value === null) return false;
+  const computer = value as Record<string, unknown>;
+  return (
+    typeof computer.hostId === 'string' &&
+    typeof computer.name === 'string' &&
+    typeof computer.state === 'string' &&
+    Object.hasOwn(COMPUTER_STATES, computer.state) &&
+    typeof computer.listState === 'string' &&
+    Object.hasOwn(LIST_STATES, computer.listState) &&
+    Array.isArray(computer.games) &&
+    computer.games.every(isGame)
+  );
+}
+
+function isMoonlight(value: unknown): value is ShellMoonlight {
+  if (typeof value !== 'object' || value === null) return false;
+  const m = value as Record<string, unknown>;
+  return (
+    typeof m.rev === 'number' &&
+    (m.moonlightAppId === null || typeof m.moonlightAppId === 'string') &&
+    Array.isArray(m.computers) &&
+    m.computers.every(isMoonlightComputer)
+  );
+}
+
 type IntentPayloads = {
   requestPrograms: RequestPrograms;
   launchApp: LaunchApp;
@@ -366,6 +404,8 @@ type IntentPayloads = {
   cancelText: CancelText;
   textTyped: TextTyped;
   viewChanged: ViewChanged;
+  refreshHosts: RefreshHosts;
+  openMoonlight: OpenMoonlight;
   configRecovery: ConfigRecovery;
   startLearning: StartLearning;
   decideLearning: DecideLearning;
@@ -387,7 +427,11 @@ export function sendFocusIntent(intent: FocusIntent): void {
   switch (intent.type) {
     case 'installUpdate':
     case 'requestPrograms':
+    case 'openMoonlight':
       sendIntent(intent.type, {});
+      break;
+    case 'refreshHosts':
+      sendIntent('refreshHosts', { hostId: intent.hostId });
       break;
     case 'changeSetting':
       sendIntent('changeSetting', { changeId: intent.changeId, change: intent.change });
@@ -422,7 +466,7 @@ export function sendFocusIntent(intent: FocusIntent): void {
 /**
  * Connects to the host: sends `ready` and passes on, in order, the snapshots to `onSnapshot`, the Actions to `onAction`, the values of the
  * settings to `onSettings`, the results of changes to `onSettingResult`, once each, the messages of a text field to `onText`, the
- * program lists to `onPrograms` and the screen of the learning of the remote to `onLearning`.
+ * program lists to `onPrograms`, the computers of Moonlight to `onMoonlight` and the screen of the learning of the remote to `onLearning`.
  * Returns the function that disconnects (the cleanup of the React effect).
  */
 export function connectBridge(
@@ -432,6 +476,7 @@ export function connectBridge(
   onSettingResult: (result: SettingResult) => void = () => {},
   onText: (message: TextMessage) => void = () => {},
   onPrograms: (programs: ShellPrograms) => void = () => {},
+  onMoonlight: (moonlight: ShellMoonlight) => void = () => {},
   onLearning: (learning: ShellLearning) => void = () => {},
 ): () => void {
   const webview = window.chrome?.webview;
@@ -442,6 +487,7 @@ export function connectBridge(
 
   let lastRev = Number.NEGATIVE_INFINITY;
   let lastSettingsRev = Number.NEGATIVE_INFINITY;
+  let lastMoonlightRev = Number.NEGATIVE_INFINITY;
   let lastLearningRev = Number.NEGATIVE_INFINITY;
 
   const listener: MessageListener = (event) => {
@@ -491,6 +537,17 @@ export function connectBridge(
       // The names of the programs are in no log (AD-26).
       if (!isPrograms(message.payload)) console.warn('bridge: invalid programs');
       else onPrograms(message.payload);
+      return;
+    }
+    if (message.type === 'moonlight') {
+      if (!isMoonlight(message.payload)) {
+        // The names of the computers and the titles of the games are in no log (AD-29).
+        console.warn('bridge: invalid moonlight');
+        return;
+      }
+      if (message.payload.rev < lastMoonlightRev) return;
+      lastMoonlightRev = message.payload.rev;
+      onMoonlight(message.payload);
       return;
     }
     if (isTextType(message.type)) {

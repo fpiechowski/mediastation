@@ -30,9 +30,26 @@ public sealed partial class Orchestrator
             return Ignored(launch, "the tile is hidden");
         }
 
+        return Launch(app, nameof(LaunchApp));
+    }
+
+    // "Open Moonlight" (AD-26, AD-25): the one entry of the whole application, also when its tile is hidden; the tile stays hidden. A failed one restarts.
+    private OrchestratorResult OnOpenMoonlight()
+    {
+        if (_apps.Find(app => app.MoonlightAppMode) is not { } app)
+        {
+            return Ignored(nameof(OpenMoonlight), "-", "no entry of the whole application");
+        }
+
+        return app.State == AppLifecycleState.Failed ? OnStop(app.AppId, restart: true) : Launch(app, nameof(OpenMoonlight));
+    }
+
+    // The part of a launch after the check of the tile; <paramref name="intent"/> names the Intent of the log entry.
+    private OrchestratorResult Launch(AppState app, string intent)
+    {
         if (IsRemoving(app.AppId))
         {
-            return Ignored(launch, "the tile is being removed");
+            return Ignored(intent, app.AppId, "the tile is being removed");
         }
 
         // A type with no host ends in Unavailable at once, no commands (AD-10); before the guard, so another active app does not matter.
@@ -49,17 +66,17 @@ public sealed partial class Orchestrator
 
         if (AnotherAppIsActive(app))
         {
-            return Ignored(launch, "inna aplikacja jest aktywna");
+            return Ignored(intent, app.AppId, "inna aplikacja jest aktywna");
         }
 
         if (app.State == AppLifecycleState.Background)
         {
-            return app.Hwnd is { } hwnd ? OnResume(app, hwnd) : Ignored(launch, "brak okna aplikacji w tle");
+            return app.Hwnd is { } hwnd ? OnResume(app, hwnd) : Ignored(intent, app.AppId, "brak okna aplikacji w tle");
         }
 
         if (app.State != AppLifecycleState.NotRunning)
         {
-            return Ignored(launch, $"stan {app.State} nie pozwala na uruchomienie");
+            return Ignored(intent, app.AppId, $"stan {app.State} nie pozwala na uruchomienie");
         }
 
         var cmdId = NextCmdId();
