@@ -7156,3 +7156,12 @@ severity: low
 reason: E03-REQ-05 mówi, że log nie zapisuje nazw komputerów ani adresów, a `host` z apps.json to nazwa albo adres komputera. Naprawa: nie zapisywać tego pola w logu.
 owner: backlog
 status: open
+
+### DW-NEW-3.10-1: długa blokada pliku pamięci Moonlight dalej kasuje dobrą pamięć
+origin: niezależny przegląd 3.10, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
+location: `src/MediaStation.App/Hosts/Catalog/MoonlightCatalogFile.cs` (`Load`, `Save`)
+source_spec: `_bmad-output/initiative-shell-moonlight-settings/tickets/epic-hosty-moonlight/tickets/story-mediastation-czyta-prawdziwe-komputery-z-magazynu-moonlight-plan.md`
+severity: low
+reason: Reszta z DW-617. `Load` czyta zablokowany plik 3 razy co 100 ms. Gdy blokada trwa dłużej, daje pustą pamięć, a następny dobry odczyt magazynu zapisuje nowy plik na miejscu dobrego. Giną wtedy okładki, znak `SawRunningGame` i kolejność, a każdy komputer dostaje znak `Leading`. Przypadek jest rzadki. Naprawa: `Load` oznacza pamięć jako nieprzeczytaną, a pierwszy `Save` czyta plik jeszcze raz albo odkłada go pod inną nazwą.
+owner: backlog
+status: open

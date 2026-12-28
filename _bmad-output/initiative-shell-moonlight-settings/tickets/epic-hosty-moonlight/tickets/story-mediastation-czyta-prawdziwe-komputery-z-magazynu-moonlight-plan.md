@@ -267,3 +267,38 @@ Etap dev na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28. Plan p
 - Start aplikacji z czytnikiem nie biegł w żadnej próbie (wyżej).
 - Testy U4 i tylko-do-odczytu używają klucza testowego w `HKCU\Software\MediaStation.Tests`, a nie prywatnego hive'a.
 - Zmieniłem jeden test z 3.3 (`A_read_of_the_store_that_hangs_ends_at_the_limit_with_the_value_of_http`), bo nowy limit 5 s trafiał w tę samą chwilę zegara co limit pytania.
+
+## Independent review
+
+Przegląd `bmad-review` na ALDER (płyta `B760 Pro RS/D4`, Windows 11 Home), 2026-12-28, na diffie `34e5d716..695a4983`. Soczewki: adversarial (14 znalezisk), edge-case-hunter (8), verification-gap (5). Razem 27: 11 `patch`, 2 `defer`, 14 `reject`. Soczewki wzięły diff same z gita, bo błąd w moim poleceniu nie utworzył pliku diffu. Commity były te same; edge-case-hunter czytał tylko `src` i `tests`.
+
+**Sprawdzone u źródła.** `NvComputer::serialize` w moonlight-qt v6.2.0 zawsze zapisuje każde ścisłe pole: `hostname`, `uuid`, cztery adresy, cztery porty i `srvcert`. Zapis w `computermanager.cpp` ma kolejność, którą opisują Design Notes. Brak `srvcert` jest więc możliwy tylko w uszkodzonym albo bardzo starym magazynie. To dowód ze źródeł, a nie z żywego Moonlight.
+
+**Poprawione (`patch`):**
+- Adversarial 4, Edge-case 3 — log nie mówił, która część formatu zawiodła. Czytnik zapisuje teraz `moonlightStoreUnknownShape {part}` (stała nazwa części, na przykład `srvcert`), `moonlightStoreReadFailed {reason}` (typ wyjątku) i `moonlightStoreGamesIgnored {count}`. Etap dev odrzucił to jako większą zmianę. Pierwszy żywy odczyt jest jednak dopiero przy odbiorze, a bez tego wpisu przyczyny trzeba szukać w kluczu rejestru, który ma klucz prywatny.
+- Adversarial 5 (część), Gap 1 — żaden test nie trzymał prawdziwej ścieżki klucza, bo fixture używa stałej czytnika. Nowy test `The_store_is_the_key_of_moonlight`.
+- Adversarial 6 (część), Gap 2 — żaden test nie czytał dwóch dobrych komputerów. Nowy test `Two_computers_come_in_their_order_each_with_its_own_values`; drugi komputer nie ma pary.
+- Gap 3 — kopia bez licznika obok dobrego `hosts`. Nowy test `A_backup_with_no_size_leaves_the_array`.
+- Gap 4 — adres IPv6 bez testu pytania. Nowy test `A_computer_answers_at_its_ipv6_address` (tylko HTTP; HTTPS buduje adres tym samym `UriBuilder`).
+- Gap 5 — testy INV-5 odpowiadały `NoReader`, a produkcja ma teraz czytnik. `MoonlightHomeRegressionTests` odpowiada `Ok` z pustą listą.
+- Adversarial 14 — komentarz mówił, że tekst z zerem przychodzi jako `@String(`. Qt zapisuje go jako wartość binarną. Poprawiony komentarz; obsługa `@String(` zostaje (wiersz R3).
+- Edge-case 8 — komentarz `Save` nie mówił, że plik odłożony zostaje pod nową nazwą także po nieudanym zapisie. Poprawiony komentarz. Bieżąca wersja i tak nie czyta tego pliku.
+
+**Odłożone (`defer`):**
+- Adversarial 11 i Edge-case 1 — blokada pliku pamięci dłuższa niż próby: `DW-NEW-3.10-1` (low, `backlog`).
+
+**Odrzucone (`reject`):**
+- Adversarial 1, Edge-case 2 — Moonlight, którego nikt nie uruchomił, daje `Unreadable`. Tak każą wiersz U1 i sekcja „Always”. Kafelek Moonlight jest wtedy widoczny, więc użytkownik ma drogę do pierwszego startu. Zmiana reguły należy do specyfikacji; pytanie jest pod `Open` w handoffie.
+- Adversarial 2 — jeden zły komputer psuje cały odczyt. Tak każą wiersz U3 i Design Notes, a Moonlight 6.2.0 zawsze zapisuje te pola (wyżej). Nowy wpis w logu poda nazwę pola.
+- Adversarial 3 — pusty `uuid` psuje cały odczyt. Tak każe wiersz U3.
+- Adversarial 5 (reszta) — start w `CompositionRoot.StartRun` dalej nie biegnie w teście. Test startu czytałby prawdziwy klucz Moonlight, a tego zabraniają granice planu. Okablowanie pokrywają test tekstu źródła, test ścieżki klucza i `MoonlightStoreCatalogTests`. Resztę sprawdza odbiór na UM760.
+- Adversarial 6 (reszta) — fixture z prawdziwego `QSettings` wymaga Qt, którego repozytorium nie ma. Kształt pochodzi z raportu sondy.
+- Adversarial 7 — `srvcert` zostaje po cofnięciu pary na komputerze. AD-29 wybiera ten znak pary. Gdy HTTPS zawiedzie, zostaje wartość z HTTP, a log ma `source: http` z powodem.
+- Adversarial 8 — zdalny adres może być publiczny. Moonlight pyta te same adresy, a AD-29 każe brać adresy z magazynu. Pytanie nie ma danych użytkownika, a odpowiedź innego komputera jest odrzucana po `uniqueid`.
+- Adversarial 9, Edge-case 6 — zawieszone odczyty zostawiają wątki. Design Notes to przyjmują; zawieszony rejestr jest bardzo rzadki.
+- Adversarial 10 — odczyt magazynu nie kończy się przy zamknięciu. Proces kończy się zaraz potem, a zapis pliku jest atomowy.
+- Adversarial 12 — powtarzane ostrzeżenie o adresie. Magazyn jest czytany po zdarzeniach (na przykład start, koniec Moonlight, powrót z jego okna), a nie w rundzie co 20 s, więc log się nie zapełnia.
+- Adversarial 13 — ślad kluczy testów w `HKCU`. To wzorzec z repozytorium; każdy test usuwa swój klucz.
+- Edge-case 4 — nowy komputer z `hostsbackup` nie ma gier do następnego odczytu. Tak każe wiersz S1, a chwila zapisu jest krótka.
+- Edge-case 5 — po resecie Moonlight zostają stare kafelki. Tak każe wiersz E3.
+- Edge-case 7 — opis commita `dd3cedf8` mówi, że zablokowany plik nie ginie. Historii nie zmieniamy; resztę problemu opisuje `DW-NEW-3.10-1`.
