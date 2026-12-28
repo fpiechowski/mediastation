@@ -32,3 +32,13 @@ The pairing comes from the store of Moonlight, never from this reply. `uniqueid`
 registry type is one of the probe report of UM760 (Moonlight 6.2.0). Each value is made up: one computer `TEST-PC-1` with six games `TEST-GAME-<n>`, the
 addresses `127.0.0.1` and one of a documentation range, and a fixed test uuid. It holds no certificate and no key: a test puts a pair that it makes at run
 time in place of `{{clientCertificate}}`, `{{clientKey}}` and `{{serverCertificate}}`. A `Binary` value is in Base64.
+
+# Outputs of `list --csv`
+
+`sunshine/list.csv`, `vibepollo/list.csv` and `vibepollo/list-denied.csv` are made-up outputs of `Moonlight.exe list <uuid> --csv` of client 6.2.0 (ticket 3.11).
+The columns and the header with a space after each comma are those of the probe report of UM760. The names are `TEST-GAME-<n>`; one name of Vibepollo starts with
+the invisible U+200B, which a host uses to sort. `list-denied.csv` is the one false entry of id 114514 that Vibepollo gives to a client without the right to read
+the list.
+
+The files are UTF-8 text. A test puts the folder of its covers in place of `{{boxart}}`, ends each line with `\r\n` and turns the text into bytes of the code page
+1250, so a character outside that page becomes `?`, as the client writes it.

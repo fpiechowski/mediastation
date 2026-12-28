@@ -68,7 +68,7 @@ public sealed class MoonlightCatalogGamesTests : IDisposable
 
         var entry = Assert.Single(_log.Entries, entry => entry.Msg == "moonlightCoversSaved");
         Assert.Equal(LogLevel.Info, entry.Level);
-        Assert.Equal((Host, 2, 2L), ((string)entry.Data!["appId"]!, (int)entry.Data["count"]!, (long)entry.Data["averageBytes"]!));
+        Assert.Equal((Host, 2, 22L), ((string)entry.Data!["appId"]!, (int)entry.Data["count"]!, (long)entry.Data["averageBytes"]!));
     }
 
     [Fact]
@@ -296,8 +296,105 @@ public sealed class MoonlightCatalogGamesTests : IDisposable
         Assert.Equal(new MoonlightGame(1, "TEST-GAME-1"), game);
     }
 
+    // M1 and M2: the list knows no hidden game, so the store sets and removes the mark.
+    [Fact]
+    public void A_game_that_the_store_hides_stays_hidden_until_the_store_shows_it()
+    {
+        var catalog = Catalog();
+        ReadStore(catalog, new MoonlightGame(1, "TEST-GAME-1", Hidden: true));
+        _reader.Games = [new(1, "TEST-GAME-1", false, null)];
+
+        Assert.True(Assert.Single(Read(catalog).Games).Hidden);
+        Assert.True(Assert.Single(Remembered()).Hidden);
+
+        ReadStore(catalog, new MoonlightGame(1, "TEST-GAME-1"));
+
+        Assert.False(Assert.Single(Read(catalog).Games).Hidden);
+        Assert.False(Assert.Single(Remembered()).Hidden);
+    }
+
+    // M3 and M4: the code page of the client loses a character that `stream` needs.
+    [Theory]
+    [InlineData("TEST-GAME-1\u200B", "TEST-GAME-1?", "TEST-GAME-1\u200B")]
+    [InlineData("TEST-GAME-1", "TEST-GAME-2", "TEST-GAME-2")]
+    public void The_known_title_stays_only_when_the_code_page_explains_the_listed_one(string known, string listed, string expected)
+    {
+        var catalog = Catalog();
+        ReadStore(catalog, new MoonlightGame(1, known));
+        _reader.Games = [new(1, listed, false, null)];
+
+        Assert.Equal(expected, Assert.Single(Read(catalog).Games).Title);
+        Assert.Equal(expected, Assert.Single(Remembered()).Title);
+    }
+
+    // M5: as Moonlight sorts its window: by the title in small letters, ordinal and stable.
+    [Fact]
+    public void The_games_come_in_the_order_of_Moonlight()
+    {
+        var catalog = Catalog();
+        _reader.Games =
+        [
+            new(1, "test-game-c", false, null),
+            new(2, "TEST-GAME-B", false, null),
+            new(5, "TEST-game-a", false, null),
+            new(3, "test-GAME-a", false, null),
+            new(4, "TEST-GAME-_", false, null),
+        ];
+
+        var read = Read(catalog);
+
+        Assert.Equal([4, 5, 3, 2, 1], read.Games.Select(game => game.Id));
+        Assert.Equal([4, 5, 3, 2, 1], Remembered().Select(game => game.Id));
+    }
+
+    // C3 (DW-638): a page of an error, a content over 10 MB or the first part of a PNG is not written, and the known cover stays.
+    [Theory]
+    [InlineData("page")]
+    [InlineData("tooLarge")]
+    [InlineData("cut")]
+    [InlineData("empty")]
+    public void A_content_that_is_no_cover_is_not_written_and_the_known_cover_stays(string content)
+    {
+        var catalog = Catalog();
+        _reader.Games = [Listed(1, "A")];
+        var known = Assert.Single(Read(catalog).Games).Cover;
+        Assert.NotNull(known);
+        var files = Files();
+        var bytes = content switch
+        {
+            "page" => Encoding.ASCII.GetBytes("<html>error</html>"),
+            "tooLarge" => TestPng.OfLength(MoonlightCovers.MaxBytes + 1),
+            "cut" => TestPng.Of(1, 2, 3)[..^1],
+            _ => [],
+        };
+        _reader.Games = [new(1, "TEST-GAME-1", false, _ => Task.FromResult<byte[]?>(bytes))];
+
+        Assert.Equal(known, Assert.Single(Read(catalog).Games).Cover);
+        Assert.Equal(files, Files());
+        Assert.Equal(1, Assert.Single(_log.Entries, entry => entry.Msg == "moonlightCoversMissing").Data!["count"]);
+    }
+
+    // C4: exactly 10 MB and the signature of JPEG.
+    [Fact]
+    public void A_cover_of_10_MB_and_a_jpeg_are_written()
+    {
+        var catalog = Catalog();
+        _reader.Games =
+        [
+            new(1, "TEST-GAME-1", false, _ => Task.FromResult<byte[]?>(TestPng.OfLength(MoonlightCovers.MaxBytes))),
+            new(2, "TEST-GAME-2", false, _ => Task.FromResult<byte[]?>([0xFF, 0xD8, 0xFF, 0xDB, 1])),
+        ];
+
+        var read = Read(catalog);
+
+        Assert.All(read.Games, game => Assert.NotNull(game.Cover));
+        Assert.Equal(2, Files().Length);
+        Assert.DoesNotContain(_log.Entries, entry => entry.Msg == "moonlightCoversMissing");
+    }
+
+    // A PNG with the text of `picture` as its content.
     private static ListedGame Listed(int id, string picture) =>
-        new(id, $"TEST-GAME-{id}", false, _ => Task.FromResult<byte[]?>(Encoding.ASCII.GetBytes(picture)));
+        new(id, $"TEST-GAME-{id}", false, _ => Task.FromResult<byte[]?>(TestPng.Of(Encoding.ASCII.GetBytes(picture))));
 
     // A cover whose download never ends: it ignores the limit, or it ends at the limit with no picture and no exception.
     private static ListedGame Hanging(int id, ManualResetEventSlim asked, bool endsWithNothing) =>

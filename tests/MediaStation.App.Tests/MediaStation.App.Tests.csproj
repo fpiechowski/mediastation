@@ -47,6 +47,7 @@
     <!-- Ticket 3.10: the reader of the store of Moonlight, on a private registry hive. -->
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightStoreReader.cs" Link="App\MoonlightStoreReader.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\IMoonlightGamesReader.cs" Link="App\IMoonlightGamesReader.cs" />
+    <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightListCsv.cs" Link="App\MoonlightListCsv.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCovers.cs" Link="App\MoonlightCovers.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalogFile.cs" Link="App\MoonlightCatalogFile.cs" />
     <Compile Include="..\..\src\MediaStation.App\Hosts\Catalog\MoonlightCatalog.cs" Link="App\MoonlightCatalog.cs" />

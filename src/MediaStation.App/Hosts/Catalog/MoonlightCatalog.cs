@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.Http;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using MediaStation.Core.Contracts;
@@ -19,8 +20,9 @@ namespace MediaStation.App.Hosts.Catalog;
 /// gets 2 seconds over HTTP; all its addresses are asked at once, and the first good answer wins. A paired computer that answered is asked a second time,
 /// over HTTPS with the client key of Moonlight (<see cref="IMoonlightHttps"/>); a good answer of it wins, and each failure keeps the value of HTTP. Both
 /// questions of one computer end within 5 seconds. No log entry and no message carries an address, a certificate or a key.
-/// The games of one computer come from <see cref="IMoonlightGamesReader"/> within 30 seconds; their covers go to <c>data\images\</c>. No log entry carries a
-/// title or a name of a computer.
+/// The games of one computer come from <see cref="IMoonlightGamesReader"/> within 30 seconds; their covers go to <c>data\images\</c>. The list is merged with
+/// the known games: it says nothing about the games that Moonlight hides, gives them in the order of the computer and can lose a character of a title. No log
+/// entry carries a title or a name of a computer.
 /// </summary>
 internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
 {
@@ -51,6 +53,9 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
     private readonly IMoonlightGamesReader? _games;
     private readonly string? _images;
     private readonly HttpClient _http;
+
+    // The code page of the output of `list`, for the titles that it changes.
+    private readonly Encoding _ansi = MoonlightListCsv.AnsiEncoding();
     private readonly CancellationTokenSource _closing = new();
     private readonly Lock _gate = new();
     private readonly Dictionary<string, (bool Https, MoonlightHttpsFailure? Failure)> _sources = [];
@@ -334,7 +339,10 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
 
             using var limit = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token, term.Token);
             var token = limit.Token;
-            var listed = await Task.Run(() => reader.ReadAsync(computer.Uuid, token), token).WaitAsync(token).ConfigureAwait(false);
+
+            // The same argument as of `stream` and `quit`: the uuid of the tile id, in small letters (AD-29, "Argument hosta").
+            var uuid = hostId[MoonlightComputer.IdPrefix.Length..];
+            var listed = await Task.Run(() => reader.ReadAsync(uuid, token), token).WaitAsync(token).ConfigureAwait(false);
             if (listed.Any(static game => game.Id == MoonlightGameList.DeniedEntryId))
             {
                 answer = answer with { Status = MoonlightGamesStatus.Denied };
@@ -343,21 +351,16 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
 
             var games = new List<MoonlightGame>(listed.Count);
             var ids = new HashSet<int>();
-            var lost = new HashSet<int>();
+            var missing = 0;
             var added = 0;
             var addedBytes = 0L;
             foreach (var game in listed.Where(game => ids.Add(game.Id)))
             {
                 string? cover = null;
-                var (failed, image) = await CoverOfAsync(game, token).ConfigureAwait(false);
+                var image = await CoverOfAsync(game, token).ConfigureAwait(false);
 
                 // The end of MediaStation is no result: the memory stays as it is.
                 _closing.Token.ThrowIfCancellationRequested();
-                if (failed)
-                {
-                    lost.Add(game.Id);
-                }
-
                 if (image is { Length: > 0 } && _images is not null)
                 {
                     var (name, isNew) = MoonlightCovers.Save(_images, image);
@@ -369,12 +372,17 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
                     }
                 }
 
+                if (cover is null)
+                {
+                    missing++;
+                }
+
                 games.Add(new MoonlightGame(game.Id, game.Title, game.Hidden, cover));
             }
 
             lock (_gate)
             {
-                if (KeepGames(computer.Uuid, games, lost) is { } kept)
+                if (KeepGames(computer.Uuid, games) is { } kept)
                 {
                     posted = true;
                     _post(answer with { Status = MoonlightGamesStatus.Ok, Games = kept.ToComputer(_images).Games });
@@ -390,17 +398,29 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
                     ["averageBytes"] = addedBytes / added,
                 });
             }
+
+            if (missing > 0)
+            {
+                _log.Info(MoonlightCatalogFile.Src, "moonlightCoversMissing", new Dictionary<string, object?> { ["appId"] = hostId, ["count"] = missing });
+            }
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
             if (!_closing.IsCancellationRequested)
             {
-                // Only the type: the text of the exception can hold a name, a title, a path or an address.
-                _log.Warn(MoonlightCatalogFile.Src, "moonlightGamesReadFailed", new Dictionary<string, object?>
+                // Only a code or the type: the text of the exception can hold a name, a title, a path or an address.
+                var failure = term.IsCancellationRequested ? null : ex as MoonlightListException;
+                var data = new Dictionary<string, object?>
                 {
                     ["appId"] = hostId,
-                    ["reason"] = term.IsCancellationRequested ? "timeout" : ex.GetType().Name,
-                });
+                    ["reason"] = term.IsCancellationRequested ? "timeout" : failure?.Reason ?? ex.GetType().Name,
+                };
+                if (failure?.ExitCode is { } exitCode)
+                {
+                    data["exitCode"] = exitCode;
+                }
+
+                _log.Warn(MoonlightCatalogFile.Src, "moonlightGamesReadFailed", data);
             }
         }
         finally
@@ -412,28 +432,26 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
         }
     }
 
-    // A cover that fails is no failed list. Failed says that the computer can have a cover that this read did not get. A reader can also end at the limit
-    // with no picture and no exception.
-    private static async Task<(bool Failed, byte[]? Image)> CoverOfAsync(ListedGame game, CancellationToken limit)
+    // A cover that fails is no failed list.
+    private static async Task<byte[]?> CoverOfAsync(ListedGame game, CancellationToken limit)
     {
         if (game.Cover is not { } cover)
         {
-            return (false, null);
+            return null;
         }
 
         try
         {
-            var image = await Task.Run(() => cover(limit), limit).WaitAsync(limit).ConfigureAwait(false);
-            return (image is not { Length: > 0 } && limit.IsCancellationRequested, image);
+            return await Task.Run(() => cover(limit), limit).WaitAsync(limit).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OutOfMemoryException)
         {
-            return (true, null);
+            return null;
         }
     }
 
     // The new list in the memory, under the gate; null when the computer left during the read. The file is written only on a change.
-    private RememberedComputer? KeepGames(string uuid, IReadOnlyList<MoonlightGame> read, HashSet<int> lost)
+    private RememberedComputer? KeepGames(string uuid, IReadOnlyList<MoonlightGame> read)
     {
         var computers = _memory.Computers.ToList();
         var index = computers.FindIndex(computer => computer.Uuid == uuid);
@@ -442,9 +460,18 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
             return null;
         }
 
-        // A cover that did not come keeps the known one: its file is still there.
-        var covers = CoversOf(computers[index].Games);
-        IReadOnlyList<MoonlightGame> games = [.. read.Select(game => lost.Contains(game.Id) ? game with { Cover = covers.GetValueOrDefault(game.Id) } : game)];
+        // Moonlight sorts its window and its store by the name in small letters, without culture; the order of the reply is the order of the computer.
+        var known = new Dictionary<int, MoonlightGame>();
+        foreach (var game in computers[index].Games)
+        {
+            known.TryAdd(game.Id, game);
+        }
+
+        IReadOnlyList<MoonlightGame> games =
+        [
+            .. read.Select(game => known.TryGetValue(game.Id, out var before) ? Merged(game, before) : game)
+                .OrderBy(game => game.Title.ToLowerInvariant(), StringComparer.Ordinal),
+        ];
         var kept = computers[index] with { Games = games };
         var changed = !computers[index].Games.SequenceEqual(games);
         computers[index] = kept;
@@ -456,6 +483,15 @@ internal sealed class MoonlightCatalog : IMoonlightCatalog, IDisposable
 
         return kept;
     }
+
+    // The list knows no hidden game, so the mark of the store stays; the store also removes it. A cover that did not come keeps the known one: its file is
+    // still there.
+    private MoonlightGame Merged(MoonlightGame listed, MoonlightGame known) => listed with
+    {
+        Title = MoonlightListCsv.IsSameInAnsi(known.Title, listed.Title, _ansi) ? known.Title : listed.Title,
+        Hidden = listed.Hidden || known.Hidden,
+        Cover = listed.Cover ?? known.Cover,
+    };
 
     // Exactly one answer for each asked computer, also after an error.
     private async Task AskOneAsync(long cmdId, string hostId, TimeSpan timeout)
