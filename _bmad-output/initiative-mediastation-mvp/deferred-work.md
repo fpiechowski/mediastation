@@ -6845,7 +6845,7 @@ reason: Każda niepusta treść z czytnika trafia do `data\images\` jako `<skró
 owner: 3.11
 status: open
 
-### DW-NEW-backlog-66-1: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu
+### DW-639: `probe-moonlight.ps1` zatrzymuje drzewo procesów z jednego odczytu i liczy dzieci atrapy bez czasu startu
 origin: przegląd etapu dev #2 ticketu backlog-66, 2026-12-28 (auto); ran on ALDER (B760 Pro RS/D4, Windows 11 Home)
 location: `tools/probe-moonlight.ps1` (`Get-ProbeTreeIds`, `Stop-ProbeTree`, odczyt dzieci w self-teście około wiersza 1262), `tools/run-gates.ps1` (zatrzymanie drzewa około wiersza 236–257)
 source_spec: `_bmad-output/backlog/bug-ci-jest-czerwone-test-adopcji-zakada-brak-praw-administrator-plan.md`

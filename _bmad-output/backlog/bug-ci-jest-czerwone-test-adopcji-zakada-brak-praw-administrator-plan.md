@@ -17,7 +17,7 @@ context: []
 warnings: []
 deferred:
   - summary: >-
-      DW-NEW-backlog-66-1: tools/probe-moonlight.ps1 zatrzymuje drzewo z jednego odczytu i liczy dzieci atrapy bez czasu startu; tools/run-gates.ps1 zatrzymuje drzewo z jednego odczytu.
+      DW-639: tools/probe-moonlight.ps1 zatrzymuje drzewo z jednego odczytu i liczy dzieci atrapy bez czasu startu; tools/run-gates.ps1 zatrzymuje drzewo z jednego odczytu.
     evidence: |-
       Ten sam kod co w probe-tiles.ps1 przed poprawką. Brak czasu startu dał reprodukowaną czerwień w probe-tiles.ps1.
     location: >-
@@ -178,7 +178,7 @@ Numery wierszy są z bazy `87577744`.
   - `[low]` `[reject]` BH-8: linia `PROBLEM` nie niesie wyjątku -- tekst mówi teraz „cannot be read whole”; typ wyjątku to nowy stan i kod.
   - `[low]` `[patch]` BH-9: przypadki nie sprawdzały, że podłożony odczyt zadziałał -- warunek `ListReads -ge 2`.
   - `[low]` `[patch]` BH-10: komentarz „children first” był nieprawdziwy -- usunięty.
-  - `[medium]` `[defer]` BH-11: `probe-moonlight.ps1` i `run-gates.ps1` mają tę samą wadę -- DW-NEW-backlog-66-1; brief zabrania zmieniać te pliki.
+  - `[medium]` `[defer]` BH-11: `probe-moonlight.ps1` i `run-gates.ps1` mają tę samą wadę -- DW-639; brief zabrania zmieniać te pliki.
   - `[medium]` `[patch]` EC-1: jak BH-1.
   - `[low]` `[patch]` EC-2: korzeń, który nie kończy się, dawał ciche wyjście -- jak BH-3.
   - `[medium]` `[patch]` EC-3: limit mógł paść po zatrzymaniu bez nowego odczytu -- sprawdzenie limitu jest po odczycie i przed zatrzymaniem.
@@ -302,11 +302,11 @@ Status: built
 - `Stop-ProbeTree` czyta listę ponownie po zatrzymaniu i pisze `PROBLEM`, gdy nie ma dowodu, że dziecko nie żyje (wada pokazana tylko podłożonym błędem).
 - Opis czerwonego przypadku z atrapą podaje rolę, nazwę i pid procesu, który został.
 
-**Pliki:** `tools/probe-tiles.ps1` (poprawka, 7 nowych przypadków); `deferred-work.md` (DW-NEW-backlog-66-1); plan.
+**Pliki:** `tools/probe-tiles.ps1` (poprawka, 7 nowych przypadków); `deferred-work.md` (DW-639); plan.
 
 **Przegląd** (thorough: blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 31 znalezisk, high 0, medium 13, low 17, false 1.
 - Poprawione (grupy): koniec pętli zależał od odczytu sprzed śmierci korzenia albo sprzed zatrzymania (`medium`); brak przypadku z wnukiem (`medium`); brak przypadku z częścią listy (`medium`); pięć grup `low` (warunek na użycie podłożonego odczytu, komentarz, sprawdzenie tekstu o procesie, linia `PROBLEM` w opisie przypadku Ctrl+C, dowód przez reprodukcję).
-- Odłożone: BH-11, DW-NEW-backlog-66-1.
+- Odłożone: BH-11, DW-639.
 - Odrzucone: powody są w `## Review Triage Log` (BH-4, BH-5, BH-6, BH-8, EC-5 do EC-8, IA-3, IA-5).
 - Przegląd uzupełniający: tak (`followup_review_recommended: true`). Poprawki: high 0, medium 3, low 5.
 
@@ -343,7 +343,7 @@ Status: built
 
 ## Independent review
 
-Etap przeglądu, 2026-12-28, ALDER (`B760 Pro RS/D4`). Skill `bmad-review`, diff `master...263e2869`, baza `87577744`. Soczewki: `adversarial` (A), `edge-case-hunter` (E), `verification-gap` (V). Soczewki redakcyjne nie biegły, bo treść to kod. Poprawki są w `tools/probe-tiles.ps1` i w tekście DW-NEW-backlog-66-1.
+Etap przeglądu, 2026-12-28, ALDER (`B760 Pro RS/D4`). Skill `bmad-review`, diff `master...263e2869`, baza `87577744`. Soczewki: `adversarial` (A), `edge-case-hunter` (E), `verification-gap` (V). Soczewki redakcyjne nie biegły, bo treść to kod. Poprawki są w `tools/probe-tiles.ps1` i w tekście DW-639.
 
 **Wynik:** 29 znalezisk: 14 `patch`, 0 `defer`, 15 `reject`.
 
@@ -355,7 +355,7 @@ Etap przeglądu, 2026-12-28, ALDER (`B760 Pro RS/D4`). Skill `bmad-review`, diff
 - `[low]` A9: przypadek Ctrl+C wymaga braku linii `PROBLEM`. Dwa inne przypadki sprzątania łapią ją przez `STEP cleanup`.
 - `[low]` V2: nowy przypadek z limitem 0 dla dwóch pierwszych odczytów.
 - `[low]` V3: nowy przypadek z pid dziecka, który ma potem obcy proces.
-- `[low]` A13, E13: DW-NEW-backlog-66-1 nazywał przyczynę czerwonej bramki udowodnioną. Tekst mówi teraz, że to wniosek z reprodukcji.
+- `[low]` A13, E13: DW-639 nazywał przyczynę czerwonej bramki udowodnioną. Tekst mówi teraz, że to wniosek z reprodukcji.
 
 **Odrzucone:**
 - A1 (pełny odczyt po śmierci korzenia bez żywego dziecka): nie ma dowodu, że taki odczyt istnieje; drugi czysty odczyt wydłuża każde zatrzymanie.
