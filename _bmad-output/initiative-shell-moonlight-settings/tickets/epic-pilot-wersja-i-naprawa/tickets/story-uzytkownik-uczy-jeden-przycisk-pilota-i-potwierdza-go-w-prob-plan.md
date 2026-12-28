@@ -19,7 +19,7 @@ context:
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/DESIGN.md
   - _bmad-output/initiative-shell-moonlight-settings/ux-shell-moonlight-settings/mockups/key-settings-remote.html
 warnings: []
-deferred: []
+deferred: ['DW-NEW-4.1-1', 'DW-NEW-4.1-2']
 ---
 
 <intent-contract>
@@ -290,7 +290,7 @@ Etap dev, 2026-12-27 i 2026-12-28, maszyna ALDER (`B760 Pro RS/D4`), baza `dc0e7
 - `web/shell/src/`: `RemotePane.tsx`, `LearningScreen.tsx`, `learningNav.ts` (nowe) i sekcja Pilot w ustawieniach.
 - `tests/`, `web/shell/src/*.test.*`, `web/page/edge/`: testy macierzy i L3 `shell-remote.edge.test.ts`.
 
-**Przegląd** (blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 37 uwag, 0 high, 14 medium, 15 low, 8 false. Naprawione: 10 grup medium i 7 grup low. Odłożone: nic. Odrzucone uwagi z powodem są w Review Triage Log.
+**Przegląd** (blind-hunter, edge-case-hunter, verification-gap, intent-alignment): 37 uwag, 0 high, 14 medium, 15 low, 8 false. Naprawione: 10 grup medium i 7 grup low. Odłożone w etapie dev: nic; wpisy DW dodał niezależny przegląd (`## Independent review`). Odrzucone uwagi z powodem są w Review Triage Log.
 
 **Follow-up review:** zalecany (`true`). Poprawki po przeglądzie są liczne, a odpowiedź HID i utratę pierwszego planu sprawdzają tylko atrapy. Kolejność raportu HID i klawisza na prawdziwym sprzęcie nie ma dowodu.
 
@@ -305,3 +305,58 @@ Etap dev, 2026-12-27 i 2026-12-28, maszyna ALDER (`B760 Pro RS/D4`), baza `dc0e7
 - Punkty live: `not-applicable`, `live checks off`.
 
 **Ryzyka.** Fizyczny pilot, kolejność raportu HID i klawisza, utrata pierwszego planu w prawdziwym Windows: sprawdza je akceptacja epiki na UM760. Klawisz Windows naciśnięty w kroku otwiera menu Start i kończy krok bez zmian.
+
+## Independent review
+
+2026-12-28, `bmad-review` (adversarial, edge-case-hunter, verification-gap), maszyna ALDER (`B760 Pro RS/D4`). Zakres: diff gałęzi względem `master` (merge-base `be7bc8c1`), bez `_bmad-output`. Każda soczewka biegła w osobnym kontekście. Plan jako `claims` dostała tylko edge-case-hunter.
+
+Scalenie `ab3a9750` powstało już po starcie przeglądu. Wnosi tylko 5 plików procesu (`.agents/`, `AGENTS.md`, `_bmad/custom/`). Diff biletu względem `master` jest po nim taki sam jak przed nim.
+
+**Wynik:** 37 uwag: 16 patch, 2 defer (jeden wpis DW), 19 reject. Poprawki: commit `132f27b2`.
+
+**Patch, zachowanie kodu:**
+- Jeden przycisk, który daje klawisz i raport HID, mógł odpowiedzieć dwa razy (adversarial 1, edge 1–3). Działo się tak, gdy raport przyszedł po zwolnieniu klawisza, gdy klawisz miał czas trochę wcześniejszy niż raport albo gdy przyszedł później niż 50 ms po raporcie. Teraz klawisz zawsze zabiera czekający raport, a raport do 50 ms po klawiszu kroku nie jest odpowiedzią. Przegląd z etapu dev odrzucił część tej uwagi. Tamten powód obejmował tylko klawisz jeszcze trzymany.
+- W czasie zapisu po „Zostaw” Home, Wstecz i Klawiatura nic nie robiły, także nad aplikacją, która weszła na wierzch (adversarial 2, edge 12). Teraz działają wtedy zwykłą drogą.
+- Nauczone Home z HID nad obcym oknem w kroku nic nie robiło (adversarial 12). Teraz prowadzi do domu, jak poza krokiem.
+
+**Patch, brakujące testy** (verification-gap 1–9): odpowiedź HID i termin 600 ms przez prawdziwy `InputHub` (`OnTimer` jest teraz `internal`); raport HID po klawiszu; autorepeat i zwolnienie Wstecz oraz B po końcu kroku; `ResetHookState` w kroku; klawisz ze zgubionym zwolnieniem; kombinacja Home pada trzymana przez koniec kroku; wartości startowe w zapisie „Zostaw”; kod w postaci `0xF7` w teście prywatności, z prawdziwą polityką i śladem `MS_INPUT_TRACE`; zła lista `remote` w `bridge.ts`.
+
+**Defer:** `DW-NEW-4.1-1` (medium, unverified): czytnik bierze surowe bajty raportu jako usage. Mapa bitów i dwubajtowy raport z report ID dają złą naukę albo brak odpowiedzi (edge 4 i 5).
+
+**Reject, z powodem:**
+
+| Uwaga | Powód |
+| --- | --- |
+| Start nauki, gdy obce okno już jest na wierzchu (adversarial 3, edge 9) | Wymaga wyścigu w milisekundach, a krok kończy się sam po 10 s. Strażnik szkodziłby: klik w Shell zza obcego okna może dać Intent przed `ForegroundChanged` i zostałby odrzucony |
+| Ślad `MS_INPUT_TRACE` pisze kod w próbie (adversarial 4, edge 14) | Kontrakt planu (E04-REQ-09) wymaga ciszy w kroku. Poza nim ślad to jawna diagnostyka, jak przed biletem |
+| Klawisz Windows otwiera Start i kończy krok (adversarial 5, edge 7) | AD-28 każe przepuścić klawisz z listy. Zmiana należy do architektury; sprawdza to akceptacja na UM760 |
+| Terminy na zegarze ściennym (adversarial 6) | Wszystkie terminy Orchestratora i `TimerScheduler` liczą tak samo z `TimeProvider` (AD-14). Skok zegara w tych 30 s jest rzadki |
+| Caps Lock, Num Lock, F4 poza listą; akord, np. Alt+F4 (adversarial 7, edge 6) | AD-28 ma zamkniętą listę. Klawisz, który przeszkadza, użytkownik widzi w próbie. Zmiana listy należy do architektury |
+| Log bez powodu końca próby i bez źródła przycisku (adversarial 8) | AD-28 ustala pola `learningStep` i `learningFinished` |
+| Spóźnione `decideLearning` bez wpisu (adversarial 9) | Macierz mówi: nic nie robi. `learningFinished` pokazuje koniec próby |
+| Zatrzymany licznik w czasie zapisu (adversarial 10) | Zapis trwa milisekundy, a przy zajętym pliku około 0,4 s. `PreferencesStore` odpowiada na każdy zapis |
+| „Nauczony” przy przykrytym wpisie (adversarial 11, edge 13) | Powstaje tylko po ręcznej edycji plików; „Przywróć” usuwa wpis |
+| Wynik nauki stoi w nagłówku (adversarial 13) | Tak mówią Design Notes: tylko „Zapisano” stoi 3 s |
+| Brak nagrania z prawdziwego pilota (adversarial 14) | `not-applicable`, `live checks off`; sprawdza akceptacja na UM760. Obie kolejności klawisza i raportu mają teraz test |
+| Przycisk wciśnięty przed końcem 10 s i zwolniony po nim (edge 8) | Okno to czas jednego naciśnięcia. Nic się nie psuje, a użytkownik zaczyna krok jeszcze raz |
+| Home trzymane przez koniec próby otwiera Start (edge 10) | Próba już się skończyła, a przytrzymane Home ma wtedy zwykłe znaczenie |
+| OK na „Zostaw” tuż po końcu próby zaczyna nowy krok (edge 11) | Krok kończy się sam i nic nie zmienia. UX nie ma tu blokady OK |
+
+**Sprawdzenia na `132f27b2`** (ALDER, 2026-12-28, 08:50–09:01, jeden bieg pod mutexem bramki, `red steps: 0`):
+
+| Komenda | Wynik | Log w `%TEMP%\mediastation-briefs\` |
+| --- | --- | --- |
+| `dotnet test --filter Category!=Desktop` | kod 0, 8365 z 8365, zero czerwonych | `4.1-review-test-1.log` |
+| `npm ci`, `npm run contracts`, `npm run typecheck`, `npm test` | kod 0, 2899 z 2899 | `4.1-review-test-2.log` |
+| `npm run build:shell`, `npm run test:edge` (Edge headless) | kod 0, 188 z 188 | `4.1-review-test-3.log` |
+
+- Zrzuty w `artifacts/l3-remote/` powstały od nowa. Obejrzane: próba i wynik „bez zmian” w `en` (skala 3), próba i krok z odpowiedzią w `pl` (skala 1). Kod Shella się nie zmienił, więc reszty nie oglądano drugi raz.
+- Pełna bramka nie biegła: biegnie przy scaleniu (decyzja użytkownika 2026-12-28). Punkty live: `not-applicable`, `live checks off`.
+- Po `132f27b2` zmieniły się tylko ten plan i `deferred-work.md`.
+- Jeden wcześniejszy bieg (07:17) zatrzymał Epic Lead w kolejce, przed pierwszym testem. To nie jest czerwony bieg.
+
+**Biegi Dev na `ab3a9750`** (07:10–07:13), z niezacommitowanymi testami przeglądu w drzewie, więc nie są dowodem dla biletu:
+- `4.1-dev-test-7.log`: npm 2898 z 2899. Czerwony: `page/drivers/netflix/page-error.test.ts`, „30 s liczy się od pierwszego wideo: po długim ładowaniu wideo dalej stoi, a po końcu trzymania nic go nie rusza”, limit 5000 ms. Gałąź nie zmienia tego pliku ani jego kodu, a bieg na `132f27b2` jest zielony. Wpis: `DW-NEW-4.1-2`.
+- `4.1-dev-test-8.log`: .NET 2518 z 2523. Czerwone to 5 nowych przypadków przeglądu przed poprawką kodu: `During_the_write_home_works_over_an_application_in_front`, `A_report_after_its_key_is_no_second_answer_while_the_key_is_held_and_after_its_release`, `A_learned_hid_home_over_a_foreign_window_leads_home_from_the_step_too` i `A_key_that_comes_while_its_report_waits_is_the_answer` (995 i 1080). Pokazują, że te testy łapią błędy, które naprawia `132f27b2`.
+
+**Dalej bez dowodu:** prawdziwy pilot, kolejność raportu HID i klawisza na sprzęcie, utrata pierwszego planu w prawdziwym Windows. Sprawdza je akceptacja epiki na UM760.
